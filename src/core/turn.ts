@@ -13,6 +13,7 @@ import { exploration, openSecret, recordSpecialFloor } from '../world/special.ts
 import { specialRules } from '../content/special-floors.ts'
 import { catalogueFloor, catalogueItem, codex } from './codex.ts'
 import { closeJourney, noteJourney } from './adventure.ts'
+import { trainingBonus } from './training.ts'
 
 interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
 
@@ -28,8 +29,10 @@ export function stats(player: Run['player']): PlayerStats {
   if (attack) for (const flag of abilities(attack)) if (flag === 'keen') passives.add(flag)
   if (defense) for (const flag of abilities(defense)) if (flag === 'shell' || flag === 'reflect') passives.add(flag)
   const base = {
-    attack: ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? player.debug?.attack : undefined) ?? balance.baseAttack + (player.level - 1) * balance.attackGrowth,
-    defense: ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? player.debug?.defense : undefined) ?? balance.baseDefense + (player.level - 1) * balance.defenseGrowth,
+    attack: ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? player.debug?.attack : undefined) ??
+      balance.baseAttack + (player.level - 1) * balance.attackGrowth + trainingBonus(player.training, 'attack'),
+    defense: ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? player.debug?.defense : undefined) ??
+      balance.baseDefense + (player.level - 1) * balance.defenseGrowth + trainingBonus(player.training, 'defense'),
   }
   return {
     attack: base.attack + (a?.kind === 'relic' ? a.attack + attack!.upgrade : 0)

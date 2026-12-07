@@ -7,6 +7,7 @@ import { specialFloors } from '../content/special-floors.ts'
 import { terrain } from '../core/codex.ts'
 import { achievements, journalRules } from '../core/adventure.ts'
 import { costumes } from '../core/wardrobe.ts'
+import { trainingRules, type TrainingStat } from '../core/training.ts'
 
 const DB = 'star-tide-labyrinth'
 const DEBUG_DB = 'star-tide-labyrinth-debug'
@@ -73,6 +74,9 @@ function validJournal(value: unknown) {
     Array.isArray(value.history) && value.history.length <= journalRules.history &&
     value.history.every(entry => record(entry) && report(entry) && namedId(entry.dungeon) && nonnegative(entry.milliseconds) && validCause(entry.cause))
 }
+const validRanks = (value: unknown) => record(value) &&
+  Object.entries(value).every(([key, rank]) => Object.hasOwn(trainingRules, key) && nonnegative(rank) &&
+    rank <= trainingRules[key as TrainingStat].cap)
 function validIdentification(value: unknown) {
   if (!record(value) || !textList(value.aliases) || !textList(value.known)) return false
   const marked = new Set(value.aliases)
@@ -108,6 +112,7 @@ function validRun(raw: unknown, debug: boolean) {
     !nonnegative(f.height) || f.width < 1 || f.height < 1 || f.width > 100 || f.height > 100) return false
   if (Object.hasOwn(p, 'debug') && (!debug || !record(p.debug) ||
     !Object.entries(p.debug).every(([key, value]) => (key === 'attack' || key === 'defense') && nonnegative(value) && value <= 999))) return false
+  if (p.training !== undefined && (!raw.dungeon.carry || !validRanks(p.training))) return false
   const cells = f.width * f.height
   const within = (value: unknown) => record(value) && point(value) &&
     Number(value.x) < Number(f.width) && Number(value.y) < Number(f.height)
@@ -166,6 +171,7 @@ export function decode(value: unknown, debug = false): Profile {
     (home.codex !== undefined && !validCodex(home.codex)) ||
     (home.journal !== undefined && !validJournal(home.journal)) ||
     (home.costume !== undefined && (typeof home.costume !== 'string' || !Object.hasOwn(costumes, home.costume))) ||
+    (home.training !== undefined && !validRanks(home.training)) ||
     typeof settings.sound !== 'boolean' || typeof settings.pad !== 'boolean' ||
     ![settings.music, settings.effects].every(level => nonnegative(level) && level <= 100) ||
     (value.run !== undefined && !validRun(value.run, allowDebug))) {

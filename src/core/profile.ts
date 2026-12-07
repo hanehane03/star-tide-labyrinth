@@ -7,6 +7,7 @@ import { recordResonances } from './resonance.ts'
 import { recordSpecialFloor, type FloorPreview } from '../world/special.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { noteJourney } from './adventure.ts'
+import { trainingBonus } from './training.ts'
 
 export function newProfile(): Profile {
   return {
@@ -84,11 +85,15 @@ export function start(profile: Profile, seed: number, dungeon: Dungeon = corrido
   if (profile.run || !Number.isInteger(depth) || depth < 1 || depth > dungeon.floors) return false
   const { home } = profile
   if (home.carry.length > capacity(home.carry, home.gear) || (!profile.debug && !canAccess(profile, 'dungeon', dungeon))) return false
+  const training = dungeon.carry ? home.training : undefined
+  const hp = balance.baseHP + trainingBonus(training, 'hp')
+  const stars = balance.initialStars + trainingBonus(training, 'stars')
   const player: Player = {
-    x: 0, y: 0, hp: balance.baseHP, maxHp: balance.baseHP, level: 1, xp: 0, stars: balance.initialStars,
-    maxStars: balance.initialStars, gold: dungeon.carry ? home.gold : 0, guard: 0, facing: 0, statuses: {},
+    x: 0, y: 0, hp, maxHp: hp, level: 1, xp: 0, stars,
+    maxStars: stars, gold: dungeon.carry ? home.gold : 0, guard: 0, facing: 0, statuses: {},
     inventory: dungeon.carry ? home.carry : [], gear: dungeon.carry ? home.gear : {},
   }
+  if (training) player.training = { ...training }
   if (dungeon.carry) {
     home.carry = []
     home.gear = {}

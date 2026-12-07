@@ -11,6 +11,7 @@ import { specialFloors, specialRules } from '../content/special-floors.ts'
 import { exploration, recordSpecialFloor, type FloorPreview } from '../world/special.ts'
 import { catalogueItem, codex } from '../core/codex.ts'
 import { journal, journalRules, noteJourney, recordAchievements } from '../core/adventure.ts'
+import { trainingRules, type TrainingStat } from '../core/training.ts'
 
 export const debugDungeons: readonly Dungeon[] = [
   ...dungeons,
@@ -29,6 +30,8 @@ export type DebugAction =
   | { type: 'codex-sample' }
   | { type: 'achievement-sample' }
   | { type: 'wardrobe-kit' }
+  | { type: 'training-kit' }
+  | { type: 'training-rank'; stat: TrainingStat; rank: number }
   | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
       erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
   | { type: 'mio'; stats: MiaStats }
@@ -144,6 +147,20 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       if (run) return '拠点で着替えを試してください。'
       if (!debug.unlocked.includes('wardrobe:moon')) debug.unlocked.push('wardrobe:moon')
       return
+    case 'training-kit':
+      profile.home.shards = Math.max(profile.home.shards, 100)
+      return
+    case 'training-rank': {
+      if (run) return '拠点で永続強化の段階を変更してください。'
+      if (!Object.hasOwn(trainingRules, action.stat) || !within(action.rank, 0, trainingRules[action.stat].cap)) {
+        return '能力と上限内の段階を指定してください。'
+      }
+      const ranks = profile.home.training ??= {}
+      if (action.rank) ranks[action.stat] = action.rank
+      else delete ranks[action.stat]
+      if (!Object.keys(ranks).length) delete profile.home.training
+      return
+    }
     case 'relic': {
       const value = debugItems(profile).find(entry => entry.uid === action.uid)
       const def = value && items[value.id]

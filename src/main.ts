@@ -28,6 +28,7 @@ import { chooseTitle, currentTitle, journalRules, recordAchievements } from './c
 import { monumentTabs, monumentView, type MonumentTab } from './ui/monument.ts'
 import { costumes, wear, type Costume } from './core/wardrobe.ts'
 import { mioRoomView } from './ui/mio-room.ts'
+import { train, trainingOffer, trainingRules, trainingStats, type TrainingStat } from './core/training.ts'
 import thirdParty from './assets/third-party.txt?raw'
 import type { DebugAction } from './debug/actions.ts'
 import type { Panel } from './debug/panel.ts'
@@ -329,7 +330,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.6.3</span><span data-save role="status"></span></footer>
+      <footer><span>v0.7.0</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -705,7 +706,35 @@ function showWorkshop() {
       ${button('遺物を合成', 'forge-start:fuse')}
       ${button(`能力枠を拡張 <small>星晶 ${crystals}個</small>`, 'forge-start:expand', '', !crystals)}
       ${button(`侵蝕を解除 <small>星片 ${relicRules.workshopCleanse}個</small>`, 'forge-start:cleanse')}
+      ${button('ミオの永続強化', 'training')}
       ${button('手荷物・保護', 'bag')}</div>`, 'workshop')
+}
+
+function showTraining(message = '') {
+  if (!atWorkshop()) return
+  const home = profile.home
+  const rows = trainingStats.map(stat => {
+    const offer = trainingOffer(home, stat)
+    return button(`<span class="row-name">${offer.name} <small>Lv.${offer.rank}/${offer.cap}</small></span>
+      <strong>${offer.before}</strong><small>${offer.capped ? '上限' : `星片 ${offer.cost}`}</small>`,
+    `training-preview:${stat}`, 'item-row', offer.capped)
+  }).join('')
+  modal('ミオの永続強化', `<div class="sheet-summary"><span>手持ちの星片</span><strong>${home.shards}</strong></div>
+    ${message ? `<p role="status">${message}</p>` : ''}<div class="item-list">${rows}</div>
+    <p class="muted">持ち込みができる探索の出発時に反映されます。</p>
+    <div class="button-row">${button('工房へ', 'forge')}</div>`, 'training')
+}
+
+function previewTraining(stat: TrainingStat) {
+  if (!atWorkshop() || sheetKind !== 'training') return
+  const offer = trainingOffer(profile.home, stat)
+  const canPay = profile.home.shards >= offer.cost
+  if (offer.capped) return
+  modal(`${offer.name}の強化`, `<div class="stat-grid"><div>現在 <strong>${offer.before}</strong></div>
+    <div>強化後 <strong>${offer.after}</strong></div></div>
+    <div class="stat-row"><span>必要な星片</span><strong>${offer.cost} 個</strong></div>
+    <div class="stat-row"><span>強化後の残り</span><strong>${canPay ? `${profile.home.shards - offer.cost} 個` : '星片が足りません'}</strong></div>
+    <div class="button-row">${button('戻る', 'training')}${button('星片を使って強化', `training-commit:${stat}`, 'primary', !canPay)}</div>`, 'training-preview')
 }
 
 function showArchive(tab: ArchiveTab = 'relic') {
@@ -1160,6 +1189,7 @@ async function command(raw: string) {
       if (!dungeon || !canAccess(profile, 'dungeon', dungeon)) return
       if (!dungeon.carry && cmd === 'depart') {
         modal(dungeon.name, `<p>手荷物・装備・星貨を港に残し、Lv.1で探索を始めます。</p>
+          <p>永続強化の補正はこの探索では適用されません。</p>
           <div class="button-row">${button('戻る', 'choose-dungeon')}${button('持ち込まず出発', `depart-final:${dungeon.id}`, 'primary')}</div>`, 'departure-confirm')
         return
       }
@@ -1169,6 +1199,16 @@ async function command(raw: string) {
       return
     }
     case 'forge': showWorkshop(); return
+    case 'training': showTraining(); return
+    case 'training-preview':
+      if (Object.hasOwn(trainingRules, arg)) previewTraining(arg as TrainingStat)
+      return
+    case 'training-commit':
+      if (atWorkshop() && sheetKind === 'training-preview' && Object.hasOwn(trainingRules, arg)) {
+        const ok = await commit(next => train(next, arg as TrainingStat), 'level')
+        showTraining(ok ? '強化しました。' : '星片の残高と強化段階を確認してください。')
+      }
+      return
     case 'archive': showArchive(Object.hasOwn(archiveTabs, arg) ? arg as ArchiveTab : 'relic'); return
     case 'monument': showMonument(Object.hasOwn(monumentTabs, arg) ? arg as MonumentTab : 'records'); return
     case 'mio-room': showMioRoom(arg === 'music'); return

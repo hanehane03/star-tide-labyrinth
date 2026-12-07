@@ -3,6 +3,7 @@ import type { SpecialFloorId } from '../content/special-floors.ts'
 import type { Codex } from './codex.ts'
 import type { FallCause, Journal } from './adventure.ts'
 import type { Costume } from './wardrobe.ts'
+import type { TrainingRanks } from './training.ts'
 
 export interface Point { x: number; y: number }
 export interface Room extends Point { w: number; h: number }
@@ -20,6 +21,7 @@ export interface Player extends Actor {
   level: number; xp: number; maxHp: number; stars: number; maxStars: number; gold: number
   inventory: Item[]; gear: Partial<Record<Slot, number>>; guard: number; facing: number
   debug?: { attack?: number; defense?: number }
+  training?: TrainingRanks
 }
 export interface Enemy extends Actor { uid: number; id: string; stolen: number; awake: boolean }
 export interface Ground extends Point { item?: Item; gold?: number }
@@ -58,6 +60,7 @@ export interface Home {
   codex?: Codex
   journal?: Journal
   costume?: Costume
+  training?: TrainingRanks
 }
 export interface Profile {
   version: 1; counter: number; home: Home; run?: Run

@@ -5,6 +5,7 @@ import { facilitySites } from '../world/harbor.ts'
 import { debugDungeons, debugItems, debugLimit, type DebugAction } from './actions.ts'
 import { describeResonance, resonances } from '../content/resonances.ts'
 import { specialFloors, type SpecialFloorId } from '../content/special-floors.ts'
+import { trainingBonus, trainingRules, trainingStats, type TrainingStat } from '../core/training.ts'
 
 export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', resonance: '共鳴', records: '記録', save: 'セーブ' } as const
 export type Panel = keyof typeof panels
@@ -45,7 +46,8 @@ function wallet(profile: Profile) {
     ${form('currency', '通貨に反映', `<div class="debug-grid">${select('通貨', 'currency', options([['shards', '星片'], ['gold', '星貨']]))}
     ${select('方法', 'operation', options([['add', '追加'], ['set', '設定']]))}</div>
     ${number('数量', 'amount', 10, 0, debugLimit.wallet)}`, 'primary')}
-    ${profile.run ? '' : form('harbor-shop-kit', '港の道具屋を試す準備', '<small>星貨を100以上にし、小星薬を1個用意。</small>')}`
+    ${profile.run ? '' : form('harbor-shop-kit', '港の道具屋を試す準備', '<small>星貨を100以上にし、小星薬を1個用意。</small>') +
+      form('training-kit', '永続強化を試す準備', '<small>星片を100以上にします。</small>')}`
 }
 
 function relicFields(value: Item | undefined) {
@@ -82,6 +84,9 @@ function mio(profile: Profile) {
   const invincible = form('invincible', safe ? '無敵を解除' : '無敵にする',
     `<div class="sheet-summary"><span>無敵モード</span><strong>${safe ? 'オン' : 'オフ'}</strong></div><input type="hidden" name="enabled" value="${!safe}">`)
   if (!player) return invincible + form('wardrobe-kit', '月灯りの装いを解放', '<small>ミオの部屋の机で試着できます。</small>') +
+    form('training-rank', '永続強化の段階に反映', `<div class="debug-grid">${select('永続強化の能力', 'id',
+      options(trainingStats.map(stat => [stat, `${trainingRules[stat].name}（現在 ${profile.home.training?.[stat] ?? 0} / ${trainingRules[stat].cap}）`])))}
+      ${number('強化段階（0で解除）', 'rank', 1, 0, Math.max(...trainingStats.map(stat => trainingRules[stat].cap)))}</div>`) +
     '<p class="muted">「場所」からダンジョンへ移動すると、ミオの数値と状態を編集できます。</p>'
   const growth = player.level - 1
   return `${invincible}${form('heal', 'HP・星力を全回復')}
@@ -91,8 +96,8 @@ function mio(profile: Profile) {
     ${number('最大HP', 'maxHp', player.maxHp, 1, debugLimit.health)}
     ${number('現在の星力', 'stars', player.stars, 0, debugLimit.health)}
     ${number('最大星力', 'maxStars', player.maxStars, 1, debugLimit.health)}
-    ${number(`基礎攻撃（通常 ${balance.baseAttack + growth * balance.attackGrowth}）`, 'attack', player.debug?.attack, 0, debugLimit.base, true)}
-    ${number(`基礎防御（通常 ${balance.baseDefense + growth * balance.defenseGrowth}）`, 'defense', player.debug?.defense, 0, debugLimit.base, true)}</div>
+    ${number(`基礎攻撃（通常 ${balance.baseAttack + growth * balance.attackGrowth + trainingBonus(player.training, 'attack')}）`, 'attack', player.debug?.attack, 0, debugLimit.base, true)}
+    ${number(`基礎防御（通常 ${balance.baseDefense + growth * balance.defenseGrowth + trainingBonus(player.training, 'defense')}）`, 'defense', player.debug?.defense, 0, debugLimit.base, true)}</div>
     <p class="muted">基礎攻撃・防御を空欄にすると、レベルに応じた値を使います。</p>`, 'primary')}
     <h3>状態異常</h3><p>${Object.entries(player.statuses).map(([key, turns]) =>
       `${statusNames[key as keyof typeof statusNames]} ${turns}T`).join(' · ') || '現在の状態異常はありません。'}</p>
@@ -153,11 +158,13 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'codex-sample':
     case 'achievement-sample':
     case 'wardrobe-kit':
+    case 'training-kit':
     case 'dungeon-shop-kit': return { type }
     case 'relic': return { type, uid: num('uid'), upgrade: num('upgrade'), socketBonus: num('socketBonus'),
       inherited: values.getAll('inherit') as (keyof typeof abilityNames)[],
       erosion: text('erosion') as 'clean' | 'hidden' | 'shown' | undefined,
       identity: text('identity') as 'known' | 'unknown' | undefined }
+    case 'training-rank': return { type, stat: id as TrainingStat, rank: num('rank') }
     case 'mio': return { type, stats: { level: num('level'), hp: num('hp'), maxHp: num('maxHp'),
       stars: num('stars'), maxStars: num('maxStars'), attack: optional('attack'), defense: optional('defense') } }
     case 'invincible': return { type, enabled: text('enabled') === 'true' }
