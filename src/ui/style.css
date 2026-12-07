@@ -100,13 +100,31 @@ footer span:last-child { text-align: right; }
 .harbor-map {
   position: relative; isolation: isolate; width: min(100%, max(250px, calc(75dvh - 138px)));
   aspect-ratio: 3 / 4; margin: 0 auto 8px; overflow: hidden; border-radius: 10px; border: 1px solid #7c75917a;
-  background: #101a2e var(--plaza) center / cover no-repeat; image-rendering: pixelated;
+  background: #101a2e;
   box-shadow: 0 9px 25px #080a1890, inset 0 0 26px #090d23;
+}
+.field-stage { position: absolute; inset: 0; isolation: isolate; touch-action: manipulation; cursor: pointer; }
+.field-stage > [hidden], .room-actions[hidden], .room-guide[hidden] { display: none; }
+.field-art {
+  display: block; width: 100%; height: 100%; pointer-events: none; user-select: none;
+  image-rendering: pixelated;
+}
+.field-mio, .field-target { position: absolute; top: var(--top); left: var(--left); pointer-events: none; }
+.field-mio {
+  width: clamp(27px, 9.5%, 40px); aspect-ratio: 1; transform: translate(-50%, -97%);
+  background: var(--mio) var(--sprite-x, 0%) var(--sprite-y, 0%) / 400% 400% no-repeat;
+  image-rendering: pixelated; filter: drop-shadow(0 2px 1px #070a1bbd);
+}
+.field-target {
+  width: 12px; height: 7px; transform: translate(-50%, -50%); border: 1px solid #d8fbef;
+  border-radius: 50%; box-shadow: 0 0 6px #a1ffdf; opacity: .8;
 }
 .harbor-building {
   position: absolute; top: var(--top); left: var(--left); width: 26%; height: 18%;
   transform: translate(-50%, -100%); padding: 0; border: 0; background: transparent;
+  pointer-events: none;
 }
+.harbor-building > * { pointer-events: auto; }
 .harbor-building.star-gate { width: 35%; height: 23%; }
 .harbor-building > .sprite-icon {
   position: absolute; bottom: 18px; left: 10%; width: 80%; height: auto; aspect-ratio: 1;
@@ -119,8 +137,6 @@ footer span:last-child { text-align: right; }
   font-size: clamp(.68rem, 3vw, .81rem); font-weight: 700; text-shadow: 0 2px #131122;
 }
 .harbor-building.star-gate > span { color: #d3ffea; border-color: #86d9cb; }
-.harbor-mio { position: absolute; bottom: 12.7%; left: 49%; transform: translateX(-50%); pointer-events: none; }
-.harbor-mio .sprite-icon { width: 42px; height: 42px; filter: drop-shadow(0 3px 3px #060921bf); }
 .harbor .result { margin: 0; }
 .facility-room {
   min-height: 100dvh; padding: max(8px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
@@ -136,13 +152,22 @@ footer span:last-child { text-align: right; }
 .facility-header .utility { padding-inline: 5px; }
 .facility-header .utility span { font-size: 1.08rem; line-height: 1; color: var(--teal); }
 .room-picture {
-  width: min(100%, max(210px, calc(75dvh - 109px))); aspect-ratio: 3 / 4; margin: 0 auto 9px;
+  position: relative; width: min(100%, max(210px, calc(75dvh - 109px))); aspect-ratio: 3 / 4; margin: 0 auto 9px;
   overflow: hidden; border: 1px solid #9482a671; border-radius: 11px; background: #161b2c;
   box-shadow: 0 10px 28px #0908148c;
 }
-.room-picture img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.field-prompt {
+  position: absolute; top: var(--top); left: var(--left); z-index: 40; transform: translate(-50%, -50%);
+  display: grid; place-items: center; min-width: 48px; padding: 0 3px; border: 0; background: transparent;
+}
+.field-prompt span {
+  padding: 2px 7px; border: 1px solid #a7aea2; border-radius: 5px; background: #182038ec;
+  color: #f8e9ce; font-size: clamp(.69rem, 3vw, .82rem); font-weight: 700; white-space: nowrap;
+}
+.field-exit span { color: #d3ffea; border-color: #86d9cb; }
 .room-actions { display: flex; gap: 6px; }
 .room-actions > button { flex: 1; padding-inline: 5px; font-size: .82rem; }
+.room-guide { display: grid; min-height: 44px; place-items: center; margin: 0; color: var(--muted); font-size: .77rem; }
 .room-planned {
   width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px;
   min-height: 44px; padding: 5px 10px; border: 1px solid #52465f; border-radius: 8px;

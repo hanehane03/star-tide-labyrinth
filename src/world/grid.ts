@@ -1,5 +1,7 @@
 import type { Floor, Point, Room } from '../core/model.ts'
 
+type Grid = Pick<Floor, 'width' | 'height' | 'tiles'>
+
 export const directions: readonly Point[] = [
   { x: 0, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 0 }, { x: 1, y: -1 },
   { x: 0, y: -1 }, { x: -1, y: -1 }, { x: -1, y: 0 }, { x: -1, y: 1 },
@@ -8,13 +10,13 @@ export const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y
 export const distance = (a: Point, b: Point) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y))
 export const add = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y })
 export const offset = (a: Point, b: Point): Point => ({ x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) })
-export const index = (f: Floor, p: Point) => p.y * f.width + p.x
-export const inside = (f: Floor, p: Point) => Number.isInteger(p.x) && Number.isInteger(p.y) && p.x >= 0 && p.y >= 0 && p.x < f.width && p.y < f.height
-export const walkable = (f: Floor, p: Point) => inside(f, p) && f.tiles[index(f, p)] > 0
+export const index = (f: Grid, p: Point) => p.y * f.width + p.x
+export const inside = (f: Grid, p: Point) => Number.isInteger(p.x) && Number.isInteger(p.y) && p.x >= 0 && p.y >= 0 && p.x < f.width && p.y < f.height
+export const walkable = (f: Grid, p: Point) => inside(f, p) && f.tiles[index(f, p)] > 0
 export const inRoom = (room: Room, p: Point) => p.x >= room.x && p.x < room.x + room.w && p.y >= room.y && p.y < room.y + room.h
 export const occupied = (f: Floor, p: Point) => f.enemies.some(enemy => same(enemy, p))
 export const closedChest = (f: Floor, p: Point) => f.chests.some(chest => same(chest, p))
-export const canStep = (f: Floor, from: Point, to: Point) => distance(from, to) === 1 && walkable(f, to)
+export const canStep = (f: Grid, from: Point, to: Point) => distance(from, to) === 1 && walkable(f, to)
   && walkable(f, { x: from.x, y: to.y }) && walkable(f, { x: to.x, y: from.y })
 
 interface PathStep { point: Point; previous?: PathStep }
@@ -26,7 +28,7 @@ function tracePath(last?: PathStep): Point[] {
   return path.reverse()
 }
 
-function search(f: Floor, start: Point, end: Point, allowed: (p: Point) => boolean) {
+function search(f: Grid, start: Point, end: Point, allowed: (p: Point) => boolean) {
   if (same(start, end) || !walkable(f, end) || !allowed(end)) return undefined
   const first = { point: start, steps: 0 }
   const visits = new Map<number, Visit>([[index(f, start), first]])
@@ -56,7 +58,7 @@ function better(a: RankedStep, b: RankedStep | undefined): boolean {
   return !b || a.deviation < b.deviation || (a.deviation === b.deviation && a.bends < b.bends)
 }
 
-function straightest(f: Floor, start: Point, end: Point, result: NonNullable<ReturnType<typeof search>>): Point[] {
+function straightest(f: Grid, start: Point, end: Point, result: NonNullable<ReturnType<typeof search>>): Point[] {
   const { destination, visits, queue } = result
   const ranked = new Map<Visit, RankedStep[]>([[queue[0], [{ point: start, heading: -1, deviation: 0, bends: 0 }]]])
   const dx = end.x - start.x
@@ -127,11 +129,15 @@ export function sight(f: Floor, player: Point): void {
   }
 }
 
+export function shortestPath(f: Grid, player: Point, to: Point, allowed: (p: Point) => boolean = () => true): Point[] {
+  const result = search(f, player, to, allowed)
+  return result ? straightest(f, player, to, result) : []
+}
+
 export function safePath(f: Floor, player: Point, to: Point): Point[] {
-  const result = search(f, player, to, p => {
+  return shortestPath(f, player, to, p => {
     const k = index(f, p)
     return f.known[k] === 1 && (!f.visible[k] || (!occupied(f, p) && !closedChest(f, p))) &&
       !f.traps.some(t => t.shown && same(p, t))
   })
-  return result ? straightest(f, player, to, result) : []
 }

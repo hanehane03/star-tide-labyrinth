@@ -6,17 +6,20 @@ import { capacity, changeGear, newProfile, start, transfer } from './core/profil
 import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
 import { Conflict, decode, load, openStore, save, slotCount } from './save/store.ts'
 import { add, canStep, directions, distance, index, offset, safePath, same, walkable } from './world/grid.ts'
+import { plaza, plazaStart, roomExit, rooms, roomStart } from './world/harbor.ts'
 import { Soundtrack } from './audio/music.ts'
 import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
 import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-playback.ts'
 import { art, icon, itemIcon } from './ui/art.ts'
 import { facilities, facilityView, harborName, harborView, type Facility } from './ui/harbor.ts'
+import { HarborWalk } from './ui/harbor-walk.ts'
 import thirdParty from './assets/third-party.txt?raw'
 
 const app = document.querySelector<HTMLElement>('#app')!
 document.body.style.setProperty('--nebula', `url('${art.nebula}')`)
 const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
 const sound = new Soundtrack()
+const harborWalk = new HarborWalk()
 const boardHost = document.createElement('div')
 boardHost.className = 'board-host'
 const arrows = ['↓', '↘', '→', '↗', '↑', '↖', '←', '↙']
@@ -53,6 +56,11 @@ let sleepSaveFailed = false
 const shopSlots = slots.filter(slot => slot !== 'bag')
 const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'harbor' : 'title'
 const syncMusic = () => sound.sync(screen(), profile.settings)
+
+function atStation(site: Facility) {
+  const { station, field } = rooms[site.id]
+  return !harborWalk.moving && (same(harborWalk.point, station) || canStep(field, harborWalk.point, station))
+}
 
 // Only a committed turn can start playback. Actions arriving during it are discarded.
 const inputLocked = () => busy || playback !== undefined
@@ -122,6 +130,7 @@ function closeSheet() {
   sheetKind = ''
 }
 function modal(name: string, content: string, kind = 'detail') {
+  harborWalk.cancel()
   stop()
   sheetKind = kind
   sheet.innerHTML = `<header><h2 id="dialog-title">${name}</h2>${button('×', 'close', 'close')}</header><div class="sheet-body">${content}</div>`
@@ -159,6 +168,7 @@ async function loadSlot(slot: number) {
   selected = undefined
   aim = undefined
   facility = undefined
+  harborWalk.place(plazaStart)
   sleepSaveFailed = false
   notice = ''
   storageStatus = snapshot.recovered ? '直前のセーブから復旧' : 'オートセーブ'
@@ -184,7 +194,10 @@ async function commit(
     if (db) storageStatus = 'オートセーブ'
     if (selected !== undefined && !profile.run?.floor.enemies.some(enemy => enemy.uid === selected)) selected = undefined
     if (combat.length) present(combat, old, resolvedRun)
-    if (old && !profile.run) harborEntered = true
+    if (old && !profile.run) {
+      harborEntered = true
+      harborWalk.place(rooms['star-gate'].door)
+    }
     if (Boolean(old) !== Boolean(profile.run)) facility = undefined
     syncMusic()
     if (!profile.run && old && profile.home.last) {
@@ -239,7 +252,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.3.1</span><span data-save role="status"></span></footer>
+      <footer><span>v0.3.2</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -331,12 +344,22 @@ function updateRun(run: Run) {
 function render() {
   const run = profile.run ?? deathView
   const mode = screen()
+  if (mode !== 'harbor') harborWalk.unmount()
   if (run) {
     if (lastMode !== mode) mountRun()
     updateRun(run)
   } else if (mode === 'harbor') {
     const arrival = lastMode === 'harbor' && lastFacility !== facility
     app.innerHTML = facility ? facilityView(facility, arrival) : harborView(profile.home, currentSlot, arrival)
+    const site = facility
+    const actions = app.querySelector<HTMLElement>('.room-actions')
+    const guide = app.querySelector<HTMLElement>('.room-guide')
+    harborWalk.mount(app.querySelector<HTMLElement>('.field-stage')!, site ? rooms[site.id].field : plaza, () => {
+      if (!site || !actions || !guide) return
+      const ready = atStation(site)
+      actions.hidden = !ready
+      guide.hidden = ready
+    })
     if (arrival) {
       window.scrollTo(0, 0)
       const focus = facility ? '#facility-title' : `[data-cmd="facility:${lastFacility?.id}"]`
@@ -505,7 +528,7 @@ function showItem(uid: number) {
     ${button('一覧へ', 'bag')}</div>`)
 }
 function showWarehouse(deposit = true) {
-  if (facility?.id !== 'vault') return
+  if (facility?.id !== 'vault' || !atStation(facility)) return
   const { home } = profile
   const values = deposit ? home.carry : home.warehouse
   modal('遺物倉庫', `<div class="sheet-summary"><span>保管 ${home.warehouse.length} / ${balance.warehouseCapacity}</span><span>預金 ${home.bank} 星貨</span></div>
@@ -515,7 +538,7 @@ function showWarehouse(deposit = true) {
       '<p class="muted">品はありません。</p>'}</div>`, 'warehouse')
 }
 function chooseDungeon() {
-  if (facility?.id !== 'star-gate') return
+  if (facility?.id !== 'star-gate' || !atStation(facility)) return
   const carried = profile.home.carry.length
   modal('星門', `<fieldset class="departure-list"><legend>ダンジョン</legend>
       <label class="departure-option">${icon('harborFacilities', facility.art)}
@@ -595,23 +618,44 @@ async function command(raw: string) {
       if (profile.run) return
       harborEntered = cmd === 'enter-harbor'
       facility = undefined
+      harborWalk.place(plazaStart)
       syncMusic()
       render()
       return
-    case 'facility':
+    case 'facility': {
       if (screen() !== 'harbor' || facility) return
-      facility = facilities.find(site => site.id === arg)
-      if (facility) render()
+      const site = facilities.find(site => site.id === arg)
+      if (!site) return
+      new Image().src = site.interior
+      harborWalk.go(rooms[site.id].door, () => {
+        facility = site
+        harborWalk.place(roomStart, 4)
+        render()
+      })
       return
-    case 'harbor-map':
-      if (!facility) return
-      closeSheet()
-      facility = undefined
-      render()
+    }
+    case 'harbor-map': {
+      const site = facility
+      if (!site) return
+      harborWalk.go(roomExit, () => {
+        facility = undefined
+        harborWalk.place(rooms[site.id].door)
+        render()
+      })
       return
+    }
+    case 'station': {
+      const site = facility
+      if (!site) return
+      harborWalk.go(rooms[site.id].station, () => {
+        if (site.id === 'star-gate') chooseDungeon()
+        if (site.id === 'vault') showWarehouse()
+      })
+      return
+    }
     case 'choose-dungeon': chooseDungeon(); return
     case 'depart': {
-      if (facility?.id !== 'star-gate' || sheetKind !== 'departure' ||
+      if (facility?.id !== 'star-gate' || !atStation(facility) || sheetKind !== 'departure' ||
         sheet.querySelector<HTMLInputElement>('input[name="dungeon"]:checked')?.value !== corridor.id) return
       closeSheet()
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]
@@ -628,11 +672,13 @@ async function command(raw: string) {
     case 'warehouse': showWarehouse(); return
     case 'withdraw-list': showWarehouse(false); return
     case 'bank':
+      if (facility?.id !== 'vault' || !atStation(facility)) return
       modal('星貨の預金', `<div class="stat-row">手持ち <strong>${profile.home.gold}</strong></div><div class="stat-row">預金 <strong>${profile.home.bank}</strong></div>
         <div class="button-row">${button('全額預ける', 'bank-deposit', 'primary', !profile.home.gold)}${button('全額引き出す', 'bank-out', '', !profile.home.bank)}</div>`)
       return
     case 'bank-deposit':
     case 'bank-out':
+      if (facility?.id !== 'vault' || !atStation(facility)) return
       await commit(next => {
         if (next.run) return false
         if (cmd === 'bank-deposit') { next.home.bank += next.home.gold; next.home.gold = 0 }
@@ -642,6 +688,7 @@ async function command(raw: string) {
       showWarehouse()
       return
     case 'transfer': {
+      if (facility?.id !== 'vault' || !atStation(facility)) return
       if (!await commit(next => !next.run && transfer(next.home, uid, extra === '1'))) toast('空き枠を確認してください。')
       showWarehouse(extra === '1')
       return
@@ -761,6 +808,9 @@ document.addEventListener('click', event => {
     pendingImport = undefined
     void commit(next => { Object.assign(next, recovery); return true })
   } else if (cmd) void command(cmd)
+  else if (screen() === 'harbor' && !sheet.open && event.target.closest('.field-stage')) {
+    harborWalk.aim(event.clientX, event.clientY)
+  }
 })
 document.addEventListener('pointerdown', () => {
   sound.unlock()
@@ -791,7 +841,7 @@ sheet.addEventListener('close', () => {
   syncSleep()
 })
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { stop(); renderBoard() }
+  if (document.hidden) { stop(); harborWalk.cancel(); renderBoard() }
   syncSleep()
 })
 const keys: Record<string, number> = {

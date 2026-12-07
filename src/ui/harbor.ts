@@ -1,5 +1,7 @@
 import type { Home } from '../core/model.ts'
+import { roomExit, rooms } from '../world/harbor.ts'
 import { art, icon } from './art.ts'
+import { position } from './harbor-walk.ts'
 import starGate from '../assets/rooms/star-gate.webp?url'
 import vault from '../assets/rooms/vault.webp?url'
 import forge from '../assets/rooms/forge.webp?url'
@@ -19,6 +21,12 @@ export const facilities = [
   { id: 'mio-room', name: 'ミオの部屋', x: 76, y: 81, art: 6, interior: mioRoom, planned: '外見変更・BGM鑑賞' },
 ] as const
 export type Facility = typeof facilities[number]
+
+function fieldArt(src: string, width: number, height: number) {
+  return `<img class="field-art" src="${src}" width="${width}" height="${height}" alt="" draggable="false" fetchpriority="high">
+    <i class="field-target" aria-hidden="true" hidden></i>
+    <i class="field-mio" aria-hidden="true"></i>`
+}
 
 function receipt(report: Home['last']) {
   if (!report) return ''
@@ -44,12 +52,14 @@ export function harborView(home: Home, slot: number, returned = false) {
         <span>${icon('supplies', 15)}<strong>${home.gold}</strong><small>星貨</small></span>
       </div>
     </div>
-    <section class="harbor-map" aria-label="拠点の施設" style="--plaza:url('${art.harborPlaza}')">
-      <div class="harbor-mio" aria-hidden="true">${icon('walk', 0)}</div>
-      ${facilities.map(facility => `<button type="button" class="harbor-building ${facility.id}" data-cmd="facility:${facility.id}"
-        style="--left:${facility.x}%;--top:${facility.y}%">
-        ${icon('harborFacilities', facility.art)}<span>${facility.name}</span>
-      </button>`).join('')}
+    <section class="harbor-map" aria-label="拠点の施設">
+      <div class="field-stage" style="--mio:url('${art.walk}')">
+        ${fieldArt(art.harborPlaza, 768, 1024)}
+        ${facilities.map(facility => `<button type="button" class="harbor-building ${facility.id}" data-cmd="facility:${facility.id}"
+          style="--left:${facility.x}%;--top:${facility.y}%;z-index:${rooms[facility.id].door.y + 1}">
+          ${icon('harborFacilities', facility.art)}<span>${facility.name}</span>
+        </button>`).join('')}
+      </div>
     </section>
     ${receipt(home.last)}
     <footer><span>セーブ ${slot}</span><span data-save role="status"></span></footer>
@@ -57,6 +67,7 @@ export function harborView(home: Home, slot: number, returned = false) {
 }
 
 export function facilityView(facility: Facility, arrival: boolean) {
+  const room = rooms[facility.id]
   const actions = facility.id === 'star-gate'
     ? '<button type="button" class="primary" data-cmd="choose-dungeon">ダンジョンを選ぶ</button>'
     : facility.id === 'vault'
@@ -69,8 +80,15 @@ export function facilityView(facility: Facility, arrival: boolean) {
       <button type="button" class="utility" data-cmd="harbor-map"><span aria-hidden="true">‹</span> 広場へ</button>
       <h1 id="facility-title" tabindex="-1">${facility.name}</h1>
     </header>
-    <div class="room-picture"><img src="${facility.interior}" width="576" height="768" alt="" decoding="async" fetchpriority="high"></div>
-    <div class="room-actions">${actions}</div>
+    <section class="room-picture" aria-label="${facility.name}の室内">
+      <div class="field-stage" style="--mio:url('${art.walk}')">
+        ${fieldArt(facility.interior, 576, 768)}
+        <button type="button" class="field-prompt" data-cmd="station" style="${position(room.fixture)}"><span>${room.label}</span></button>
+        <button type="button" class="field-prompt field-exit" data-cmd="harbor-map" style="${position(roomExit)}" aria-label="出口から広場へ"><span>出口</span></button>
+      </div>
+    </section>
+    <p class="room-guide">床をタップして移動</p>
+    <div class="room-actions" hidden>${actions}</div>
     <footer><span>${harborName}</span><span data-save role="status"></span></footer>
   </section>`
 }

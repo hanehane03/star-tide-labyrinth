@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
+import { fieldHeight, fieldWidth, rooms } from '../src/world/harbor.ts'
+import manifest from '../package.json' with { type: 'json' }
 
 const browsers = [
   process.env.LABYRINTH_BROWSER,
@@ -96,6 +98,15 @@ async function layout(page, width, height) {
 async function enterHarbor(page) {
   await page.getByRole('button', { name: '拠点へ' }).tap()
   await page.locator('.harbor-map').waitFor()
+  await page.waitForFunction(() => document.querySelector('.harbor-map img')?.naturalWidth > 0)
+}
+async function atFieldCell(page, x, y) {
+  await page.locator(`.field-stage[data-cell="${x},${y}"]:not([data-moving])`).waitFor({ timeout: 3500 })
+}
+async function tapField(page, x, y) {
+  const box = await page.locator('.field-stage').boundingBox()
+  assert.ok(box)
+  await page.touchscreen.tap(box.x + box.width * (x + 0.5) / fieldWidth, box.y + box.height * (y + 0.5) / fieldHeight)
 }
 async function enterFacility(page, name) {
   await page.getByRole('button', { name, exact: true }).tap()
@@ -103,17 +114,23 @@ async function enterFacility(page, name) {
   await room.waitFor()
   assert.equal(await page.getByRole('dialog').count(), 0)
   await page.waitForFunction(() => document.querySelector('.room-picture img')?.naturalWidth > 0)
+  await atFieldCell(page, 11, 27)
+  assert.equal(await room.locator('.room-actions').isVisible(), false)
   return room
 }
-async function leaveFacility(page) {
-  await page.getByRole('button', { name: '広場へ', exact: true }).tap()
+async function leaveFacility(page, facility, exit = '出口から広場へ') {
+  await page.getByRole('button', { name: exit, exact: true }).tap()
   await page.locator('.harbor-map').waitFor()
+  const { door } = rooms[facility]
+  await atFieldCell(page, door.x, door.y)
   assert.equal(await page.locator('.facility-room').count(), 0)
 }
 async function depart(page) {
   if (await page.getByRole('button', { name: '拠点へ' }).isVisible()) await enterHarbor(page)
   const room = await enterFacility(page, '星門')
-  await room.getByRole('button', { name: 'ダンジョンを選ぶ', exact: true }).tap()
+  await room.getByRole('button', { name: '星門を調べる', exact: true }).tap()
+  await room.locator('.field-stage[data-moving]').waitFor()
+  assert.equal(await page.getByRole('dialog').count(), 0)
   const gate = page.getByRole('dialog')
   await gate.getByRole('radio', { name: /星灯の回廊/ }).waitFor()
   assert.equal(await gate.getByRole('radio', { name: /星灯の回廊/ }).isChecked(), true)
@@ -167,19 +184,54 @@ try {
     await layout(page, 390, 844)
     await page.screenshot({ path: '.qa/harbor-390.png' })
     assert.equal(await page.locator('.harbor-building').count(), 7)
+    const beforeWalking = await read(page)
+    await page.evaluate(() => {
+      window.qaWalkPositions = []
+      window.qaWalkFrames = []
+      const observe = () => {
+        const field = document.querySelector('.harbor-map .field-stage')
+        if (!field?.hasAttribute('data-moving')) return
+        const sprite = field.querySelector('.field-mio')
+        window.qaWalkPositions.push(sprite.style.getPropertyValue('--left'))
+        window.qaWalkFrames.push(sprite.style.getPropertyValue('--sprite-x'))
+        requestAnimationFrame(observe)
+      }
+      const start = new MutationObserver(() => {
+        if (document.querySelector('.harbor-map .field-stage[data-moving]')) {
+          start.disconnect()
+          requestAnimationFrame(observe)
+        }
+      })
+      start.observe(document.querySelector('.field-stage'), { attributes: true, attributeFilter: ['data-moving'] })
+    })
+    await tapField(page, 14, 20)
+    await atFieldCell(page, 14, 20)
+    assert.ok(await page.evaluate(() => new Set(window.qaWalkPositions).size > 4))
+    assert.ok(await page.evaluate(() => new Set(window.qaWalkFrames).size > 1))
+    await tapField(page, 2, 28) // Water next to the harbor path.
+    await atFieldCell(page, 14, 20)
+    const door = page.getByRole('button', { name: '記憶の碑', exact: true })
+    await door.tap()
+    await page.locator('.harbor-map .field-stage[data-moving]').waitFor()
+    await tapField(page, 13, 21)
+    await atFieldCell(page, 13, 21)
+    assert.equal(await page.locator('.facility-room').count(), 0)
     const interiors = new Set()
-    for (const name of ['星の工房', '道具屋', '星の書庫', '記憶の碑', 'ミオの部屋']) {
+    for (const [name, id] of [['星の工房', 'forge'], ['道具屋', 'shop'], ['星の書庫', 'archive'], ['記憶の碑', 'monument'], ['ミオの部屋', 'mio-room']]) {
       const room = await enterFacility(page, name)
       await room.getByRole('heading', { name, exact: true }).waitFor()
+      const { station } = rooms[id]
+      await tapField(page, station.x, station.y)
+      await atFieldCell(page, station.x, station.y)
       await room.getByText('準備中', { exact: true }).waitFor()
       interiors.add(await room.locator('img').getAttribute('src'))
-      await leaveFacility(page)
+      await leaveFacility(page, id)
     }
     const starRoom = await enterFacility(page, '星門')
     interiors.add(await starRoom.locator('img').getAttribute('src'))
     await page.screenshot({ path: '.qa/star-gate-interior-390.png' })
-    await leaveFacility(page)
-    assert.equal((await read(page))?.current?.run, undefined)
+    await leaveFacility(page, 'star-gate', '広場へ')
+    assert.deepEqual(await read(page), beforeWalking)
     await depart(page)
     await turn(page, 0)
     await page.locator('.board-host canvas[data-ready]').waitFor()
@@ -220,6 +272,12 @@ try {
     interiors.add(await vaultRoom.locator('img').getAttribute('src'))
     assert.equal(interiors.size, 7)
     await page.screenshot({ path: '.qa/vault-interior-390.png' })
+    await tapField(page, 11, 11) // Shelves behind the counter.
+    await atFieldCell(page, 11, 27)
+    const { station } = rooms.vault
+    await tapField(page, station.x, station.y)
+    await atFieldCell(page, station.x, station.y)
+    await page.screenshot({ path: '.qa/vault-station-390.png' })
     await vaultRoom.getByRole('button', { name: '預ける', exact: true }).tap()
     await page.getByRole('button', { name: /＋.*預ける/ }).tap()
     await page.getByText('保管 1 / 200').waitFor()
@@ -231,18 +289,18 @@ try {
     await vaultRoom.getByRole('button', { name: '手荷物の整理', exact: true }).tap()
     await page.getByRole('dialog').getByRole('button', { name: /＋/ }).waitFor()
     await page.getByRole('button', { name: '×', exact: true }).tap()
-    await leaveFacility(page)
+    await leaveFacility(page, 'vault')
     await depart(page)
     await turn(page, 0)
     const restarted = await read(page)
     assert.equal(restarted.current.run.depth, 1)
     assert.ok(restarted.current.run.player.inventory.some(item => item.uid === relic.uid))
     await context.close()
-    console.log('390×844 7施設すべての内装・1タップで広場へ・出発・帰還・室内からの倉庫と手荷物操作')
+    console.log('390×844 広場の歩行・水面の通行判定・移動先の変更・全7施設の入退室・出発・帰還・倉庫と手荷物操作')
   }
   {
     const { page, context } = await open(390, 844)
-    await page.getByText('v0.3.1', { exact: true }).waitFor()
+    await page.getByText(`v${manifest.version}`, { exact: true }).waitFor()
     await depart(page)
     await turn(page, 0)
     const row = await read(page)
@@ -345,10 +403,12 @@ try {
     await enterHarbor(page)
     await layout(page, 320, 640)
     await page.screenshot({ path: '.qa/harbor-320.png' })
-    await enterFacility(page, '道具屋')
+    const shop = await enterFacility(page, '道具屋')
+    await shop.getByRole('button', { name: 'カウンター', exact: true }).tap()
+    await shop.getByText('準備中', { exact: true }).waitFor()
     await layout(page, 320, 640)
     await page.screenshot({ path: '.qa/shop-interior-320.png' })
-    await leaveFacility(page)
+    await leaveFacility(page, 'shop')
     await depart(page)
     await turn(page, 0)
     await page.evaluate(() => new Promise((resolve, reject) => {
@@ -410,7 +470,7 @@ try {
   }
   {
     const { page, context } = await open(320, 640)
-    await page.getByText('v0.3.1', { exact: true }).waitFor()
+    await page.getByText(`v${manifest.version}`, { exact: true }).waitFor()
     await depart(page)
     await turn(page, 0)
     const row = await read(page)
