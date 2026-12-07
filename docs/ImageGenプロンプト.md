@@ -115,3 +115,9 @@ Use case: stylized-concept. One transparent square inventory sprite for Star Tid
 ### `art/originals/relic-unknown.png`
 
 Use case: stylized-concept. One transparent square inventory sprite for Star Tide Labyrinth. A single small ancient relic completely concealed in a neutral twilight-purple cloth wrapping, tied with coarse pale blue cord. A compact symmetric bundle, with a small muted cyan four-point glint over the knot. The contents, item shape and worth must remain ambiguous. No label or symbol suggesting rarity. Reference sheet is style and palette only. Deliberate 32-bit fantasy pixel clusters, strong silhouette, upper-left light and midnight outlines. Center the single object with roomy margins and clean alpha. Clear when reduced to 28px. No tile, ground, other objects, background, letters, border or grid around the sprite.
+
+## v0.4.2 共鳴初発見の紋章
+
+### `art/originals/resonance.png`
+
+One square transparent RPG resonance-discovery sigil for Star Tide Labyrinth. Use the attached inventory sprites for their palette and pixel texture only. Draw a single compact original symmetric eight-point pale gold star with two fine intersecting lavender and teal orbital arcs and a few restrained flecks. A translucent glowing magic crest, readable at 48 px, midnight-purple contours, deliberate 32-bit pixel clusters, high contrast. Isolated on genuinely transparent background, no text, no tile or ground and no gradients filling the background.

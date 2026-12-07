@@ -48,6 +48,7 @@ sheet("loot", [sprite(tile, 26, 29) for tile in relic[:18] + extra[:2] + relic[1
 sheet("supplies", [sprite(tile, 25, 28) for tile in split(load("supplies"), 4, 4)], 4)
 sheet("forge", [sprite(load(name), 28, 29) for name in ("forge-crucible", "forge-slot", "forge-beacon")], 3)
 sheet("ritual", [sprite(load(name), 27, 29) for name in ("talisman-identify", "talisman-cleanse", "relic-unknown")], 3)
+sprite(load("resonance"), 82, 88, size=96).save(ASSETS / "resonance.webp", lossless=True)
 # This sheet has a partly opaque background below the foreground's alpha range.
 sheet("facilities", [sprite(tile, 28, 29, 225) for tile in split(load("facilities"), 3, 1)], 3)
 tiles = list(split(load("tiles"), 4, 3))

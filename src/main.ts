@@ -6,6 +6,9 @@ import { canAccess, capacity, changeGear, newProfile, start, transfer } from './
 import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
 import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.ts'
 import { bound, isUnknown, knownErosion, relicName, revealRelic } from './core/relic-state.ts'
+import { activeResonances, recordResonances } from './core/resonance.ts'
+import { describeResonance, resonances, type Resonance } from './content/resonances.ts'
+import resonanceArt from './assets/resonance.webp?url'
 import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
 import { add, canStep, directions, distance, index, offset, safePath, same, walkable } from './world/grid.ts'
 import { plaza, plazaStart, roomExit, rooms, roomStart } from './world/harbor.ts'
@@ -63,6 +66,7 @@ let playback: CombatPlayback | undefined
 let deathView: Run | undefined
 let sleepTimer: ReturnType<typeof setTimeout> | undefined
 let advancingSleep = false
+let discoveryBanner: HTMLElement | undefined
 let sleepSaveFailed = false
 const shopSlots = slots.filter(slot => slot !== 'bag')
 const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'harbor' : 'title'
@@ -149,6 +153,7 @@ function modal(name: string, content: string, kind = 'detail') {
   sheet.setAttribute('aria-labelledby', 'dialog-title')
   if (!sheet.open) sheet.showModal()
   sheet.querySelector('.sheet-body')!.scrollTop = 0
+  placeDiscovery()
   syncSleep()
   renderBoard()
 }
@@ -172,8 +177,24 @@ function loadSlotNumber() {
 
 async function loadSlot(slot: number, remember = true) {
   if (!db) return
-  const snapshot = await load(db, slot)
+  const snapshot = await loadWithResonance(db, slot)
   readSnapshot(snapshot, slot, remember)
+}
+
+async function loadWithResonance(db: IDBDatabase, slot: number) {
+  const snapshot = await load(db, slot)
+  const next = structuredClone(snapshot.profile)
+  const first = recordResonances(next)
+  if (!first.length) return snapshot
+  next.counter++
+  try {
+    const revision = await save(db, slot, next, snapshot.revision)
+    showDiscovery(first)
+    return { profile: next, revision, recovered: snapshot.recovered }
+  } catch (error) {
+    if (error instanceof Conflict) return load(db, slot)
+    return snapshot
+  }
 }
 
 function readSnapshot(snapshot: Snapshot, slot: number, remember = true) {
@@ -205,6 +226,9 @@ async function commit(
   const next = structuredClone(profile)
   const resolvedRun = next.run
   if (!edit(next)) return false
+  recordResonances(next)
+  const known = new Set(profile.home.resonances)
+  const first = resonances.filter(entry => next.home.resonances?.includes(entry.id) && !known.has(entry.id))
   const old = profile.run
   busy = true
   try {
@@ -229,6 +253,7 @@ async function commit(
     else if (old && next.run && old.depth !== next.run.depth) sound.play('floor')
     else if (old && next.run && old.player.level < next.run.player.level) sound.play('level')
     else if (cue && (!playback || cue === 'appraise' || cue === 'cleanse')) sound.play(cue, playback ? 0.14 : 0)
+    if (first.length) showDiscovery(first, playback ? 0.3 : 0)
     if (!profile.run || !old || old.depth !== profile.run.depth) {
       stop()
       selected = undefined
@@ -277,7 +302,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.4.1</span><span data-save role="status"></span></footer>
+      <footer><span>v0.4.2</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -395,6 +420,7 @@ function render() {
   lastMode = mode
   lastFacility = facility
   statusLine()
+  placeDiscovery()
   if (__DEBUG_TOOLS__) debug?.badge(debugMode)
   syncSleep()
 }
@@ -470,18 +496,55 @@ async function direction(to: Point) {
     await perform({ type: 'move', to: add(profile.run.player, to) }, true)
   }
 }
+function placeDiscovery() {
+  if (!discoveryBanner) return
+  const host = sheet.open ? sheet : document.body
+  if (discoveryBanner.parentElement !== host) host.append(discoveryBanner)
+}
+
+function showDiscovery(entries: readonly Resonance[], delay = 0) {
+  discoveryBanner?.remove()
+  const banner = document.createElement('aside')
+  banner.className = 'resonance-banner'
+  banner.setAttribute('role', 'status')
+  const crest = document.createElement('img')
+  crest.src = resonanceArt
+  crest.alt = ''
+  const content = document.createElement('span')
+  content.textContent = `共鳴を発見　${entries.map(entry => entry.name).join('・')}`
+  banner.append(crest, content)
+  discoveryBanner = banner
+  placeDiscovery()
+  sound.play('resonance', delay)
+  setTimeout(() => {
+    banner.remove()
+    if (discoveryBanner === banner) discoveryBanner = undefined
+  }, 1600)
+}
+
+function resonanceList() {
+  const active = new Set(activeResonances(profile).map(entry => entry.id))
+  const known = new Set(profile.home.resonances)
+  return `<h3 class="resonance-heading">共鳴</h3>
+    ${resonances.filter(entry => known.has(entry.id) || active.has(entry.id)).map(entry => `<section class="resonance-card">
+      <strong>${entry.name}</strong><small>${active.has(entry.id) ? '発動中' : '発見済み'}</small>
+      <p>${describeResonance(entry)}</p><div>${entry.relics.map(id => items[id].name).join(' ＋ ')}</div>
+    </section>`).join('') || '<p class="muted">発見した共鳴はありません。</p>'}`
+}
+
 function showStatus() {
-  if (!profile.run) return
-  const p = profile.run.player
-  const s = stats(p)
+  const p = profile.run?.player
+  const s = p && stats(p)
+  const held = inventory()
+  const worn = currentGear()
   const gear = slots.map(slot => {
-    const equipped = p.inventory.find(item => item.uid === p.gear[slot])
-    return `<div class="stat-row"><span>${slotNames[slot]}</span><strong>${equipped ? relicName(profile.run, equipped) : '–'}${equipped && bound(p.gear, equipped) ? ' · 侵蝕' : ''}</strong></div>`
+    const equipped = held.find(item => item.uid === worn[slot])
+    return `<div class="stat-row"><span>${slotNames[slot]}</span><strong>${equipped ? relicName(profile.run, equipped) : '–'}${equipped && bound(worn, equipped) ? ' · 侵蝕' : ''}</strong></div>`
   }).join('')
-  modal('ミオ', `<div class="character-head"><i class="mio-portrait" style="--portrait:url('${art.portrait}')" aria-hidden="true"></i>
+  modal('ミオ', `${p && s ? `<div class="character-head"><i class="mio-portrait" style="--portrait:url('${art.portrait}')" aria-hidden="true"></i>
     <div><strong>Lv.${p.level}</strong><p>経験値 ${p.xp} / ${s.needXp}</p></div></div>
-    <div class="stat-grid"><div>攻撃 <strong>${s.attack}</strong></div><div>防御 <strong>${s.defense}</strong></div></div>${gear}
-    ${Array.from(s.passives).map(flag => `<p class="muted">${abilityNames[flag]}</p>`).join('')}`)
+    <div class="stat-grid"><div>攻撃 <strong>${s.attack}</strong></div><div>防御 <strong>${s.defense}</strong></div></div>` : ''}${gear}
+    ${s ? [...s.passives].map(flag => `<p class="muted">${abilityNames[flag]}</p>`).join('') : ''}${resonanceList()}`)
 }
 function upgradeLabel(value: number) {
   return (value >= 0 ? '＋' : '−') + Math.abs(value)
@@ -508,7 +571,7 @@ function showBag(shot = false) {
     return def.kind === 'supply' && def.effect.type === 'shot'
   }) : owned
   modal(shot ? '星弾' : '道具', `<div class="sheet-summary"><span>${owned.length} / ${capacity(owned, gear)} 枠</span>
-    ${shot ? button('道具一覧', 'bag', 'utility') : ''}</div>
+    ${shot ? button('道具一覧', 'bag', 'utility') : !profile.run ? button('ミオの状態', 'status', 'utility') : ''}</div>
     <div class="item-list">${shown.map(value => {
       const slot = slots.find(key => gear[key] === value.uid)
       return itemRow(value, shot ? `aim:shot:${value.uid}` : `item:${value.uid}`, slot ? `<small>${slotNames[slot]}</small>` : '')
@@ -754,6 +817,8 @@ async function switchPlayMode(enabled: boolean, replace?: 'copy' | 'reset', reop
     if (enabled && !debugMode) normalAtHarbor = harborEntered
     closeSheet()
     pendingImport = undefined
+    discoveryBanner?.remove()
+    discoveryBanner = undefined
     deathView = undefined
     playback = undefined
     flash = undefined
@@ -1212,6 +1277,7 @@ sheet.addEventListener('close', () => {
     sheetKind = ''
     forgeDraft = undefined
   }
+  placeDiscovery()
   syncSleep()
 })
 document.addEventListener('visibilitychange', () => {

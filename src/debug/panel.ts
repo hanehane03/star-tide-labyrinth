@@ -3,8 +3,9 @@ import { abilityNames, balance, dungeons, enemies, forgeRules, items, statusName
 import type { Item, Profile } from '../core/model.ts'
 import { facilitySites } from '../world/harbor.ts'
 import { debugDungeons, debugItems, debugLimit, type DebugAction } from './actions.ts'
+import { describeResonance, resonances } from '../content/resonances.ts'
 
-export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', save: 'セーブ' } as const
+export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', resonance: '共鳴', save: 'セーブ' } as const
 export type Panel = keyof typeof panels
 const kindNames: Record<ItemDef['kind'], string> = { relic: '遺物', supply: '消耗品', bag: '収納装備' }
 
@@ -116,7 +117,11 @@ function world(profile: Profile) {
 
 export function debugView(profile: Profile, panel: Panel, message = '', selected?: number) {
   const content = panel === 'wallet' ? wallet(profile) : panel === 'items' ? inventory(profile, selected)
-    : panel === 'mio' ? mio(profile) : panel === 'world' ? world(profile) :
+    : panel === 'mio' ? mio(profile) : panel === 'world' ? world(profile) : panel === 'resonance' ?
+      `<p>遺物を受け取ったら、手荷物から各枠に装備できます。</p>${resonances.map(entry =>
+        form('resonance-kit', '検証用の遺物を入手', `<h3>${entry.name}</h3>
+          <span>${entry.relics.map(id => items[id].name).join(' ＋ ')}</span>
+          <p>${describeResonance(entry)}</p><input type="hidden" name="id" value="${entry.id}">`)).join('')}` :
       `<p>この枠はデバッグ専用です。</p><div class="debug-stack">${button('通常プレイに戻る', 'debug-exit', 'primary')}
       ${button('デバッグセーブを初期化', 'debug-reset', 'danger')}</div>`
   return `<nav class="debug-tabs" aria-label="デバッグ項目">${Object.entries(panels).map(([id, label]) =>
@@ -135,6 +140,7 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'currency': return { type, currency: text('currency') === 'gold' ? 'gold' : 'shards',
       operation: text('operation') === 'set' ? 'set' : 'add', amount: num('amount') }
     case 'give': return { type, id, amount: num('amount'), where: text('where') === 'warehouse' ? 'warehouse' : 'carry' }
+    case 'resonance-kit': return { type, id }
     case 'relic': return { type, uid: num('uid'), upgrade: num('upgrade'), socketBonus: num('socketBonus'),
       inherited: values.getAll('inherit') as (keyof typeof abilityNames)[],
       erosion: text('erosion') as 'clean' | 'hidden' | 'shown' | undefined,

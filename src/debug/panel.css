@@ -6,7 +6,7 @@
 }
 .sheet:has(.debug-tabs) header { z-index: 3; }
 .debug-tabs {
-  position: sticky; top: 59px; z-index: 2; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  position: sticky; top: 59px; z-index: 2; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px; margin-bottom: 10px; padding-block: 3px 6px; background: #181b31;
 }
 .debug-tabs button { padding-inline: 2px; font-size: .8rem; }

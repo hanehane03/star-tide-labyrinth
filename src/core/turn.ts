@@ -7,6 +7,7 @@ import { add, canStep, closedChest, directions, distance, index, occupied, offse
 import { fighter, type CombatEvent } from './combat.ts'
 import { abilities, applyForge } from './forge.ts'
 import { bound, isUnknown, knownErosion, markFoundRelic, relicName, revealRelic } from './relic-state.ts'
+import { equippedResonances, recordResonances } from './resonance.ts'
 
 interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
 
@@ -62,6 +63,7 @@ function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[])
   home.cleared ||= outcome === 'clear'
   home.last = { outcome, depth: run.depth, turn: run.turn, items: kept.length, gold, shards }
   delete profile.run
+  recordResonances(profile)
 }
 
 function kill(run: Run, enemy: Enemy): void {
@@ -80,6 +82,9 @@ function kill(run: Run, enemy: Enemy): void {
   }
   const passives = stats(p).passives
   if (passives.has('leech')) heal(run, 3)
+  for (const { effect } of equippedResonances(p.inventory, p.gear, run)) {
+    if (effect.kind === 'on-kill') heal(run, effect.hp)
+  }
   if (enemy.stolen || roll(run, 100) < 34) {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, gold: enemy.stolen + 2 + roll(run, 5) })
   }
@@ -200,8 +205,15 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
   const { combat } = turn
   switch (effect.type) {
     case 'heal': heal(run, effect.power); return true
-    case 'food': p.stars = Math.min(p.maxStars, p.stars + effect.power); return true
-    case 'feast': p.maxStars += 10; p.stars = Math.min(p.maxStars, p.stars + effect.power); return true
+    case 'food':
+    case 'feast':
+      if (effect.type === 'feast') p.maxStars += 10
+      p.stars = Math.min(p.maxStars, p.stars + effect.power)
+      if (equippedResonances(p.inventory, p.gear, run).some(recipe => recipe.effect.kind === 'food-cure')) {
+        delete p.statuses.poison
+        delete p.statuses.slow
+      }
+      return true
     case 'cure': p.statuses = {}; return true
     case 'warp': warp(run, p); return true
     case 'guard': p.guard = effect.power; return true
@@ -289,8 +301,16 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     if (roll(run, 100) < balance.accuracy) {
       const critical = roll(run, 100) < balance.critical + (passives.has('keen') ? 15 : 0)
       if (critical) say(run, '会心の一撃！')
-      hurtEnemy(run, enemy, Math.max(1, attack - def.defense + roll(run, 3) - 1) * (critical ? 2 : 1),
-        combat, { attacker: fighter(p), melee: true, critical })
+      const power = Math.max(1, attack - def.defense + roll(run, 3) - 1) * (critical ? 2 : 1)
+      hurtEnemy(run, enemy, power, combat, { attacker: fighter(p), melee: true, critical })
+      for (const { effect, name } of equippedResonances(p.inventory, p.gear, run)) {
+        if (enemy.hp <= 0) break
+        if ((effect.kind !== 'echo' && effect.kind !== 'slow') || (run.turn + 1) % effect.every !== 0) continue
+        say(run, `${name}が響いた。`)
+        if (effect.kind === 'echo') {
+          hurtEnemy(run, enemy, Math.max(1, Math.floor(power * effect.percent / 100)), combat, { attacker: fighter(p), melee: true })
+        } else grant(run, enemy, 'slow', effect.turns, turn)
+      }
     } else {
       combat.push({ attacker: fighter(p), target: fighter(enemy), damage: 0, melee: true })
       say(run, '攻撃は外れた。')
@@ -554,12 +574,15 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const turn: TurnEffects = { combat, refreshed: new Map(), invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
   if (sleeping && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
+  for (const recipe of recordResonances(profile)) say(run, `共鳴「${recipe.name}」を発見した。`)
   if (!profile.run || run.depth !== depth) return true
   run.turn++
   run.floorTurn++
   sight(run.floor, p)
   const flags = stats(p).passives
   if (flags.has('scout')) reveal(run, false, 2)
+  const active = equippedResonances(p.inventory, p.gear, run)
+  for (const { effect } of active) if (effect.kind === 'scout') reveal(run, false, effect.radius)
   const extra = !sleeping && ((before.haste && run.turn % 2 === 0) || (flags.has('haste') && run.turn % 5 === 0))
     && !before.slow
   for (const enemy of [...run.floor.enemies]) {
@@ -585,7 +608,12 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     if (!p.stars) {
       if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) p.hp--
     }
-    else if (run.turn % balance.hpEvery === 0) heal(run, 1 + Math.floor(p.level / 4) + (flags.has('mender') ? 2 : 0))
+    else {
+      if (action.type === 'wait' && !sleeping) for (const { effect } of active) {
+        if (effect.kind === 'rest') heal(run, effect.hp)
+      }
+      if (run.turn % balance.hpEvery === 0) heal(run, 1 + Math.floor(p.level / 4) + (flags.has('mender') ? 2 : 0))
+    }
   }
   if (p.hp <= 0) {
     finish(profile, run, 'death')

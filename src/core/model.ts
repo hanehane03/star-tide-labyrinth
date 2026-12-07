@@ -35,6 +35,7 @@ export interface Report { outcome: Outcome; depth: number; turn: number; items: 
 export interface Home {
   carry: Item[]; warehouse: Item[]; gear: Player['gear']; gold: number; bank: number
   shards: number; cleared: boolean; last?: Report
+  resonances?: string[]
 }
 export interface Profile {
   version: 1; counter: number; home: Home; run?: Run

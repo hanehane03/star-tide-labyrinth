@@ -2,6 +2,7 @@ import { forgeRecipes, forgeRules, items, relicRules, type Ability } from '../co
 import type { ForgeRequest, Item, Profile } from './model.ts'
 import { removeGear } from './profile.ts'
 import { bound, isUnknown, knownErosion } from './relic-state.ts'
+import { recordResonances } from './resonance.ts'
 
 interface ForgePlan {
   base: Item
@@ -103,5 +104,6 @@ export function applyForge(profile: Profile, request: ForgeRequest): boolean {
   if (profile.run) profile.run.player.inventory = next
   else profile.home.carry = next
   profile.home.shards -= plan.shards
+  recordResonances(profile)
   return true
 }

@@ -104,6 +104,9 @@ export function decode(value: unknown, debug = false): Profile {
   const { home, settings } = value
   if (!list(home.carry) || !list(home.warehouse) || !equipment(home.gear, home.carry) ||
     ![home.gold, home.bank, home.shards].every(nonnegative) || typeof home.cleared !== 'boolean' ||
+    (home.resonances !== undefined && (!textList(home.resonances) || home.resonances.length > 4096 ||
+      new Set(home.resonances).size !== home.resonances.length ||
+      !home.resonances.every(id => /^[a-z][a-z0-9-]*$/.test(id)))) ||
     (home.last !== undefined && (!record(home.last) || !outcome(home.last.outcome) ||
       ![home.last.depth, home.last.turn, home.last.items, home.last.gold, home.last.shards].every(nonnegative))) ||
     typeof settings.sound !== 'boolean' || typeof settings.pad !== 'boolean' ||

@@ -310,6 +310,20 @@ dd { margin: 0 0 5px; }
 .relic-unknown { color: var(--violet); }
 .item-row .relic-erosion, .relic-erosion { color: #ffbad3; }
 .ritual-result { animation: ritual-glow .35s ease-out; border-radius: 8px; }
+.resonance-heading { color: #e8d3a5; margin-block: 12px 6px; }
+.resonance-card { padding: 9px; margin-block-end: 6px; background: #22243e; border: 1px solid #514766; border-radius: 7px; }
+.resonance-card small { color: var(--teal); margin-inline-start: 8px; }
+.resonance-card div { color: #d6c8eb; font-size: .8rem; }
+.resonance-banner {
+  position: fixed; z-index: 32; inset: max(8px, env(safe-area-inset-top)) 0 auto;
+  margin-inline: auto; width: max-content; max-width: min(95vw, 420px); pointer-events: none;
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 5px; border-radius: 9px;
+  border: 1px solid #b5a470; background: #23213be8; color: #fff1c7; box-shadow: 0 0 16px #af94df88;
+  font-size: .83rem; font-weight: 700; animation: resonate .3s ease-out;
+}
+.resonance-banner img { width: 42px; height: 42px; object-fit: contain; image-rendering: pixelated; }
+@keyframes resonate { from { opacity: 0; translate: 0 -5px; filter: brightness(1.6); } }
+@media (prefers-reduced-motion: reduce) { .resonance-banner { animation: none; } }
 @keyframes ritual-glow { from { box-shadow: 0 0 14px #92f2d0a6; } to { box-shadow: 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .ritual-result { animation: none; } }
 .history { padding-left: 1.4em; line-height: 1.65; }

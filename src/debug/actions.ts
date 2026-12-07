@@ -5,6 +5,7 @@ import { item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, directions, same } from '../world/grid.ts'
 import { facilitySites } from '../world/harbor.ts'
 import { revealRelic, startingIdentification } from '../core/relic-state.ts'
+import { resonances } from '../content/resonances.ts'
 
 export const debugDungeons: readonly Dungeon[] = [
   ...dungeons,
@@ -17,6 +18,7 @@ type MiaStats = { level: number; hp: number; maxHp: number; stars: number; maxSt
 export type DebugAction =
   | { type: 'currency'; currency: 'shards' | 'gold'; operation: 'add' | 'set'; amount: number }
   | { type: 'give'; id: string; amount: number; where: 'carry' | 'warehouse' }
+  | { type: 'resonance-kit'; id: string }
   | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
       erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
   | { type: 'mio'; stats: MiaStats }
@@ -69,6 +71,16 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       if (!within(serial + action.amount, 1, Number.MAX_SAFE_INTEGER)) return '個体番号の上限に達しています。'
       for (let i = 0; i < action.amount; i++) target.push(item(++serial, action.id))
       if (run) run.serial = serial
+      return
+    }
+    case 'resonance-kit': {
+      const recipe = resonances.find(entry => entry.id === action.id)
+      if (!recipe) return '共鳴の組み合わせを確認してください。'
+      const wanted = recipe.relics.filter(id => !held.some(entry => entry.id === id && !entry.unidentified))
+      if (held.length + wanted.length > capacity(held, player?.gear ?? profile.home.gear)) return '手荷物の空きを作ってください。'
+      const serial = run?.serial ?? Math.max(0, ...debugItems(profile).map(value => value.uid))
+      if (!within(serial + wanted.length, 0, Number.MAX_SAFE_INTEGER)) return '個体番号の上限に達しています。'
+      for (const id of wanted) applyDebug(profile, { type: 'give', id, amount: 1, where: 'carry' })
       return
     }
     case 'relic': {

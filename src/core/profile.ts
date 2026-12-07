@@ -3,6 +3,7 @@ import type { Home, Item, Player, Profile, Run, Slot } from './model.ts'
 import { generateFloor, item } from '../world/generate.ts'
 import { sight } from '../world/grid.ts'
 import { bound, startingIdentification } from './relic-state.ts'
+import { recordResonances } from './resonance.ts'
 
 export function newProfile(): Profile {
   return {
@@ -89,6 +90,7 @@ export function start(profile: Profile, seed: number, dungeon: Dungeon = corrido
   }
   arrive(run)
   profile.run = run
+  recordResonances(profile)
   return true
 }
 

@@ -11,11 +11,12 @@ const dungeon = [[82.41, 123.47, 196, 293.66, 369.99], [73.42, 110, 174.61, 261.
   [73.42, 110, 164.81, 220, 293.66], [61.74, 92.5, 146.83, 196, 277.18]]
 export type MusicScene = 'title' | 'harbor' | 'dungeon'
 const scores = { title, harbor, dungeon }
-type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse'
+type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance'
 const cues: Record<Cue, number[]> = {
   move: [294], attack: [384, 256], hit: [171, 119], dodge: [494, 370], critical: [622, 830, 1109],
   item: [659, 880], level: [523, 659, 784, 1047],
   appraise: [988, 1319], cleanse: [784, 1047, 1568],
+  resonance: [698.46, 1046.5, 1396.91, 1760],
   floor: [523, 392, 330], return: [392, 523, 659], death: [330, 247, 165], clear: [392, 523, 659, 784, 1047],
 }
 
