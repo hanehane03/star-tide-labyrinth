@@ -105,7 +105,7 @@ function world(profile: Profile) {
   const dungeon = debugDungeons.find(entry => entry.id === run?.dungeon.id) ?? debugDungeons[0]
   const move = form('floor', '指定階層へ移動', `<div class="debug-grid">
     ${select('移動先のダンジョン', 'id', options(debugDungeons.map(entry => [entry.id, entry.name]), dungeon.id))}
-    ${number('階層', 'depth', run?.depth ?? 1, 1, dungeon.floors)}</div>
+    ${number('階層', 'depth', run?.depth ?? 1, 1, Math.max(...debugDungeons.map(entry => entry.floors)))}</div>
     ${select('特殊フロア', 'special', options([['', '通常抽選'], ...Object.entries(specialFloors).map(([id, value]) => [id, value.name] as const)]))}
     <label><input type="checkbox" name="secret"> 隠し部屋の入口へ</label>`, 'primary')
   const coordinates = run ? `<div class="debug-grid">${number('X座標', 'x', undefined, 0, run.floor.width - 1, true)}

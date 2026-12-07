@@ -305,7 +305,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.5.2</span><span data-save role="status"></span></footer>
+      <footer><span>v0.6.0</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -838,15 +838,23 @@ function chooseDungeon() {
   const gate = facility
   if (gate?.id !== 'star-gate' || !atStation(gate)) return
   const carried = profile.home.carry.length
-  const available = dungeons.filter(dungeon => canAccess(profile, 'dungeon', dungeon))
+  const available = dungeons.find(dungeon => canAccess(profile, 'dungeon', dungeon))
+  const full = carried > capacity(profile.home.carry, profile.home.gear)
   modal('星門', `<fieldset class="departure-list"><legend>ダンジョン</legend>
-    ${available.map((dungeon, index) => `
+    ${dungeons.map(dungeon => {
+      const unlocked = canAccess(profile, 'dungeon', dungeon)
+      const prerequisite = dungeons.find(entry => entry.id === dungeon.unlockAfter)
+      const mode = dungeon.identification === 'none' ? '未識別' : dungeon.identification === 'partial' ? '一部未識別' : '識別済み'
+      return `
       <label class="departure-option">${icon('harborFacilities', gate.art)}
-        <span><strong>${dungeon.name}</strong><small>全${dungeon.floors}階層 ・ ${dungeon.carry ? '持込可' : '持込不可'}</small></span>
-        <input type="radio" name="dungeon" value="${dungeon.id}" ${index === 0 ? 'checked' : ''}></label>`).join('') || '<p>入場できるダンジョンはありません。</p>'}
+        <span><strong>${dungeon.name}</strong><small>全${dungeon.floors}階層 ・ ${dungeon.carry ? '持込可' : '持込不可'} ・ ${mode}</small>
+          ${unlocked ? '' : `<small>${prerequisite?.name ?? '前のダンジョン'}の踏破で解放</small>`}</span>
+        <input type="radio" name="dungeon" value="${dungeon.id}" ${unlocked ? '' : 'disabled'} ${dungeon === available ? 'checked' : ''}></label>`
+    }).join('')}
       </fieldset><div class="sheet-summary"><span>手荷物 ${carried} / ${capacity(profile.home.carry, profile.home.gear)} 枠</span>
       ${button('手荷物を見る', 'bag', 'utility')}</div>
-      <div class="button-row">${button('星門をくぐる', 'depart', 'primary', !available.length)}</div>`, 'departure')
+      ${full ? '<p>出発するには、倉庫か道具屋で手荷物を整理してください。</p>' : ''}
+      <div class="button-row">${button('星門をくぐる', 'depart', 'primary', !available || full)}</div>`, 'departure')
 }
 function showMap() {
   if (!profile.run) return
@@ -1108,11 +1116,18 @@ async function command(raw: string) {
       return
     }
     case 'choose-dungeon': chooseDungeon(); return
-    case 'depart': {
-      if (facility?.id !== 'star-gate' || !atStation(facility) || sheetKind !== 'departure') return
-      const id = sheet.querySelector<HTMLInputElement>('input[name="dungeon"]:checked')?.value
+    case 'depart':
+    case 'depart-final': {
+      if (facility?.id !== 'star-gate' || !atStation(facility) ||
+        sheetKind !== (cmd === 'depart' ? 'departure' : 'departure-confirm')) return
+      const id = cmd === 'depart-final' ? arg : sheet.querySelector<HTMLInputElement>('input[name="dungeon"]:checked')?.value
       const dungeon = dungeons.find(entry => entry.id === id)
       if (!dungeon || !canAccess(profile, 'dungeon', dungeon)) return
+      if (!dungeon.carry && cmd === 'depart') {
+        modal(dungeon.name, `<p>手荷物・装備・星貨を港に残し、Lv.1で探索を始めます。</p>
+          <div class="button-row">${button('戻る', 'choose-dungeon')}${button('持ち込まず出発', `depart-final:${dungeon.id}`, 'primary')}</div>`, 'departure-confirm')
+        return
+      }
       closeSheet()
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]
       await commit(next => start(next, seed, dungeon), 'floor')

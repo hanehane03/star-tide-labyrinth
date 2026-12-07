@@ -144,11 +144,23 @@ export interface Dungeon {
   requiresClear?: boolean
   identification?: IdentificationMode
   specialFloors?: readonly SpecialFloorId[]
+  unlockAfter?: string
+  reward?: { clear: number; first: number }
 }
 export const corridor: Dungeon = {
   id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, identification: 'all', boss: false,
 }
-export const dungeons: readonly Dungeon[] = [corridor]
+export const blueRuins: Dungeon = {
+  id: 'blue-ruins', name: '蒼潮の遺跡', floors: 30, carry: true, identified: false, identification: 'partial', boss: false,
+  unlockAfter: corridor.id, reward: { clear: 9, first: 6 },
+  specialFloors: ['treasure', 'spring', 'lair', 'forge', 'phantom'],
+}
+export const moonMaze: Dungeon = {
+  id: 'moon-maze', name: '月影の迷宮', floors: 30, carry: false, identified: false, identification: 'none', boss: false,
+  unlockAfter: blueRuins.id, reward: { clear: 12, first: 8 },
+  specialFloors: ['treasure', 'rest', 'lair', 'forge', 'phantom'],
+}
+export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze]
 export const balance = {
   baseHP: 32, baseAttack: 6, baseDefense: 1, hpGrowth: 5, attackGrowth: 1, defenseGrowth: 1, xpBase: 9, xpGrowth: 6,
   initialStars: 100, hungerEvery: 10, hpEvery: 6, accuracy: 95, critical: 7, trapChance: 66,

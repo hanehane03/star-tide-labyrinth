@@ -1,6 +1,6 @@
-import { balance, enemies, forgeRules, items, relicRules, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
+import { balance, corridor, enemies, forgeRules, items, relicRules, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
 import { type Action, type Actor, type Enemy, type Item, type Outcome, type Point, type Profile, type Run, type Slot, slots } from './model.ts'
-import { capacity, changeGear, enterFloor, removeGear } from './profile.ts'
+import { capacity, changeGear, enterFloor, hasDungeonClear, removeGear } from './profile.ts'
 import { choose, roll } from './random.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, closedChest, directions, distance, index, occupied, offset, route, same, sight, walkable } from '../world/grid.ts'
@@ -52,18 +52,28 @@ function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[])
   const kept = outcome === 'death' ? [] : chosen ? player.inventory.filter(value => chosen.includes(value.uid)) : player.inventory
   const gold = outcome === 'death' ? 0 : player.gold
   const home = profile.home
-  const shards = outcome === 'clear' ? balance.reward + (home.cleared ? 0 : balance.firstClear) : 0
+  const cleared = hasDungeonClear(home, run.dungeon.id)
+  const reward = run.dungeon.reward ?? { clear: balance.reward, first: balance.firstClear }
+  const shards = outcome === 'clear' ? reward.clear + (cleared ? 0 : reward.first) : 0
   for (const value of kept) revealRelic(undefined, value)
-  home.carry.push(...kept)
   if (run.dungeon.carry) {
+    home.carry.push(...kept)
     for (const slot of slots) {
       const uid = player.gear[slot]
       if (kept.some(entry => entry.uid === uid)) home.gear[slot] = uid
     }
+  } else {
+    const free = Math.max(0, capacity(home.carry, home.gear) - home.carry.length)
+    const toWarehouse = Math.max(0, Math.min(kept.length - free, balance.warehouseCapacity - home.warehouse.length))
+    home.carry.push(...kept.slice(0, free), ...kept.slice(free + toWarehouse))
+    home.warehouse.push(...kept.slice(free, free + toWarehouse))
   }
   home.gold += gold
   home.shards += shards
-  home.cleared ||= outcome === 'clear'
+  if (outcome === 'clear') {
+    if (!cleared) (home.clearedDungeons ??= []).push(run.dungeon.id)
+    if (run.dungeon.id === corridor.id) home.cleared = true
+  }
   home.last = { outcome, depth: run.depth, turn: run.turn, items: kept.length, gold, shards }
   delete profile.run
   recordResonances(profile)

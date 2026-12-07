@@ -4,6 +4,7 @@ import { choose, roll, weighted } from '../core/random.ts'
 import { markFoundRelic } from '../core/relic-state.ts'
 import { placeDungeonShop } from '../core/dungeon-shop.ts'
 import { placeSpecial, type FloorPreview } from './special.ts'
+import { dungeonLayout } from '../content/dungeon-layouts.ts'
 import { closedChest, distance, inRoom, index, occupied, same, walkable } from './grid.ts'
 
 export function item(uid: number, id: string, upgrade = 0): Item {
@@ -25,8 +26,8 @@ export function vacant(floor: Floor, point: Point): boolean {
 }
 
 export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dungeon' | 'identification'>, preview?: FloorPreview): Floor {
-  const width = 29
-  const height = 23
+  const layout = dungeonLayout(run.dungeon.id)
+  const { width, height, columns, rows, dx, dy } = layout
   const cells = width * height
   const rooms: Room[] = []
   const floor: Floor = {
@@ -35,10 +36,10 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
     known: Array<number>(cells).fill(0), visible: Array<number>(cells).fill(0),
   }
   const carve = (x: number, y: number) => { floor.tiles[index(floor, { x, y })] = 1 }
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < columns; col++) {
       const r: Room = {
-        x: 1 + col * 9 + roll(run, 3), y: 1 + row * 7 + roll(run, 2),
+        x: 1 + col * dx + roll(run, 3), y: 1 + row * dy + roll(run, 2),
         w: 4 + roll(run, 3), h: 3 + roll(run, 3),
       }
       rooms.push(r)
@@ -56,7 +57,7 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
     }
   }
   for (let i = 1; i < rooms.length; i++) {
-    const links = [i >= 3 ? i - 3 : -1, i % 3 ? i - 1 : -1].filter(value => value >= 0)
+    const links = [i >= columns ? i - columns : -1, i % columns ? i - 1 : -1].filter(value => value >= 0)
     const parent = choose(run, links)
     join(center(rooms[parent]), center(rooms[i]))
     if (links.length === 2 && roll(run, 4) === 0) join(center(rooms[links.find(link => link !== parent)!]), center(rooms[i]))
@@ -87,13 +88,18 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
   const commonRelics = loot.filter(def => def.kind === 'relic')
   const treasure = available.filter(def => def.kind === 'relic')
   const drop = (id: string) => markFoundRelic(run, item(++run.serial, id, items[id].kind === 'relic' ? roll(run, 3) : 0))
-  for (let i = 0; i < 5 + Math.floor(run.depth / 2); i++) floor.enemies.push(spawnEnemy(run, next()))
+  for (let i = 0; i < 5 + Math.floor(run.depth / 2) + layout.extraEnemies; i++) floor.enemies.push(spawnEnemy(run, next()))
   for (let i = 0; i < 8; i++) floor.ground.push({ ...next(), item: drop(weighted(run, loot).id) })
   floor.ground.push({ ...next(), item: drop(weighted(run, commonRelics).id) })
   if (run.depth === 1) {
     const beside = { x: floor.start.x + 1, y: floor.start.y }
-    if (inRoom(startRoom, beside)) floor.ground.push({ ...beside, item: drop(weighted(run, commonRelics).id) })
+    if (inRoom(startRoom, beside)) floor.ground.push({ ...beside, item: drop(run.dungeon.carry ? weighted(run, commonRelics).id : 'flint') })
+    if (!run.dungeon.carry) {
+      floor.ground.push({ x: floor.start.x - 1, y: floor.start.y, item: drop('salve') })
+      floor.ground.push({ x: floor.start.x, y: floor.start.y - 1, item: drop('fruit') })
+    }
   }
+  for (let i = 0; i < layout.extraSupplies; i++) floor.ground.push({ ...next(), item: drop(i % 2 ? 'salve' : 'fruit') })
   for (let i = 0; i < 3; i++) floor.ground.push({ ...next(), gold: 3 + run.depth + roll(run, 9) })
   for (let i = 0; i < 3 + Math.floor(run.depth / 3); i++) {
     floor.traps.push({ ...next(), id: weighted(run, trapList.filter(def => def.min <= run.depth)).id, shown: false })

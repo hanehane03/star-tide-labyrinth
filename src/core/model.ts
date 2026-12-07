@@ -47,6 +47,7 @@ export interface Home {
   shards: number; cleared: boolean; last?: Report
   resonances?: string[]
   exploration?: { floors: SpecialFloorId[]; secretRooms: number }
+  clearedDungeons?: string[]
 }
 export interface Profile {
   version: 1; counter: number; home: Home; run?: Run

@@ -38,7 +38,9 @@ const dungeon = (x: unknown) => record(x) && typeof x.id === 'string' && typeof 
   nonnegative(x.floors) && x.floors > 0 && typeof x.carry === 'boolean' &&
   typeof x.identified === 'boolean' && typeof x.boss === 'boolean' &&
   (x.identification === undefined || x.identification === 'all' || x.identification === 'partial' || x.identification === 'none') &&
-  (x.specialFloors === undefined || specials(x.specialFloors))
+  (x.specialFloors === undefined || specials(x.specialFloors)) &&
+  (x.unlockAfter === undefined || typeof x.unlockAfter === 'string') &&
+  (x.reward === undefined || (record(x.reward) && nonnegative(x.reward.clear) && nonnegative(x.reward.first)))
 const specialId = (value: unknown) => typeof value === 'string' && Object.hasOwn(specialFloors, value)
 const specials = (value: unknown) => textList(value) && new Set(value).size === value.length && value.every(specialId)
 function validIdentification(value: unknown) {
@@ -127,6 +129,9 @@ export function decode(value: unknown, debug = false): Profile {
       ![home.last.depth, home.last.turn, home.last.items, home.last.gold, home.last.shards].every(nonnegative))) ||
     (home.exploration !== undefined && (!record(home.exploration) || !specials(home.exploration.floors) ||
       !nonnegative(home.exploration.secretRooms))) ||
+    (home.clearedDungeons !== undefined && (!textList(home.clearedDungeons) || home.clearedDungeons.length > 128 ||
+      new Set(home.clearedDungeons).size !== home.clearedDungeons.length ||
+      !home.clearedDungeons.every(id => /^[a-z][a-z0-9-]*$/.test(id)))) ||
     typeof settings.sound !== 'boolean' || typeof settings.pad !== 'boolean' ||
     ![settings.music, settings.effects].every(level => nonnegative(level) && level <= 100) ||
     (value.run !== undefined && !validRun(value.run, allowDebug))) {

@@ -1,6 +1,6 @@
 import { items } from '../content/content.ts'
 import type { Home, Item, Player } from './model.ts'
-import { capacity, removeGear } from './profile.ts'
+import { capacity, removalWorsensCapacity, removeGear } from './profile.ts'
 import { bound } from './relic-state.ts'
 import { item } from '../world/generate.ts'
 
@@ -25,7 +25,7 @@ export function shopSale(inventory: Item[], gear: Player['gear'], uid: number) {
   const next = inventory.filter(value => value.uid !== uid)
   const after = { ...gear }
   removeGear({ gear: after }, uid)
-  if (next.length > capacity(next, after)) return { error: '収納を外すと手荷物が満杯になります。' } as const
+  if (removalWorsensCapacity(inventory, gear, next, after)) return { error: '収納を外すと手荷物が満杯になります。' } as const
   return { held, price: salePrice(held), next, gear: after }
 }
 

@@ -7,6 +7,7 @@ import type { CombatPlayback } from './combat-playback.ts'
 import { CombatScene } from './combat-scene.ts'
 import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
 import { specialFloors } from '../content/special-floors.ts'
+import { dungeonLayout } from '../content/dungeon-layouts.ts'
 
 const TILE = 32
 const COLS = 9
@@ -31,7 +32,7 @@ class DungeonScene extends Phaser.Scene {
   constructor(private readonly select: Input, private readonly stops: () => void, private readonly locked: () => boolean) { super('dungeon') }
 
   preload() {
-    for (const key of ['walk', 'actions', 'foes', 'shopFoes', 'special', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
+    for (const key of ['walk', 'actions', 'foes', 'shopFoes', 'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
   }
@@ -96,6 +97,7 @@ class DungeonScene extends Phaser.Scene {
     }
     const overlay = this.add.graphics()
     const specialTint = floor.special && specialFloors[floor.special.id].tint
+    const dungeonTile = dungeonLayout(run.dungeon.id).tile
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
         const p = { x: x + this.origin.x, y: y + this.origin.y }
@@ -106,7 +108,8 @@ class DungeonScene extends Phaser.Scene {
         const pattern = Math.abs((p.x * 17 + p.y * 11) % 7)
         const frame = !floor.tiles[k] ? 1 : run.depth >= 6 ? (pattern === 0 ? 2 : 3) : pattern < 2 ? 2 : 0
         const tint = shopInside(run, p) ? (shopWanted(run) ? 0xc87d80 : 0xe5c79e) : specialTint
-        paint(p, 'tiles', frame, bright ? tint : 0x4b5569)
+        if (floor.tiles[k] && dungeonTile !== undefined) paint(p, 'dungeonTiles', dungeonTile, bright ? tint : 0x4b5569)
+        else paint(p, 'tiles', frame, bright ? tint : 0x4b5569)
       }
     }
     const visible = (p: Point) => floor.visible[index(floor, p)] === 1

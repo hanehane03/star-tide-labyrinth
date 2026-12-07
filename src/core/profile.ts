@@ -54,7 +54,7 @@ export function transfer(home: Home, uid: number, deposit: boolean): boolean {
   const gear = { ...home.gear }
   if (deposit) {
     removeGear({ gear }, uid)
-    if (remaining.length > capacity(remaining, gear)) return false
+    if (removalWorsensCapacity(from, home.gear, remaining, gear)) return false
     home.gear = gear
     home.carry = remaining
   } else {
@@ -64,14 +64,25 @@ export function transfer(home: Home, uid: number, deposit: boolean): boolean {
   return true
 }
 
-export function canAccess(profile: Profile, kind: 'dungeon' | 'facility', entry: { id: string; requiresClear?: boolean }) {
-  return !entry.requiresClear || profile.home.cleared ||
-    ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.unlocked.includes(`${kind}:${entry.id}`) === true)
+export function removalWorsensCapacity(before: Item[], oldGear: Player['gear'], after: Item[], gear: Player['gear']) {
+  const overflow = after.length - capacity(after, gear)
+  return overflow > 0 && overflow >= before.length - capacity(before, oldGear)
+}
+
+export function hasDungeonClear(home: Home, id: string) {
+  return home.clearedDungeons?.includes(id) === true || (id === corridor.id && home.cleared)
+}
+
+export function canAccess(profile: Profile, kind: 'dungeon' | 'facility', entry: { id: string; requiresClear?: boolean; unlockAfter?: string }) {
+  if ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.unlocked.includes(`${kind}:${entry.id}`)) return true
+  if (entry.unlockAfter) return hasDungeonClear(profile.home, entry.unlockAfter)
+  return !entry.requiresClear || profile.home.cleared
 }
 
 export function start(profile: Profile, seed: number, dungeon: Dungeon = corridor, depth = 1, preview?: FloorPreview): boolean {
   if (profile.run || !Number.isInteger(depth) || depth < 1 || depth > dungeon.floors) return false
   const { home } = profile
+  if (home.carry.length > capacity(home.carry, home.gear) || (!profile.debug && !canAccess(profile, 'dungeon', dungeon))) return false
   const player: Player = {
     x: 0, y: 0, hp: balance.baseHP, maxHp: balance.baseHP, level: 1, xp: 0, stars: balance.initialStars,
     maxStars: balance.initialStars, gold: dungeon.carry ? home.gold : 0, guard: 0, facing: 0, statuses: {},

@@ -177,7 +177,7 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       if (!dungeon || !within(action.depth, 1, dungeon.floors) || !within(action.seed, 0, 0xffffffff) ||
         (action.special && !Object.hasOwn(specialFloors, action.special))) return 'ダンジョン・階層・特殊フロアを確認してください。'
       const preview = { special: action.special, secret: action.secret }
-      if (run) {
+      if (run && run.dungeon.carry === dungeon.carry) {
         if (run.dungeon.id !== dungeon.id) {
           for (const held of run.player.inventory) delete held.unidentified
           const state = startingIdentification(dungeon, action.seed)
@@ -187,7 +187,16 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
         Object.assign(run, { dungeon, depth: action.depth, rng: action.seed })
         enterFloor(run, preview)
         recordSpecialFloor(profile)
-      } else if (!start(profile, action.seed, dungeon, action.depth, preview)) return '探索を開始できませんでした。'
+      } else {
+        if (run?.dungeon.carry) {
+          for (const value of run.player.inventory) revealRelic(undefined, value)
+          profile.home.carry.push(...run.player.inventory)
+          profile.home.gear = { ...run.player.gear }
+          profile.home.gold += run.player.gold
+        }
+        delete profile.run
+        if (!start(profile, action.seed, dungeon, action.depth, preview)) return '探索を開始できませんでした。'
+      }
       const moved = profile.run!
       const entrance = moved.floor.secret?.entrance
       if (action.secret && entrance) {
