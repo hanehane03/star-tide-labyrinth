@@ -4,7 +4,7 @@ export const facilitySites = [
   { id: 'star-gate', name: '星門', x: 49, y: 30, art: 0 },
   { id: 'vault', name: '遺物倉庫', x: 76, y: 42, art: 1 },
   { id: 'forge', name: '星の工房', x: 24, y: 42, art: 2 },
-  { id: 'shop', name: '道具屋', x: 76, y: 61.5, art: 3, planned: '道具の購入・売却' },
+  { id: 'shop', name: '道具屋', x: 76, y: 61.5, art: 3 },
   { id: 'archive', name: '星の書庫', x: 24, y: 61.5, art: 4, planned: '図鑑閲覧' },
   { id: 'monument', name: '記憶の碑', x: 24, y: 81, art: 5, planned: '実績・称号・冒険記録' },
   { id: 'mio-room', name: 'ミオの部屋', x: 76, y: 81, art: 6, planned: '外見変更・BGM鑑賞' },

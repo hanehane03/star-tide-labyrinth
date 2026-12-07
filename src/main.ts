@@ -7,6 +7,7 @@ import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
 import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.ts'
 import { bound, isUnknown, knownErosion, relicName, revealRelic } from './core/relic-state.ts'
 import { activeResonances, recordResonances } from './core/resonance.ts'
+import { harborPurchase, harborSale, harborStock, salePrice, shopSale } from './core/shop.ts'
 import { describeResonance, resonances, type Resonance } from './content/resonances.ts'
 import resonanceArt from './assets/resonance.webp?url'
 import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
@@ -302,7 +303,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.4.2</span><span data-save role="status"></span></footer>
+      <footer><span>v0.5.0</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -745,6 +746,47 @@ function showForge(confirming = false) {
         button('確定へ', 'forge-review', 'primary', !!plan.blocked)}</div>`, confirming ? 'forge-confirm' : 'forge')
 }
 
+const atHarborShop = () => !profile.run && facility?.id === 'shop' && atStation(facility)
+function showHarborShop(sell = false, message = '') {
+  if (!atHarborShop()) return
+  const home = profile.home
+  const goods = sell ? home.carry.map(value => {
+    const sale = shopSale(home.carry, home.gear, value.uid)
+    const label = 'error' in sale ? sale.error : `${sale.price} 星貨`
+    return itemRow(value, `shop-quote:sell:${value.uid}`, `<small>${label}</small>`, 'error' in sale)
+  }).join('') : harborStock.map(({ id, price }) =>
+    button(`${itemIcon(items[id])}<span class="row-name">${items[id].name}</span><small>${price} 星貨</small>`,
+      `shop-quote:buy:${id}`, 'item-row', price > home.gold || home.carry.length >= capacity(home.carry, home.gear))).join('')
+  modal('道具屋', `<div class="sheet-summary"><span>手持ち ${home.gold} 星貨</span>
+    <span>手荷物 ${home.carry.length}/${capacity(home.carry, home.gear)}</span></div>
+    <div class="button-row tab-row">${button('購入', 'harbor-shop:buy', sell ? '' : 'primary')}
+    ${button('売却', 'harbor-shop:sell', sell ? 'primary' : '')}</div>
+    ${message ? `<p role="status">${esc(message)}</p>` : ''}
+    <div class="item-list">${goods || '<p class="muted">手荷物に道具がありません。</p>'}</div>`, 'harbor-shop')
+}
+
+function quoteHarborShop(kind: 'buy' | 'sell', key: string) {
+  if (!atHarborShop() || sheetKind !== 'harbor-shop') return
+  const home = profile.home
+  const sale = kind === 'sell' ? shopSale(home.carry, home.gear, Number(key)) : undefined
+  const listing = kind === 'buy' ? harborStock.find(entry => entry.id === key) : undefined
+  if (sale && 'error' in sale) { showHarborShop(true, sale.error); return }
+  const value = sale && 'held' in sale ? sale.held : undefined
+  if (!value && !listing) return
+  const verb = kind === 'sell' ? '売却' : '購入'
+  const price = value ? salePrice(value) : listing!.price
+  const def = items[value?.id ?? listing!.id]
+  const after = home.gold + (kind === 'sell' ? price : -price)
+  const worn = value && Object.values(home.gear).includes(value.uid)
+  modal(`${verb}の確認`, `<p class="item-detail">${itemIcon(def)}<strong>${value ? itemName(value) : def.name}</strong></p>
+    ${def.kind === 'supply' ? `<p>${def.label}</p>` : ''}
+    ${worn ? '<p class="muted">売却時に装備から外れます。</p>' : ''}
+    <div class="stat-row"><span>${verb}価格</span><strong>${price} 星貨</strong></div>
+    <div class="stat-row"><span>取引後の手持ち</span><strong>${after} 星貨</strong></div>
+    <div class="button-row">${button('戻る', `harbor-shop:${kind}`)}
+    ${button(`${verb}する`, `shop-execute:${kind}:${key}`, kind === 'sell' ? 'danger' : 'primary')}</div>`, 'harbor-shop-confirm')
+}
+
 function showWarehouse(deposit = true) {
   if (facility?.id !== 'vault' || !atStation(facility)) return
   const { home } = profile
@@ -999,6 +1041,7 @@ async function command(raw: string) {
         if (site.id === 'star-gate') chooseDungeon()
         if (site.id === 'vault') showWarehouse()
         if (site.id === 'forge') showWorkshop()
+        if (site.id === 'shop') showHarborShop()
       })
       return
     }
@@ -1014,6 +1057,21 @@ async function command(raw: string) {
       return
     }
     case 'forge': showWorkshop(); return
+    case 'harbor-shop': showHarborShop(arg === 'sell'); return
+    case 'shop-quote':
+      if (arg === 'buy' || arg === 'sell') quoteHarborShop(arg, extra)
+      return
+    case 'shop-execute': {
+      if (!atHarborShop() || sheetKind !== 'harbor-shop-confirm' || (arg !== 'buy' && arg !== 'sell')) return
+      let error: string | undefined
+      const ok = await commit(next => {
+        if (next.run) return false
+        error = arg === 'buy' ? harborPurchase(next.home, extra) : harborSale(next.home, Number(extra))
+        return error === undefined
+      }, 'item')
+      if (sheet.open) showHarborShop(arg === 'sell', ok ? (arg === 'sell' ? '売却しました。' : '購入しました。') : error ?? notice)
+      return
+    }
     case 'forge-start':
       if (atWorkshop() && sheetKind === 'workshop' && Object.hasOwn(forgeNames, arg)) beginForge(arg as ForgeDraft['mode'])
       return

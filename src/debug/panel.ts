@@ -43,7 +43,8 @@ function wallet(profile: Profile) {
   return `<div class="sheet-summary"><span>星片 <strong>${profile.home.shards}</strong></span><span>星貨 <strong>${gold}</strong></span></div>
     ${form('currency', '通貨に反映', `<div class="debug-grid">${select('通貨', 'currency', options([['shards', '星片'], ['gold', '星貨']]))}
     ${select('方法', 'operation', options([['add', '追加'], ['set', '設定']]))}</div>
-    ${number('数量', 'amount', 10, 0, debugLimit.wallet)}`, 'primary')}`
+    ${number('数量', 'amount', 10, 0, debugLimit.wallet)}`, 'primary')}
+    ${profile.run ? '' : form('harbor-shop-kit', '港の道具屋を試す準備', '<small>星貨を100以上にし、小星薬を1個用意。</small>')}`
 }
 
 function relicFields(value: Item | undefined) {
@@ -141,6 +142,7 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
       operation: text('operation') === 'set' ? 'set' : 'add', amount: num('amount') }
     case 'give': return { type, id, amount: num('amount'), where: text('where') === 'warehouse' ? 'warehouse' : 'carry' }
     case 'resonance-kit': return { type, id }
+    case 'harbor-shop-kit': return { type }
     case 'relic': return { type, uid: num('uid'), upgrade: num('upgrade'), socketBonus: num('socketBonus'),
       inherited: values.getAll('inherit') as (keyof typeof abilityNames)[],
       erosion: text('erosion') as 'clean' | 'hidden' | 'shown' | undefined,

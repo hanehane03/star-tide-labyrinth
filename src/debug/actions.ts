@@ -19,6 +19,7 @@ export type DebugAction =
   | { type: 'currency'; currency: 'shards' | 'gold'; operation: 'add' | 'set'; amount: number }
   | { type: 'give'; id: string; amount: number; where: 'carry' | 'warehouse' }
   | { type: 'resonance-kit'; id: string }
+  | { type: 'harbor-shop-kit' }
   | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
       erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
   | { type: 'mio'; stats: MiaStats }
@@ -81,6 +82,13 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       const serial = run?.serial ?? Math.max(0, ...debugItems(profile).map(value => value.uid))
       if (!within(serial + wanted.length, 0, Number.MAX_SAFE_INTEGER)) return '個体番号の上限に達しています。'
       for (const id of wanted) applyDebug(profile, { type: 'give', id, amount: 1, where: 'carry' })
+      return
+    }
+    case 'harbor-shop-kit': {
+      if (run) return '港に戻ってから道具屋の試遊を準備してください。'
+      const error = applyDebug(profile, { type: 'give', id: 'salve', amount: 1, where: 'carry' })
+      if (error) return error
+      profile.home.gold = Math.max(profile.home.gold, 100)
       return
     }
     case 'relic': {
