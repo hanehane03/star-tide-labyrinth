@@ -17,30 +17,83 @@ export const closedChest = (f: Floor, p: Point) => f.chests.some(chest => same(c
 export const canStep = (f: Floor, from: Point, to: Point) => distance(from, to) === 1 && walkable(f, to)
   && walkable(f, { x: from.x, y: to.y }) && walkable(f, { x: to.x, y: from.y })
 
-export function route(f: Floor, start: Point, end: Point, allowed: (p: Point) => boolean): Point[] {
-  if (same(start, end) || !walkable(f, end) || !allowed(end)) return []
-  const parents = new Map<number, Point | null>([[index(f, start), null]])
-  const queue = [start]
+interface PathStep { point: Point; previous?: PathStep }
+interface Visit extends PathStep { steps: number }
+
+function tracePath(last?: PathStep): Point[] {
+  const path: Point[] = []
+  for (let step = last; step?.previous; step = step.previous) path.push(step.point)
+  return path.reverse()
+}
+
+function search(f: Floor, start: Point, end: Point, allowed: (p: Point) => boolean) {
+  if (same(start, end) || !walkable(f, end) || !allowed(end)) return undefined
+  const first = { point: start, steps: 0 }
+  const visits = new Map<number, Visit>([[index(f, start), first]])
+  const queue: Visit[] = [first]
   for (let i = 0; i < queue.length; i++) {
     const from = queue[i]
     for (const dir of directions) {
-      const to = add(from, dir)
+      const to = add(from.point, dir)
       const key = index(f, to)
-      if (parents.has(key) || !canStep(f, from, to) || !allowed(to)) continue
-      parents.set(key, from)
-      if (same(to, end)) {
-        const path = [to]
-        let previous = from
-        while (!same(start, previous)) {
-          path.push(previous)
-          previous = parents.get(index(f, previous))!
-        }
-        return path.reverse()
-      }
-      queue.push(to)
+      if (visits.has(key) || !canStep(f, from.point, to) || !allowed(to)) continue
+      const visit = { point: to, steps: from.steps + 1, previous: from }
+      visits.set(key, visit)
+      queue.push(visit)
+      if (same(to, end)) return { destination: visit, visits, queue }
     }
   }
-  return []
+  return undefined
+}
+
+export function route(f: Floor, start: Point, end: Point, allowed: (p: Point) => boolean): Point[] {
+  return tracePath(search(f, start, end, allowed)?.destination)
+}
+
+interface RankedStep extends PathStep { heading: number; deviation: number; bends: number }
+
+function better(a: RankedStep, b: RankedStep | undefined): boolean {
+  return !b || a.deviation < b.deviation || (a.deviation === b.deviation && a.bends < b.bends)
+}
+
+function straightest(f: Floor, start: Point, end: Point, result: NonNullable<ReturnType<typeof search>>): Point[] {
+  const { destination, visits, queue } = result
+  const ranked = new Map<Visit, RankedStep[]>([[queue[0], [{ point: start, heading: -1, deviation: 0, bends: 0 }]]])
+  const dx = end.x - start.x
+  const dy = end.y - start.y
+
+  // Only link consecutive BFS levels. Keep one best prefix per incoming direction,
+  // since changing directions is scored against the preceding step.
+  for (const visit of queue.slice(1)) {
+    if (visit !== destination && visit.steps >= destination.steps) continue
+    const { point } = visit
+    // The divisor for perpendicular distance is the same everywhere on this route.
+    const offLine = Math.abs(dx * (point.y - start.y) - dy * (point.x - start.x))
+    const choices: RankedStep[] = []
+    for (const [heading, dir] of directions.entries()) {
+      const from = { x: point.x - dir.x, y: point.y - dir.y }
+      if (!inside(f, from) || !canStep(f, from, point)) continue
+      const predecessor = visits.get(index(f, from))
+      if (!predecessor || predecessor.steps !== visit.steps - 1) continue
+      let best: RankedStep | undefined
+      for (const previous of ranked.get(predecessor) ?? []) {
+        const candidate: RankedStep = {
+          point, heading, previous,
+          deviation: previous.deviation + offLine,
+          bends: previous.bends + Number(previous.heading >= 0 && previous.heading !== heading),
+        }
+        if (better(candidate, best)) best = candidate
+      }
+      if (best) choices.push(best)
+    }
+    ranked.set(visit, choices)
+  }
+
+  let best: RankedStep | undefined
+  for (const candidate of ranked.get(destination) ?? []) {
+    if (better(candidate, best)) best = candidate
+  }
+  return tracePath(best)
 }
 
 function lineVisible(f: Floor, from: Point, to: Point) {
@@ -75,9 +128,10 @@ export function sight(f: Floor, player: Point): void {
 }
 
 export function safePath(f: Floor, player: Point, to: Point): Point[] {
-  return route(f, player, to, p => {
+  const result = search(f, player, to, p => {
     const k = index(f, p)
     return f.known[k] === 1 && (!f.visible[k] || (!occupied(f, p) && !closedChest(f, p))) &&
       !f.traps.some(t => t.shown && same(p, t))
   })
+  return result ? straightest(f, player, to, result) : []
 }

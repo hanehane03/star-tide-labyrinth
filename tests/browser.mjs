@@ -177,6 +177,44 @@ try {
     console.log('390×844 タップ移動・取得・装備・地図・再開・帰還・倉庫・BGM切替・同一オリジンの旧作セーブ分離')
   }
   {
+    const { page, context } = await open(390, 844)
+    await page.getByText('v0.2.1', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '星門をくぐる' }).tap()
+    await turn(page, 0)
+    const row = await read(page)
+    const { floor, player } = row.current.run
+    const x = 10, y = 10
+    Object.assign(player, { x, y })
+    floor.rooms = [{ x: x - 2, y: y - 2, w: 8, h: 5 }]
+    floor.tiles.fill(0)
+    floor.known.fill(0)
+    floor.visible.fill(0)
+    floor.enemies = []
+    floor.traps = []
+    floor.chests = []
+    floor.ground = []
+    floor.exit = { x: x + 5, y }
+    for (let dx = -2; dx <= 5; dx++) for (let dy = -2; dy <= 2; dy++) {
+      const i = (y + dy) * floor.width + x + dx
+      floor.tiles[i] = floor.known[i] = floor.visible[i] = 1
+    }
+    await page.addInitScript(() => {
+      window.qaPositions = []
+      const store = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (row, ...args) {
+        const run = row?.current?.run
+        if (this.name === 'slots' && run) window.qaPositions.push([run.turn, run.player.x, run.player.y])
+        return store.call(this, row, ...args)
+      }
+    })
+    await replaceSave(page, row)
+    await tapBoard(page, 8, 5)
+    await turn(page, 4)
+    assert.deepEqual(await page.evaluate(() => window.qaPositions), [1, 2, 3, 4].map(step => [step, x + step, y]))
+    await context.close()
+    console.log('390×844 4マス先をタップすると全ターンで水平に直進')
+  }
+  {
     const { page, context } = await open(320, 640)
     await layout(page, 320, 640)
     await page.getByRole('button', { name: '星門をくぐる' }).tap()
@@ -240,7 +278,7 @@ try {
   }
   {
     const { page, context } = await open(320, 640)
-    await page.getByText('v0.2.0', { exact: true }).waitFor()
+    await page.getByText('v0.2.1', { exact: true }).waitFor()
     await page.getByRole('button', { name: '星門をくぐる' }).tap()
     await turn(page, 0)
     const row = await read(page)
@@ -359,7 +397,7 @@ try {
     assert.equal(after.current.version, legacy.current.version)
     assert.equal(after.revision, legacy.revision + 1)
     await context.close()
-    console.log('公開版 v0.1.0 による探索中セーブを v0.2.0 で継続')
+    console.log('公開版 v0.1.0 による探索中セーブを現行版で継続')
   }
   {
     const context = await browser.newContext({ offline: true })

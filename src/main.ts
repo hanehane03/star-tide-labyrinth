@@ -198,7 +198,7 @@ function renderHome() {
         ${button('星門をくぐる <span aria-hidden="true">›</span>', 'depart', 'enter primary', busy)}
         <div class="hub-actions">${button(icon('facilities', 1) + '手荷物', 'bag')}${button(icon('facilities', 0) + '倉庫', 'warehouse')}${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.2.0</span><span data-save role="status"></span></footer>
+      <footer><span>v0.2.1</span><span data-save role="status"></span></footer>
     </div>
   </section>`
   statusLine()
