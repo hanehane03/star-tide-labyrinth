@@ -1,9 +1,10 @@
 import './ui/style.css'
-import { abilityNames, balance, corridor, enemies, items, rarities, statusNames, type Effect } from './content/content.ts'
-import { slots, slotNames, type Action, type Item, type Point, type Profile, type Run, type Slot } from './core/model.ts'
+import { abilityNames, balance, corridor, enemies, forgeRules, items, rarities, statusNames, type Ability, type Effect } from './content/content.ts'
+import { slots, slotNames, type Action, type ForgeRequest, type Item, type Point, type Profile, type Run, type Slot } from './core/model.ts'
 import type { CombatEvent } from './core/combat.ts'
 import { capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
 import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
+import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.ts'
 import { Conflict, decode, load, openStore, save, slotCount } from './save/store.ts'
 import { add, canStep, directions, distance, index, offset, safePath, same, walkable } from './world/grid.ts'
 import { plaza, plazaStart, roomExit, rooms, roomStart } from './world/harbor.ts'
@@ -45,6 +46,8 @@ let travel: Point[] = []
 let timer: ReturnType<typeof setTimeout> | undefined
 let aim: { uid: number; type: 'throw' | 'shot' } | undefined
 let sheetKind = ''
+type ForgeDraft = { mode: ForgeRequest['type']; tool?: number; base?: number; material?: number; inherit: Ability[] }
+let forgeDraft: ForgeDraft | undefined
 let notice = ''
 let storageStatus = 'セーブを確認中'
 let flash: Action['type'] | undefined
@@ -128,6 +131,7 @@ function stop() {
 function closeSheet() {
   if (sheet.open) sheet.close()
   sheetKind = ''
+  forgeDraft = undefined
 }
 function modal(name: string, content: string, kind = 'detail') {
   harborWalk.cancel()
@@ -252,7 +256,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.3.2</span><span data-save role="status"></span></footer>
+      <footer><span>v0.4.0</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -456,17 +460,21 @@ function showStatus() {
     <div class="stat-grid"><div>攻撃 <strong>${s.attack}</strong></div><div>防御 <strong>${s.defense}</strong></div></div>${gear}
     ${Array.from(s.passives).map(flag => `<p class="muted">${abilityNames[flag]}</p>`).join('')}`)
 }
+function upgradeLabel(value: number) {
+  return (value >= 0 ? '＋' : '−') + Math.abs(value)
+}
 function itemName(value: Item) {
   const def = items[value.id]
-  if (def.kind === 'relic') return def.name + (value.upgrade >= 0 ? ' ＋' : ' −') + Math.abs(value.upgrade)
+  if (def.kind === 'relic') return def.name + ' ' + upgradeLabel(value.upgrade)
   if (def.kind === 'supply' && def.charges) return def.name + ' ×' + value.charges
   return def.name
 }
 function inventory() { return profile.run?.player.inventory ?? profile.home.carry }
 function currentGear() { return profile.run?.player.gear ?? profile.home.gear }
-function itemRow(value: Item, command: string, extra = '') {
+function itemRow(value: Item, command: string, extra = '', disabled = false) {
   const def = items[value.id]
-  return button(`${itemIcon(def)}<span class="row-name">${itemName(value)}</span>${extra}`, command, 'item-row')
+  const lock = value.locked ? '<small class="item-lock">保護中</small>' : ''
+  return button(`${itemIcon(def)}<span class="row-name">${itemName(value)}</span>${lock}${extra}`, command, 'item-row', disabled)
 }
 function showBag(shot = false) {
   const gear = currentGear()
@@ -497,6 +505,14 @@ function describe(effect: Effect): string {
     default: return ''
   }
 }
+function relicSkills(value: Item) {
+  const def = items[value.id]
+  if (def.kind !== 'relic') return ''
+  const inherited = value.inherited ?? []
+  return `<dl class="relic-skills"><dt>固有能力</dt><dd>${abilityNames[def.passive]}</dd>
+    <dt>継承能力 ${inherited.length}/${sockets(value)}</dt>
+    <dd>${inherited.map(flag => abilityNames[flag]).join('・') || 'なし'}</dd></dl>`
+}
 function showItem(uid: number) {
   const value = inventory().find(entry => entry.uid === uid)
   if (!value) return
@@ -505,7 +521,8 @@ function showItem(uid: number) {
   const slot = slots.find(key => gear[key] === uid)
   const powers = def.kind === 'relic'
     ? `<p>${rarities[def.rarity]} · ${def.lore}</p><div class="stat-grid"><div>攻撃 <strong>${def.attack + value.upgrade}</strong></div><div>防御 <strong>${def.defense + value.upgrade}</strong></div></div>
-    <dl><dt>装備効果</dt><dd>${abilityNames[def.passive]}</dd><dt>発動</dt><dd>${describe(def.effect)} ${value.upgrade === 0 ? '発動すると消滅します。' : value.upgrade < 0 ? '強化値が負のため発動できません。' : '強化値を1消費。'}</dd></dl>`
+    ${relicSkills(value)}${value.inherited?.length ? '<p class="muted">能力に装備すると全能力が働きます。</p>' : ''}
+    <dl><dt>発動</dt><dd>${describe(def.effect)} ${value.upgrade === 0 ? '発動すると消滅します。' : value.upgrade < 0 ? '強化値が負のため発動できません。' : '強化値を1消費。'}</dd></dl>`
     : def.kind === 'supply' ? `<p>${def.label}</p>` : `<p>所持上限を ${def.capacity} 枠に拡張。</p>`
   const equip = (def.kind === 'relic' ? shopSlots : def.kind === 'bag' ? ['bag'] as const : []).map(key => {
     const previous = inventory().find(entry => entry.uid === gear[key])
@@ -519,14 +536,112 @@ function showItem(uid: number) {
   const carried = profile.run
   const use = carried && def.kind !== 'bag' ? (
     def.effect.type === 'shot' ? button('星弾を構える', `aim:shot:${uid}`, 'primary') :
-    button(def.kind === 'relic' ? '発動' : '使う', `use-menu:${uid}`, 'primary', def.kind === 'relic' && value.upgrade < 0)
+    button(def.kind === 'relic' ? '発動' : '使う', `use-menu:${uid}`, 'primary',
+      def.kind === 'relic' && (value.upgrade < 0 || (value.locked === true && value.upgrade === 0)))
   ) : ''
   modal(itemName(value), `<div class="item-detail">${itemIcon(def)}<div>${powers}</div></div>
     ${equip ? `<div class="button-row">${equip}</div>` : ''}
-    <div class="button-row">${use}${carried ? button('投げる', `throw-confirm:${uid}`) + button('置く', `drop-confirm:${uid}`) +
+    <div class="button-row">${use}${carried && !value.locked ? button('投げる', `throw-confirm:${uid}`) + button('置く', `drop-confirm:${uid}`) +
     (standingOnLoot(carried) && carried.floor.ground.some(value => value.item && same(value, carried.player)) ? button('足元と交換', `swap-confirm:${uid}`) : '') : ''}
-    ${button('一覧へ', 'bag')}</div>`)
+    ${button('一覧へ', 'bag')}</div>
+    ${def.kind === 'relic' ? `<div class="stat-row"><span>${value.locked ? '保護中' : '誤消費を防ぐ'}</span>
+      ${button(value.locked ? '保護を解除' : '遺物を保護', `item-lock:${uid}`)}</div>` : ''}`)
 }
+const forgeNames = { enhance: '強化', fuse: '合成', expand: '能力枠を拡張' } as const
+const atWorkshop = () => !profile.run && facility?.id === 'forge' && atStation(facility)
+
+function showWorkshop() {
+  if (!atWorkshop()) return
+  forgeDraft = undefined
+  const crystals = inventory().filter(value => value.id === forgeRules.socketStone).length
+  modal('星の工房', `<div class="sheet-summary"><span>手持ちの星片</span><strong>${profile.home.shards}</strong></div>
+    <div class="forge-menu">${button('遺物を強化', 'forge-start:enhance', 'primary')}
+      ${button('遺物を合成', 'forge-start:fuse')}
+      ${button(`能力枠を拡張 <small>星晶 ${crystals}個</small>`, 'forge-start:expand', '', !crystals)}
+      ${button('手荷物・保護', 'bag')}</div>`, 'workshop')
+}
+
+function beginForge(mode: ForgeDraft['mode'], tool?: number) {
+  if (!profile.run && !atWorkshop()) return
+  if (mode === 'expand' && tool === undefined) tool = inventory().find(value => value.id === forgeRules.socketStone)?.uid
+  forgeDraft = { mode, tool, inherit: [] }
+  showForge()
+}
+
+function forgeRequest(draft: ForgeDraft): ForgeRequest | undefined {
+  if (draft.base === undefined) return
+  if (draft.mode === 'enhance') return { type: 'enhance', base: draft.base }
+  if (draft.mode === 'expand' && draft.tool !== undefined) return { type: 'expand', base: draft.base, tool: draft.tool }
+  if (draft.mode === 'fuse' && draft.material !== undefined) {
+    return { type: 'fuse', base: draft.base, material: draft.material, tool: draft.tool, inherit: draft.inherit }
+  }
+}
+
+function forgeCard(label: string, value: Item) {
+  const def = items[value.id]
+  if (def.kind !== 'relic') return ''
+  return `<section class="forge-card"><small>${label}</small><strong>${itemIcon(def)}<span>${def.name} <span class="forge-upgrade">${upgradeLabel(value.upgrade)}</span></span></strong>
+    <div class="forge-stats"><span>攻撃 <b>${def.attack + value.upgrade}</b></span><span>防御 <b>${def.defense + value.upgrade}</b></span></div>
+    ${relicSkills(value)}</section>`
+}
+
+function showForge(confirming = false) {
+  const draft = forgeDraft
+  if (!draft || (!profile.run && !atWorkshop())) return
+  const owned = inventory()
+  const relics = owned.filter(value => items[value.id].kind === 'relic')
+  const base = relics.find(value => value.uid === draft.base)
+  const material = relics.find(value => value.uid === draft.material)
+  const mode = forgeNames[draft.mode]
+  const workshopBack = profile.run ? button('道具一覧へ', 'bag') : button('工房へ', 'forge')
+  const equipped = (value: Item) => Object.values(currentGear()).includes(value.uid) ? '<small>装備中</small>' : ''
+  if (!base) {
+    modal(mode, `<p>加工する遺物を選んでください。</p><div class="item-list">${relics.map(value =>
+      itemRow(value, `forge-base:${value.uid}`, equipped(value))).join('') || '<p class="muted">手荷物に遺物がありません。</p>'}</div>
+      <div class="button-row">${workshopBack}</div>`, 'forge')
+    return
+  }
+  if (draft.mode === 'fuse' && !material) {
+    modal('合成素材を選ぶ', `${forgeCard('合成元', base)}<div class="item-list">${relics.filter(value => value !== base)
+      .map(value => itemRow(value, `forge-material:${value.uid}`, equipped(value), value.locked)).join('') ||
+      '<p class="muted">素材になる遺物を手荷物に入れてください。</p>'}</div>
+      <div class="button-row">${button('合成元を選び直す', 'forge-reselect')}${workshopBack}</div>`, 'forge')
+    return
+  }
+  const request = forgeRequest(draft)
+  const plan = request ? previewForge(profile, request) : { error: '開枠の星晶が必要です。' }
+  const title = confirming ? `${mode}の確定` : `${mode}の確認`
+  const back = button('選び直す', draft.mode === 'fuse' ? 'forge-other-material' : 'forge-reselect')
+  const options = material && fusionOptions(base, material)
+  const selection = !confirming && options && options.choices.length ? `<fieldset class="forge-choices">
+    <legend>素材から継ぐ能力（空き${Math.max(0, options.available)}枠）</legend>
+    ${options.choices.map(flag => `<label><input type="checkbox" name="forge-inherit" value="${flag}"
+      ${draft.inherit.includes(flag) ? 'checked' : ''} ${options.available <= 0 ? 'disabled' : ''}>${abilityNames[flag]}</label>`).join('')}
+    </fieldset>` : ''
+  const consumed = material ? `<div class="forge-spend"><span>消費する素材</span><strong>${itemIcon(items[material.id])}${itemName(material)}</strong>
+    ${equipped(material) ? '<small>素材の装備は外れます。</small>' : ''}</div>` : ''
+  if ('error' in plan) {
+    modal(title, `${forgeCard('加工前', base)}${consumed}${selection}<p class="forge-message" role="status">${plan.error}</p>
+      <div class="button-row">${back}${workshopBack}</div>`, 'forge')
+    return
+  }
+  const after = items[plan.result.id]
+  const changed = plan.result.id !== base.id
+  const overCap = material && (base.upgrade + material.upgrade > forgeRules.maxUpgrade || base.upgrade + material.upgrade < forgeRules.minUpgrade)
+  const resource = plan.tool
+    ? `<div class="forge-spend"><span>消費する道具</span><strong>${itemIcon(items[plan.tool.id])}${itemName(plan.tool)} ×1</strong></div>`
+    : `<div class="forge-spend"><span>消費する星片</span><strong>${plan.shards}</strong><small>所持 ${profile.home.shards}</small></div>`
+  modal(title, `${changed ? '<p class="forge-special">特殊合成</p>' : ''}
+    <div class="forge-compare">${forgeCard('加工前', base)}${forgeCard('加工後', plan.result)}</div>
+    ${changed && after.kind === 'relic' ? `<p>発動効果 ${describe(after.effect)}</p>` : ''}
+    ${overCap ? `<p class="muted">強化値は ${forgeRules.minUpgrade}〜＋${forgeRules.maxUpgrade} に収まります。</p>` : ''}
+    ${selection}${consumed}${resource}
+    ${plan.blocked ? `<p class="forge-message" role="status">${plan.blocked}</p>` : ''}
+    <div class="button-row">${confirming ? button('確認に戻る', 'forge-preview') : back}
+      ${confirming ? button(`${mode}する`, 'forge-execute', 'danger', !!plan.blocked) :
+        button('確定へ', 'forge-review', 'primary', !!plan.blocked)}</div>`, confirming ? 'forge-confirm' : 'forge')
+}
+
 function showWarehouse(deposit = true) {
   if (facility?.id !== 'vault' || !atStation(facility)) return
   const { home } = profile
@@ -579,7 +694,9 @@ function showUse(uid: number) {
   const def = items[value.id]
   if (def.kind === 'bag') return
   const effect = def.effect
-  if (effect.type === 'upgrade') {
+  if (effect.type === 'fuse' || effect.type === 'expand') {
+    if (profile.run) beginForge(effect.type, uid)
+  } else if (effect.type === 'upgrade') {
     const gear = currentGear()
     modal('どの装備を強化する？', `<div class="item-list">${shopSlots.map(key => {
       const worn = inventory().find(entry => entry.uid === gear[key])
@@ -650,6 +767,7 @@ async function command(raw: string) {
       harborWalk.go(rooms[site.id].station, () => {
         if (site.id === 'star-gate') chooseDungeon()
         if (site.id === 'vault') showWarehouse()
+        if (site.id === 'forge') showWorkshop()
       })
       return
     }
@@ -662,6 +780,50 @@ async function command(raw: string) {
       await commit(next => start(next, seed, corridor), 'floor')
       return
     }
+    case 'forge': showWorkshop(); return
+    case 'forge-start':
+      if (atWorkshop() && sheetKind === 'workshop' && (arg === 'enhance' || arg === 'fuse' || arg === 'expand')) beginForge(arg)
+      return
+    case 'forge-base':
+    case 'forge-reselect':
+    case 'forge-material':
+    case 'forge-other-material': {
+      const draft = forgeDraft
+      if (!draft || sheetKind !== 'forge') return
+      if (cmd === 'forge-base' || cmd === 'forge-reselect') draft.base = cmd === 'forge-base' ? uid : undefined
+      draft.material = undefined
+      draft.inherit = []
+      if (cmd === 'forge-material') {
+        const base = inventory().find(value => value.uid === draft.base)
+        const material = inventory().find(value => value.uid === uid)
+        if (!base || !material || base === material || material.locked || items[material.id].kind !== 'relic') return
+        draft.material = uid
+        const options = fusionOptions(base, material)
+        draft.inherit = options.choices.slice(0, Math.max(0, options.available))
+      }
+      showForge()
+      return
+    }
+    case 'forge-review':
+      if (sheetKind === 'forge') showForge(true)
+      return
+    case 'forge-preview':
+      if (sheetKind === 'forge-confirm') showForge()
+      return
+    case 'forge-execute': {
+      const draft = forgeDraft
+      if (!draft || sheetKind !== 'forge-confirm' || (!profile.run && !atWorkshop())) return
+      const request = forgeRequest(draft)
+      if (!request) return
+      const plan = previewForge(profile, request)
+      if ('error' in plan || plan.blocked) { showForge(); return }
+      closeSheet()
+      if (profile.run) await perform({ type: 'forge', request })
+      else if (await commit(next => applyForge(next, request), 'item')) {
+        modal('加工完了', `${forgeCard('加工後', plan.result)}<div class="button-row">${button('工房へ', 'forge')}</div>`)
+      }
+      return
+    }
     case 'bag': aim = undefined; showBag(); return
     case 'shots': showBag(true); return
     case 'map': showMap(); return
@@ -669,6 +831,15 @@ async function command(raw: string) {
     case 'settings': showSettings(); return
     case 'licenses': modal('ライセンス', `<pre class="notices">${esc(thirdParty)}</pre>`); return
     case 'item': showItem(uid); return
+    case 'item-lock':
+      if (await commit(next => {
+        const value = (next.run?.player.inventory ?? next.home.carry).find(entry => entry.uid === uid)
+        if (!value || items[value.id].kind !== 'relic') return false
+        if (value.locked) delete value.locked
+        else value.locked = true
+        return true
+      })) showItem(uid)
+      return
     case 'warehouse': showWarehouse(); return
     case 'withdraw-list': showWarehouse(false); return
     case 'bank':
@@ -819,6 +990,15 @@ document.addEventListener('pointerdown', () => {
 document.addEventListener('change', async event => {
   const source = event.target
   if (!(source instanceof HTMLInputElement)) return
+  if (source.name === 'forge-inherit' && forgeDraft && sheetKind === 'forge' && Object.hasOwn(abilityNames, source.value)) {
+    const offset = sheet.querySelector('.sheet-body')!.scrollTop
+    forgeDraft.inherit = [...sheet.querySelectorAll<HTMLInputElement>('[name="forge-inherit"]:checked')]
+      .map(input => input.value as Ability)
+    showForge()
+    sheet.querySelector('.sheet-body')!.scrollTop = offset
+    sheet.querySelector<HTMLInputElement>(`[name="forge-inherit"][value="${source.value}"]`)?.focus({ preventScroll: true })
+    return
+  }
   const name = source.dataset.volume
   if (name === 'music' || name === 'effects') {
     const value = Number(source.value)
@@ -837,7 +1017,10 @@ document.addEventListener('change', async event => {
   }
 })
 sheet.addEventListener('close', () => {
-  if (!sheet.open) sheetKind = ''
+  if (!sheet.open) {
+    sheetKind = ''
+    forgeDraft = undefined
+  }
   syncSleep()
 })
 document.addEventListener('visibilitychange', () => {

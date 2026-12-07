@@ -1,4 +1,4 @@
-import { items, enemies, traps, statusNames } from '../content/content.ts'
+import { abilityNames, forgeRules, items, enemies, traps, statusNames } from '../content/content.ts'
 import type { Item, Profile } from '../core/model.ts'
 import { slots } from '../core/model.ts'
 import { capacity, newProfile } from '../core/profile.ts'
@@ -15,9 +15,19 @@ const nonnegative = (value: unknown): value is number => Number.isSafeInteger(va
 const integer = (value: unknown): value is number => Number.isSafeInteger(value)
 const textList = (value: unknown): value is string[] => Array.isArray(value) && value.every(x => typeof x === 'string')
 const point = (x: unknown) => record(x) && nonnegative(x.x) && nonnegative(x.y)
-const isItem = (x: unknown): x is Item => record(x) && nonnegative(x.uid) && x.uid > 0 &&
-  typeof x.id === 'string' && Object.hasOwn(items, x.id) && integer(x.upgrade) && x.upgrade >= -9 && x.upgrade <= 99 &&
-  nonnegative(x.charges) && x.charges >= 1 && x.charges <= 3
+function isItem(x: unknown): x is Item {
+  if (!record(x) || !nonnegative(x.uid) || x.uid < 1 || typeof x.id !== 'string' || !Object.hasOwn(items, x.id) ||
+    !integer(x.upgrade) || x.upgrade < forgeRules.minUpgrade || x.upgrade > forgeRules.maxUpgrade ||
+    !nonnegative(x.charges) || x.charges < 1 || x.charges > 3) return false
+  const def = items[x.id]
+  const { inherited, socketBonus, locked } = x
+  if (def.kind !== 'relic') return inherited === undefined && socketBonus === undefined && locked === undefined
+  if (locked !== undefined && typeof locked !== 'boolean') return false
+  if (socketBonus !== undefined && (!nonnegative(socketBonus) || socketBonus > forgeRules.maxExpansion)) return false
+  return inherited === undefined || (Array.isArray(inherited) && inherited.length <= def.sockets + (socketBonus ?? 0) &&
+    new Set(inherited).size === inherited.length &&
+    inherited.every(flag => typeof flag === 'string' && flag !== def.passive && Object.hasOwn(abilityNames, flag)))
+}
 const list = (x: unknown): x is Item[] => Array.isArray(x) && x.length <= 2200 && x.every(isItem)
 const outcome = (x: unknown) => x === 'death' || x === 'clear' || x === 'return'
 const dungeon = (x: unknown) => record(x) && typeof x.id === 'string' && typeof x.name === 'string' &&

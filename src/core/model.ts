@@ -1,8 +1,11 @@
-import type { Dungeon, Status } from '../content/content.ts'
+import type { Ability, Dungeon, Status } from '../content/content.ts'
 
 export interface Point { x: number; y: number }
 export interface Room extends Point { w: number; h: number }
-export interface Item { uid: number; id: string; upgrade: number; charges: number }
+export interface Item {
+  uid: number; id: string; upgrade: number; charges: number
+  inherited?: Ability[]; socketBonus?: number; locked?: boolean
+}
 export const slots = ['attack', 'defense', 'ability', 'bag'] as const
 export type Slot = typeof slots[number]
 export const slotNames: Record<Slot, string> = { attack: '攻撃', defense: '防御', ability: '能力', bag: '収納' }
@@ -34,6 +37,10 @@ export interface Profile {
   version: 1; counter: number; home: Home; run?: Run
   settings: { sound: boolean; pad: boolean; music: number; effects: number }
 }
+export type ForgeRequest =
+  | { type: 'enhance'; base: number }
+  | { type: 'expand'; base: number; tool: number }
+  | { type: 'fuse'; base: number; material: number; tool?: number; inherit: Ability[] }
 export type Action =
   | { type: 'move'; to: Point }
   | { type: 'attack'; target?: number }
@@ -45,3 +52,4 @@ export type Action =
   | { type: 'throw' | 'shot'; uid: number; direction: Point }
   | { type: 'drop' | 'swap'; uid: number }
   | { type: 'gate'; chosen: number[] }
+  | { type: 'forge'; request: ForgeRequest }

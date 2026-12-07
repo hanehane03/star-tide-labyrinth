@@ -2,7 +2,7 @@ import Phaser from 'phaser'
 import { enemies, items, traps } from '../content/content.ts'
 import type { Action, Point, Run } from '../core/model.ts'
 import { distance, index, inside, same } from '../world/grid.ts'
-import { art, type Atlas } from './art.ts'
+import { art, itemAtlas, type Atlas } from './art.ts'
 import type { CombatPlayback } from './combat-playback.ts'
 import { CombatScene } from './combat-scene.ts'
 
@@ -29,7 +29,7 @@ class DungeonScene extends Phaser.Scene {
   constructor(private readonly select: Input, private readonly stops: () => void, private readonly locked: () => boolean) { super('dungeon') }
 
   preload() {
-    for (const key of ['walk', 'actions', 'foes', 'loot', 'supplies', 'tiles'] as const) {
+    for (const key of ['walk', 'actions', 'foes', 'loot', 'supplies', 'forge', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
   }
@@ -118,7 +118,7 @@ class DungeonScene extends Phaser.Scene {
       if (!visible(pile) || drawn.has(k)) continue
       drawn.add(k)
       const def = pile.item && items[pile.item.id]
-      const image = def ? paint(pile, def.kind === 'supply' ? 'supplies' : 'loot', def.art) : paint(pile, 'supplies', 15)
+      const image = def ? paint(pile, itemAtlas(def), def.art) : paint(pile, 'supplies', 15)
       image.setScale(0.78)
     }
     for (const point of route) overlay.fillStyle(0xaadfd6, 0.62).fillCircle(xAt(point), yAt(point), 1.7)

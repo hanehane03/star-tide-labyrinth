@@ -8,7 +8,7 @@ export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect
 export type Effect =
   | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard'; power: number }
   | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
-  | { type: 'cure' | 'return' | 'upgrade' | 'reveal' }
+  | { type: 'cure' | 'return' | 'upgrade' | 'reveal' | 'fuse' | 'expand' }
   | { type: 'shot'; power: number; status?: Status }
 
 export const abilityNames: Record<Ability, string> = {
@@ -22,15 +22,16 @@ export const abilityNames: Record<Ability, string> = {
 type Loot = { id: string; name: string; art: number; min: number; weight: number }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
+  sockets: number; atlas?: 'forge'
 }
-export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number }
+export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' }
 export type Bag = Loot & { kind: 'bag'; capacity: number }
 export type ItemDef = Relic | Supply | Bag
 export const rarities = ['一般', '良質', '希少', '極稀', '伝説', '幻']
 
 function relic(id: string, name: string, art: number, min: number, rarity: number,
-  stats: [number, number], passive: Ability, lore: string, effect: Effect, weight: number): Relic {
-  return { id, name, art, min, rarity, attack: stats[0], defense: stats[1], passive, lore, effect, weight, kind: 'relic' }
+  stats: [number, number], passive: Ability, lore: string, effect: Effect, weight: number, sockets = 2): Relic {
+  return { id, name, art, min, rarity, attack: stats[0], defense: stats[1], passive, lore, effect, weight, sockets, kind: 'relic' }
 }
 
 export const relics = [
@@ -40,20 +41,21 @@ export const relics = [
   relic('lantern', '珊瑚灯', 3, 1, 0, [2, 1], 'scout', '火の消えない灯。床の刻印を照らす。', { type: 'reveal' }, 13),
   relic('compass', '凪潮の羅針盤', 4, 1, 0, [1, 2], 'ration', '北の代わりに潮の凪を指す。', { type: 'warp', power: 0 }, 12),
   relic('bell', '燈鐘', 5, 1, 1, [2, 2], 'mender', '古い礼拝堂の鐘。微かな残響が続く。', { type: 'heal', power: 21 }, 10),
-  relic('mirror', '白波鏡', 6, 2, 2, [1, 3], 'reflect', '鏡面を伝った波が、来た方へ戻る。', { type: 'status', status: 'confuse', power: 5, target: 'enemy' }, 5),
+  relic('mirror', '白波鏡', 6, 2, 2, [1, 3], 'reflect', '鏡面を伝った波が、来た方へ戻る。', { type: 'status', status: 'confuse', power: 5, target: 'enemy' }, 5, 1),
   relic('orb', '群青の標本', 7, 2, 1, [2, 2], 'antidote', '潮草の薬効を保存した実験標本。', { type: 'cure' }, 9),
   relic('dagger', '夜縫いの短剣', 8, 2, 1, [4, 0], 'leech', '刃が触れた星光を吸い込む。', { type: 'drain', power: 11 }, 9),
   relic('lotus', '夢潮の蓮', 9, 3, 2, [2, 2], 'lucid', '眠りの底で開く紫の蓮。', { type: 'status', status: 'sleep', power: 7, target: 'enemy' }, 6),
   relic('meteor', '火雨の小石', 10, 3, 1, [4, 1], 'hurl', '落ちながら燃える古い流星。', { type: 'sweep', power: 10 }, 9),
   relic('goggles', '星測の眼鏡', 11, 3, 1, [2, 2], 'focus', 'レンズの中心に星が収束する。', { type: 'strike', power: 17 }, 8),
-  relic('watch', '早潮の懐中時計', 12, 4, 3, [2, 2], 'haste', '秒針が一拍だけ未来を刻む。', { type: 'status', status: 'haste', power: 7, target: 'self' }, 3),
+  relic('watch', '早潮の懐中時計', 12, 4, 3, [2, 2], 'haste', '秒針が一拍だけ未来を刻む。', { type: 'status', status: 'haste', power: 7, target: 'self' }, 3, 1),
   relic('key', '離相の鍵', 13, 4, 2, [2, 2], 'trapward', '鍵穴のない扉を渡る。', { type: 'warp', power: 0 }, 6),
   relic('fossil', '深潮の化石', 14, 4, 2, [2, 4], 'loot', '遺跡の底で何かを抱いたまま眠る。', { type: 'food', power: 28 }, 6),
   relic('whorl', '逆潮の巻貝', 15, 5, 2, [3, 3], 'reflect', '内側の渦巻きが逆に回る。', { type: 'sweep', power: 16 }, 5),
-  relic('crown', '星冠の残光', 16, 1, 4, [3, 3], 'first', '王冠の輪から落ちなかった最後の星。', { type: 'status', status: 'regen', power: 8, target: 'self' }, 1),
+  relic('crown', '星冠の残光', 16, 1, 4, [3, 3], 'first', '王冠の輪から落ちなかった最後の星。', { type: 'status', status: 'regen', power: 8, target: 'self' }, 1, 1),
   relic('wing', '夜渡りの羽根', 17, 6, 3, [4, 2], 'scout', '光を読んで歩く鳥の羽根。', { type: 'status', status: 'confuse', power: 5, target: 'area' }, 3),
   relic('void', '終端の硝子', 18, 8, 3, [4, 4], 'leech', '水に沈めるとどこまでも暗い。', { type: 'drain', power: 21 }, 3),
-  relic('aurora', '原初のプリズム', 19, 10, 5, [3, 3], 'trapward', '一番星の光から削り出された。', { type: 'sweep', power: 28 }, 1),
+  relic('aurora', '原初のプリズム', 19, 10, 5, [3, 3], 'trapward', '一番星の光から削り出された。', { type: 'sweep', power: 28 }, 1, 3),
+  { ...relic('dream-beacon', '夢潮の珊瑚灯', 2, 1, 2, [3, 2], 'lucid', '眠りのレンズを珊瑚灯に収めた、夢を照らす灯。', { type: 'status', status: 'sleep', power: 5, target: 'area' }, 0, 3), atlas: 'forge' },
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -77,6 +79,8 @@ export const supplies = [
   supply('bolt', '燐光の星弾', 12, 1, 12, '8方向へ飛ぶ攻撃。3発。', { type: 'shot', power: 10 }, 3),
   supply('frost', '氷潮の星弾', 13, 3, 8, '命中した敵を鈍足にする。3発。', { type: 'shot', power: 7, status: 'slow' }, 3),
   supply('fog', '夢霧の星弾', 14, 5, 6, '命中した敵を混乱させる。3発。', { type: 'shot', power: 5, status: 'confuse' }, 3),
+  { ...supply('forge-crucible', '星継ぎの星器', 0, 3, 3, '探索中に遺物を合成する。成功すると星器を1個消費。', { type: 'fuse' }), atlas: 'forge' },
+  { ...supply('forge-slot', '開枠の星晶', 1, 7, 1, '遺物一つの継承枠を1枠増やす。', { type: 'expand' }), atlas: 'forge' },
 ] satisfies Supply[]
 
 export const bags = [
@@ -85,6 +89,13 @@ export const bags = [
   { id: 'trunk', name: '月箱の背嚢', art: 20, min: 6, weight: 2, capacity: 30, kind: 'bag' },
 ] satisfies Bag[]
 export const items: Record<string, ItemDef> = Object.fromEntries([...relics, ...supplies, ...bags].map(def => [def.id, def]))
+
+export const forgeRules = {
+  minUpgrade: -9, maxUpgrade: 99, upgradeBase: 1, upgradeStep: 5,
+  normalCost: 2, specialCost: 3, maxExpansion: 2,
+  crucible: 'forge-crucible', socketStone: 'forge-slot',
+} as const
+export const forgeRecipes = [{ pair: ['lantern', 'lens'], result: 'dream-beacon' }] as const
 
 type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock'
 export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string }

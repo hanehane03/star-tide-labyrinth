@@ -5,6 +5,8 @@ import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import { fieldHeight, fieldWidth, rooms } from '../src/world/harbor.ts'
 import manifest from '../package.json' with { type: 'json' }
+import { newProfile } from '../src/core/profile.ts'
+import { item } from '../src/world/generate.ts'
 
 const browsers = [
   process.env.LABYRINTH_BROWSER,
@@ -79,7 +81,8 @@ async function replaceSave(page, row) {
     request.onerror = () => reject(request.error)
   }), row)
   await page.reload()
-  await readyBoard(page)
+  if (row.current.run) await readyBoard(page)
+  else await page.getByText('オートセーブ', { exact: true }).waitFor()
 }
 async function layout(page, width, height) {
   const geometry = await page.evaluate(() => ({
@@ -223,7 +226,8 @@ try {
       const { station } = rooms[id]
       await tapField(page, station.x, station.y)
       await atFieldCell(page, station.x, station.y)
-      await room.getByText('準備中', { exact: true }).waitFor()
+      if (id === 'forge') await room.getByRole('button', { name: '作業台を使う' }).waitFor()
+      else await room.getByText('準備中', { exact: true }).waitFor()
       interiors.add(await room.locator('img').getAttribute('src'))
       await leaveFacility(page, id)
     }
@@ -589,6 +593,109 @@ try {
     await page.locator('.harbor .result').getByText('回廊を踏破', { exact: true }).waitFor()
     await context.close()
     console.log('320×640 戦闘・階段・死亡と踏破後の拠点復帰・報酬保存')
+  }
+  {
+    const { page, context } = await open(320, 640)
+    const current = newProfile()
+    current.home.shards = 7
+    current.home.carry.push(item(100, 'lantern', 1), item(101, 'lens', 2), item(102, 'flint', 2), item(103, 'mirror', 2),
+      item(104, 'forge-slot'), item(105, 'forge-crucible'))
+    await replaceSave(page, { revision: 1, current, backup: current })
+    const dialog = page.getByRole('dialog')
+    const press = (name, scope = dialog) => scope.getByRole('button', { name, exact: true }).tap()
+    await enterHarbor(page)
+    await page.getByRole('button', { name: /手荷物/ }).tap()
+    await press('眠りのレンズ ＋2')
+    await press('遺物を保護')
+    await dialog.getByText('保護中', { exact: true }).waitFor()
+    assert.equal((await read(page)).current.home.carry.find(entry => entry.uid === 101).locked, true)
+    await press('×')
+
+    async function workbench() {
+      const forge = await enterFacility(page, '星の工房')
+      await press('作業台', forge)
+      await dialog.getByRole('heading', { name: '星の工房', exact: true }).waitFor()
+    }
+    await workbench()
+    await press('遺物を合成')
+    await press('珊瑚灯 ＋1')
+    const protectedMaterial = dialog.getByRole('button', { name: /眠りのレンズ.*保護中/ })
+    await protectedMaterial.waitFor()
+    assert.equal(await protectedMaterial.isDisabled(), true)
+    await press('×')
+    await page.getByRole('button', { name: '作業台を使う', exact: true }).tap()
+    await press('手荷物・保護')
+    await page.getByRole('button', { name: /眠りのレンズ.*保護中/ }).tap()
+    await press('保護を解除')
+    await dialog.getByRole('button', { name: '遺物を保護' }).waitFor()
+    await press('×')
+
+    await page.getByRole('button', { name: '作業台を使う', exact: true }).tap()
+    await press('遺物を強化')
+    await press('珊瑚灯 ＋1')
+    await dialog.getByText('消費する星片', { exact: true }).waitFor()
+    const beforeEnhance = await read(page)
+    await press('確定へ')
+    await press('確認に戻る')
+    assert.deepEqual(await read(page), beforeEnhance)
+    await press('確定へ')
+    await press('強化する')
+    await dialog.getByRole('heading', { name: '加工完了' }).waitFor()
+    assert.deepEqual([(await read(page)).current.home.shards, (await read(page)).current.home.carry.find(entry => entry.uid === 100).upgrade], [6, 2])
+    await press('工房へ')
+    await dialog.getByRole('button', { name: /能力枠を拡張/ }).tap()
+    await press('珊瑚灯 ＋2')
+    await dialog.getByText('開枠の星晶 ×1').waitFor()
+    await press('確定へ')
+    await press('能力枠を拡張する')
+    await dialog.getByRole('heading', { name: '加工完了' }).waitFor()
+    assert.equal((await read(page)).current.home.carry.find(entry => entry.uid === 100).socketBonus, 1)
+
+    await press('工房へ')
+    await press('遺物を合成')
+    await press('珊瑚灯 ＋2')
+    await press('眠りのレンズ ＋2')
+    await dialog.getByText('特殊合成', { exact: true }).waitFor()
+    await dialog.getByText('夢潮の珊瑚灯 ＋4').waitFor()
+    await layout(page, 320, 640)
+    assert.equal(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth), true)
+    await page.screenshot({ path: '.qa/forge-special-320.png' })
+    await press('確定へ')
+    await press('合成する')
+    await dialog.getByRole('heading', { name: '加工完了' }).waitFor()
+    const forged = (await read(page)).current.home
+    assert.equal(forged.shards, 3)
+    assert.ok(!forged.carry.some(entry => entry.uid === 101 || entry.uid === 104))
+    assert.deepEqual(forged.carry.find(entry => entry.uid === 100), {
+      id: 'dream-beacon', uid: 100, upgrade: 4, charges: 1, socketBonus: 1, inherited: ['scout'],
+    })
+    await press('×')
+    await leaveFacility(page, 'forge')
+    await depart(page)
+    await turn(page, 0)
+    await readyBoard(page)
+    await page.getByRole('button', { name: '道具', exact: true }).tap()
+    await press('星継ぎの星器')
+    await press('使う')
+    await press('星火の穂先 ＋2')
+    await press('白波鏡 ＋2')
+    const reflect = dialog.getByRole('checkbox', { name: '隣接攻撃を一部反射' })
+    await reflect.uncheck()
+    await reflect.check()
+    await dialog.getByText('消費する道具').waitFor()
+    await press('確定へ')
+    await turn(page, 0)
+    await press('合成する')
+    await turn(page, 1)
+    const saved = await read(page)
+    assert.equal(saved.current.home.shards, 3)
+    assert.ok(!saved.current.run.player.inventory.some(entry => entry.uid === 103 || entry.uid === 105))
+    assert.deepEqual(saved.current.run.player.inventory.find(entry => entry.uid === 102).inherited, ['reflect'])
+    await page.reload()
+    await turn(page, 1)
+    assert.deepEqual(await read(page), saved)
+    await context.close()
+    console.log('320×640 作業台からの強化・保護・枠拡張・特殊合成・探索中の継承と保存再開')
   }
   if (process.env.LABYRINTH_LEGACY_SAVE) {
     const { page, context } = await open(390, 844)

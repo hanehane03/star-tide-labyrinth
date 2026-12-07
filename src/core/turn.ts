@@ -1,10 +1,11 @@
-import { balance, enemies, items, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
+import { balance, enemies, forgeRules, items, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
 import { type Action, type Actor, type Enemy, type Item, type Outcome, type Point, type Profile, type Run, type Slot, slots } from './model.ts'
 import { capacity, changeGear, enterFloor, removeGear } from './profile.ts'
 import { choose, roll } from './random.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, closedChest, directions, distance, index, occupied, offset, route, same, sight } from '../world/grid.ts'
 import { fighter, type CombatEvent } from './combat.ts'
+import { abilities, applyForge } from './forge.ts'
 
 interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>> }
 
@@ -16,11 +17,9 @@ export function stats(player: Run['player']): PlayerStats {
   const ability = worn('ability')
   const a = attack && items[attack.id]
   const d = defense && items[defense.id]
-  const skill = ability && items[ability.id]
-  const passives = new Set<Ability>()
-  if (skill?.kind === 'relic') passives.add(skill.passive)
-  if (a?.kind === 'relic' && a.passive === 'keen') passives.add(a.passive)
-  if (d?.kind === 'relic' && (d.passive === 'shell' || d.passive === 'reflect')) passives.add(d.passive)
+  const passives = new Set<Ability>(ability ? abilities(ability) : [])
+  if (attack) for (const flag of abilities(attack)) if (flag === 'keen') passives.add(flag)
+  if (defense) for (const flag of abilities(defense)) if (flag === 'shell' || flag === 'reflect') passives.add(flag)
   return {
     attack: balance.baseAttack + (player.level - 1) * balance.attackGrowth + (a?.kind === 'relic' ? a.attack + attack!.upgrade : 0)
       + (player.hp === player.maxHp && passives.has('first') ? 3 : 0),
@@ -202,7 +201,7 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
     case 'reveal': reveal(run, true); return true
     case 'upgrade': {
       const wielded = upgradeSlot ? p.inventory.find(value => value.uid === p.gear[upgradeSlot]) : undefined
-      if (!wielded || items[wielded.id].kind !== 'relic' || wielded.upgrade >= 99) return false
+      if (!wielded || items[wielded.id].kind !== 'relic' || wielded.upgrade >= forgeRules.maxUpgrade) return false
       wielded.upgrade++
       return true
     }
@@ -250,6 +249,11 @@ function takeAway(run: Run, uid: number) {
 function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects): boolean {
   const { player: p, floor } = run
   const { combat } = turn
+  if (action.type === 'forge') {
+    if (!applyForge(profile, action.request)) return false
+    say(run, action.request.type === 'expand' ? '遺物の継承枠を広げた。' : '遺物を合成した。')
+    return true
+  }
   if (action.type === 'move') {
     if (!canStep(floor, p, action.to) || occupied(floor, action.to) || closedChest(floor, action.to)) return false
     let to = action.to
@@ -344,7 +348,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   if (!held) return false
   const def = items[held.id]
   if (action.type === 'drop' || action.type === 'swap') {
-    if ((action.type === 'swap' && !onGround) || !canRemove(run, held.uid, action.type === 'swap' ? onGround?.item : undefined)) return false
+    if (held.locked || (action.type === 'swap' && !onGround) || !canRemove(run, held.uid, action.type === 'swap' ? onGround?.item : undefined)) return false
     takeAway(run, held.uid)
     if (action.type === 'swap') {
       p.inventory.push(onGround!.item!)
@@ -357,6 +361,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   }
   if (action.type === 'use') {
     if (def.kind === 'bag' || def.effect.type === 'shot' || (def.kind === 'relic' && held.upgrade < 0)) return false
+    if (def.kind === 'relic' && held.locked && held.upgrade === 0) return false
     if (def.effect.type === 'return') {
       takeAway(run, held.uid)
       run.turn++
@@ -374,7 +379,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   }
   if (action.type === 'throw' || action.type === 'shot') {
     if (!directions.some(value => same(value, action.direction))) return false
-    if (action.type === 'throw' && !canRemove(run, held.uid)) return false
+    if (action.type === 'throw' && (held.locked || !canRemove(run, held.uid))) return false
     if (action.type === 'shot' && (def.kind !== 'supply' || def.effect.type !== 'shot' || held.charges < 1)) return false
     face(run, action.direction)
     const { point, enemy } = ray(run, action.direction, 8)
@@ -456,7 +461,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
         const relics = p.inventory.filter(held => Object.values(p.gear).includes(held.uid) && items[held.id].kind === 'relic')
         if (relics.length) {
           const relic = choose(run, relics)
-          relic.upgrade = Math.max(-9, relic.upgrade - 1)
+          relic.upgrade = Math.max(forgeRules.minUpgrade, relic.upgrade - 1)
           say(run, items[relic.id].name + 'が劣化した。')
         }
         break

@@ -46,6 +46,7 @@ extra = list(split(load("extras"), 4, 1))
 relic = list(split(load("items"), 5, 4))
 sheet("loot", [sprite(tile, 26, 29) for tile in relic[:18] + extra[:2] + relic[18:] + extra[2:3]], 8)
 sheet("supplies", [sprite(tile, 25, 28) for tile in split(load("supplies"), 4, 4)], 4)
+sheet("forge", [sprite(load(name), 28, 29) for name in ("forge-crucible", "forge-slot", "forge-beacon")], 3)
 # This sheet has a partly opaque background below the foreground's alpha range.
 sheet("facilities", [sprite(tile, 28, 29, 225) for tile in split(load("facilities"), 3, 1)], 3)
 tiles = list(split(load("tiles"), 4, 3))

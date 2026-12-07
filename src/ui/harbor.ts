@@ -14,7 +14,7 @@ export const harborName = '星灯の港'
 export const facilities = [
   { id: 'star-gate', name: '星門', x: 49, y: 30, art: 0, interior: starGate },
   { id: 'vault', name: '遺物倉庫', x: 76, y: 42, art: 1, interior: vault },
-  { id: 'forge', name: '星の工房', x: 24, y: 42, art: 2, interior: forge, planned: '強化・合成・侵蝕解除' },
+  { id: 'forge', name: '星の工房', x: 24, y: 42, art: 2, interior: forge },
   { id: 'shop', name: '道具屋', x: 76, y: 61.5, art: 3, interior: shop, planned: '道具の購入・売却' },
   { id: 'archive', name: '星の書庫', x: 24, y: 61.5, art: 4, interior: archive, planned: '図鑑閲覧' },
   { id: 'monument', name: '記憶の碑', x: 24, y: 81, art: 5, interior: monument, planned: '実績・称号・冒険記録' },
@@ -74,7 +74,9 @@ export function facilityView(facility: Facility, arrival: boolean) {
       ? `<button type="button" class="primary" data-cmd="warehouse">預ける</button>
          <button type="button" data-cmd="withdraw-list">取り出す</button>
          <button type="button" data-cmd="bag">手荷物の整理</button>`
-      : `<p class="room-planned"><span>${facility.planned}</span><strong>準備中</strong></p>`
+      : facility.id === 'forge'
+        ? '<button type="button" class="primary" data-cmd="forge">作業台を使う</button>'
+        : `<p class="room-planned"><span>${facility.planned}</span><strong>準備中</strong></p>`
   return `<section class="facility-room${arrival ? ' arrival' : ''}" aria-labelledby="facility-title">
     <header class="facility-header">
       <button type="button" class="utility" data-cmd="harbor-map"><span aria-hidden="true">‹</span> 広場へ</button>

@@ -79,9 +79,10 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
     used.push(point)
     return point
   }
-  const loot = Object.values(items).filter(def => def.min <= run.depth && def.id !== 'aurora')
+  const available = Object.values(items).filter(def => def.min <= run.depth && def.weight > 0)
+  const loot = available.filter(def => def.id !== 'aurora')
   const commonRelics = loot.filter(def => def.kind === 'relic')
-  const treasure = Object.values(items).filter(def => def.min <= run.depth && def.kind === 'relic')
+  const treasure = available.filter(def => def.kind === 'relic')
   const drop = (id: string) => item(++run.serial, id, items[id].kind === 'relic' ? roll(run, 3) : 0)
   for (let i = 0; i < 5 + Math.floor(run.depth / 2); i++) floor.enemies.push(spawnEnemy(run, next()))
   for (let i = 0; i < 8; i++) floor.ground.push({ ...next(), item: drop(weighted(run, loot).id) })
