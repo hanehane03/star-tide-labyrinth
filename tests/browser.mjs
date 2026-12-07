@@ -657,6 +657,7 @@ try {
     await press('眠りのレンズ ＋2')
     await dialog.getByText('特殊合成', { exact: true }).waitFor()
     await dialog.getByText('夢潮の珊瑚灯 ＋4').waitFor()
+    await dialog.getByText('良質 · 攻撃 3 · 防御 3', { exact: true }).waitFor()
     await layout(page, 320, 640)
     assert.equal(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth), true)
     await page.screenshot({ path: '.qa/forge-special-320.png' })

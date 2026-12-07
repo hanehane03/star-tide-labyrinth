@@ -618,7 +618,10 @@ function showForge(confirming = false) {
     ${options.choices.map(flag => `<label><input type="checkbox" name="forge-inherit" value="${flag}"
       ${draft.inherit.includes(flag) ? 'checked' : ''} ${options.available <= 0 ? 'disabled' : ''}>${abilityNames[flag]}</label>`).join('')}
     </fieldset>` : ''
-  const consumed = material ? `<div class="forge-spend"><span>消費する素材</span><strong>${itemIcon(items[material.id])}${itemName(material)}</strong>
+  const materialDef = material && items[material.id]
+  const consumed = material && materialDef?.kind === 'relic' ? `<div class="forge-spend"><span>消費する素材</span>
+    <strong>${itemIcon(materialDef)}${itemName(material)}</strong>
+    <small>${rarities[materialDef.rarity]} · 攻撃 ${materialDef.attack + material.upgrade} · 防御 ${materialDef.defense + material.upgrade}</small>
     ${equipped(material) ? '<small>素材の装備は外れます。</small>' : ''}</div>` : ''
   if ('error' in plan) {
     modal(title, `${forgeCard('加工前', base)}${consumed}${selection}<p class="forge-message" role="status">${plan.error}</p>
