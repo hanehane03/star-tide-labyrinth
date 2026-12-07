@@ -2,7 +2,7 @@ import './panel.css'
 import { abilityNames, balance, dungeons, enemies, forgeRules, items, statusNames, traps, type ItemDef } from '../content/content.ts'
 import type { Item, Profile } from '../core/model.ts'
 import { facilitySites } from '../world/harbor.ts'
-import { debugItems, debugLimit, type DebugAction } from './actions.ts'
+import { debugDungeons, debugItems, debugLimit, type DebugAction } from './actions.ts'
 
 export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', save: 'セーブ' } as const
 export type Panel = keyof typeof panels
@@ -50,6 +50,8 @@ function relicFields(value: Item | undefined) {
   if (!value || def?.kind !== 'relic') return ''
   return `<div class="debug-grid">${number('強化値', 'upgrade', value.upgrade, forgeRules.minUpgrade, forgeRules.maxUpgrade)}
     ${number(`追加の継承枠（基本${def.sockets}）`, 'socketBonus', value.socketBonus ?? 0, 0, forgeRules.maxExpansion)}</div>
+    <div class="debug-grid">${select('侵蝕の設定', 'erosion', options([['', '維持'], ['clean', '解除'], ['hidden', '侵蝕・未判定'], ['shown', '侵蝕・判明済み']]))}
+    ${select('識別の設定', 'identity', options([['', '維持'], ['known', '識別済み'], ['unknown', '未識別']]))}</div>
     <fieldset><legend>継承能力</legend><div class="debug-checks">${Object.entries(abilityNames).filter(([id]) => id !== def.passive)
       .map(([id, label]) => `<label><input type="checkbox" name="inherit" value="${id}" ${value.inherited?.some(flag => flag === id) ? 'checked' : ''}>${label}</label>`).join('')}</div></fieldset>`
 }
@@ -97,9 +99,9 @@ function mio(profile: Profile) {
 
 function world(profile: Profile) {
   const run = profile.run
-  const dungeon = dungeons.find(entry => entry.id === run?.dungeon.id) ?? dungeons[0]
+  const dungeon = debugDungeons.find(entry => entry.id === run?.dungeon.id) ?? debugDungeons[0]
   const move = form('floor', '指定階層へ移動', `<div class="debug-grid">
-    ${select('ダンジョン', 'id', options(dungeons.map(entry => [entry.id, entry.name]), dungeon.id))}
+    ${select('移動先のダンジョン', 'id', options(debugDungeons.map(entry => [entry.id, entry.name]), dungeon.id))}
     ${number('階層', 'depth', run?.depth ?? 1, 1, dungeon.floors)}</div>`, 'primary')
   const coordinates = run ? `<div class="debug-grid">${number('X座標', 'x', undefined, 0, run.floor.width - 1, true)}
     ${number('Y座標', 'y', undefined, 0, run.floor.height - 1, true)}</div>` : ''
@@ -134,7 +136,9 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
       operation: text('operation') === 'set' ? 'set' : 'add', amount: num('amount') }
     case 'give': return { type, id, amount: num('amount'), where: text('where') === 'warehouse' ? 'warehouse' : 'carry' }
     case 'relic': return { type, uid: num('uid'), upgrade: num('upgrade'), socketBonus: num('socketBonus'),
-      inherited: values.getAll('inherit') as (keyof typeof abilityNames)[] }
+      inherited: values.getAll('inherit') as (keyof typeof abilityNames)[],
+      erosion: text('erosion') as 'clean' | 'hidden' | 'shown' | undefined,
+      identity: text('identity') as 'known' | 'unknown' | undefined }
     case 'mio': return { type, stats: { level: num('level'), hp: num('hp'), maxHp: num('maxHp'),
       stars: num('stars'), maxStars: num('maxStars'), attack: optional('attack'), defense: optional('defense') } }
     case 'invincible': return { type, enabled: text('enabled') === 'true' }
@@ -175,7 +179,7 @@ export function bindDebug(sheet: HTMLDialogElement, getProfile: () => Profile, s
     } else if (form.dataset.debugAction === 'relic' && source.name === 'uid') {
       form.querySelector('[data-relic-fields]')!.innerHTML = relicFields(debugItems(getProfile()).find(value => value.uid === Number(source.value)))
     } else if (form.dataset.debugAction === 'floor' && source.name === 'id') {
-      const dungeon = dungeons.find(entry => entry.id === source.value)
+      const dungeon = debugDungeons.find(entry => entry.id === source.value)
       const level = form.querySelector<HTMLInputElement>('input[name=depth]')!
       if (!dungeon) return
       level.max = String(dungeon.floors)

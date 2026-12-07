@@ -306,6 +306,12 @@ dd { margin: 0 0 5px; }
 .forge-spend > small { grid-column: 2; }
 .forge-message { color: #ffb6c5; }
 .forge-special { color: var(--gold); font-weight: 700; }
+.relic-known { color: var(--teal); }
+.relic-unknown { color: var(--violet); }
+.item-row .relic-erosion, .relic-erosion { color: #ffbad3; }
+.ritual-result { animation: ritual-glow .35s ease-out; border-radius: 8px; }
+@keyframes ritual-glow { from { box-shadow: 0 0 14px #92f2d0a6; } to { box-shadow: 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .ritual-result { animation: none; } }
 .history { padding-left: 1.4em; line-height: 1.65; }
 .notices { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; font-size: .72rem; }
 .map-large { width: min(100%, 300px); height: auto; margin: 5px auto; background: #0b0e20; border: 1px solid #4a4b6b; }

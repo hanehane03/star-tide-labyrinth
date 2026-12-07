@@ -2,6 +2,7 @@ import { abilityNames, forgeRules, items, enemies, traps, statusNames } from '..
 import type { Item, Profile } from '../core/model.ts'
 import { slots } from '../core/model.ts'
 import { capacity, newProfile } from '../core/profile.ts'
+import { isUnknown } from '../core/relic-state.ts'
 
 const DB = 'star-tide-labyrinth'
 const DEBUG_DB = 'star-tide-labyrinth-debug'
@@ -21,8 +22,9 @@ function isItem(x: unknown): x is Item {
     !integer(x.upgrade) || x.upgrade < forgeRules.minUpgrade || x.upgrade > forgeRules.maxUpgrade ||
     !nonnegative(x.charges) || x.charges < 1 || x.charges > 3) return false
   const def = items[x.id]
-  const { inherited, socketBonus, locked } = x
-  if (def.kind !== 'relic') return inherited === undefined && socketBonus === undefined && locked === undefined
+  const { inherited, socketBonus, locked, unidentified, eroded, erosionKnown } = x
+  if (def.kind !== 'relic') return [inherited, socketBonus, locked, unidentified, eroded, erosionKnown].every(value => value === undefined)
+  if (![unidentified, eroded, erosionKnown].every(value => value === undefined || value === true)) return false
   if (locked !== undefined && typeof locked !== 'boolean') return false
   if (socketBonus !== undefined && (!nonnegative(socketBonus) || socketBonus > forgeRules.maxExpansion)) return false
   return inherited === undefined || (Array.isArray(inherited) && inherited.length <= def.sockets + (socketBonus ?? 0) &&
@@ -33,7 +35,14 @@ const list = (x: unknown): x is Item[] => Array.isArray(x) && x.length <= 2200 &
 const outcome = (x: unknown) => x === 'death' || x === 'clear' || x === 'return'
 const dungeon = (x: unknown) => record(x) && typeof x.id === 'string' && typeof x.name === 'string' &&
   nonnegative(x.floors) && x.floors > 0 && typeof x.carry === 'boolean' &&
-  typeof x.identified === 'boolean' && typeof x.boss === 'boolean'
+  typeof x.identified === 'boolean' && typeof x.boss === 'boolean' &&
+  (x.identification === undefined || x.identification === 'all' || x.identification === 'partial' || x.identification === 'none')
+function validIdentification(value: unknown) {
+  if (!record(value) || !textList(value.aliases) || !textList(value.known)) return false
+  const marked = new Set(value.aliases)
+  return marked.size === value.aliases.length && value.aliases.every(id => Object.hasOwn(items, id) && items[id].kind === 'relic') &&
+    new Set(value.known).size === value.known.length && value.known.every(id => marked.has(id))
+}
 const actor = (x: unknown) => record(x) && point(x) && nonnegative(x.hp) && record(x.statuses) &&
   Object.entries(x.statuses).every(([key, v]) => Object.hasOwn(statusNames, key) && nonnegative(v))
 
@@ -49,7 +58,8 @@ function equipment(raw: unknown, inventory: Item[]) {
 function validRun(raw: unknown, debug: boolean) {
   if (!record(raw) || !dungeon(raw.dungeon) || !record(raw.dungeon) ||
     !nonnegative(raw.depth) || raw.depth < 1 || raw.depth > Number(raw.dungeon.floors) ||
-    ![raw.rng, raw.turn, raw.floorTurn, raw.serial].every(nonnegative) || !textList(raw.log)) return false
+    ![raw.rng, raw.turn, raw.floorTurn, raw.serial].every(nonnegative) || !textList(raw.log) ||
+    (raw.identification !== undefined && !validIdentification(raw.identification))) return false
   const p = raw.player
   const f = raw.floor
   if (!record(p) || !actor(p) || !list(p.inventory) || !equipment(p.gear, p.inventory) ||
@@ -71,7 +81,7 @@ function validRun(raw: unknown, debug: boolean) {
       nonnegative(room.h) && Number(room.x) + room.w <= Number(f.width) && Number(room.y) + room.h <= Number(f.height)) &&
     Array.isArray(f.enemies) && f.enemies.every(e => record(e) && within(e) && actor(e) && nonnegative(e.uid) &&
       typeof e.id === 'string' && Object.hasOwn(enemies, e.id) && nonnegative(e.stolen) && typeof e.awake === 'boolean') &&
-    Array.isArray(f.ground) && f.ground.every(pile => record(pile) && within(pile) && (isItem(pile.item) || nonnegative(pile.gold))) &&
+    Array.isArray(f.ground) && f.ground.every(pile => record(pile) && within(pile) && (pile.item === undefined ? nonnegative(pile.gold) : isItem(pile.item))) &&
     Array.isArray(f.traps) && f.traps.every(t => record(t) && within(t) && typeof t.id === 'string' &&
       Object.hasOwn(traps, t.id) && typeof t.shown === 'boolean') &&
     Array.isArray(f.chests) && f.chests.every(c => record(c) && within(c) && isItem(c.item))
@@ -103,11 +113,19 @@ export function decode(value: unknown, debug = false): Profile {
   }
   const profile = value as unknown as Profile
   const run = profile.run
-  const owned: number[] = [...profile.home.carry, ...profile.home.warehouse].map(entry => entry.uid)
+  const homeItems = [...profile.home.carry, ...profile.home.warehouse]
+  if (homeItems.some(entry => entry.unidentified)) throw new Error('拠点に未識別の遺物があります。')
+  const owned = homeItems.map(entry => entry.uid)
   if (run) {
-    owned.push(...run.player.inventory.map(entry => entry.uid), ...run.floor.enemies.map(entry => entry.uid),
-      ...run.floor.chests.map(entry => entry.item.uid))
-    for (const pile of run.floor.ground) if (pile.item) owned.push(pile.item.uid)
+    const found = [...run.player.inventory, ...run.floor.chests.map(entry => entry.item),
+      ...run.floor.ground.flatMap(entry => entry.item ? [entry.item] : [])]
+    if (found.some(entry => entry.unidentified && !run.identification?.aliases.includes(entry.id))) {
+      throw new Error('未識別の遺物の対応情報が無効です。')
+    }
+    if (run.player.inventory.some(entry => Object.values(run.player.gear).includes(entry.uid) && isUnknown(run, entry))) {
+      throw new Error('装備中の未識別の遺物は読み込めません。')
+    }
+    owned.push(...found.map(entry => entry.uid), ...run.floor.enemies.map(entry => entry.uid))
   }
   if (new Set(owned).size !== owned.length || (run && owned.some(uid => uid > run.serial))) throw new Error('セーブ内の個体番号が無効です。')
   return profile

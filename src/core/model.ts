@@ -5,6 +5,7 @@ export interface Room extends Point { w: number; h: number }
 export interface Item {
   uid: number; id: string; upgrade: number; charges: number
   inherited?: Ability[]; socketBonus?: number; locked?: boolean
+  unidentified?: true; eroded?: true; erosionKnown?: true
 }
 export const slots = ['attack', 'defense', 'ability', 'bag'] as const
 export type Slot = typeof slots[number]
@@ -27,6 +28,7 @@ export interface Floor {
 export interface Run {
   dungeon: Dungeon; rng: number; depth: number; turn: number; floorTurn: number; serial: number
   floor: Floor; player: Player; log: string[]
+  identification?: { aliases: string[]; known: string[] }
 }
 export type Outcome = 'death' | 'return' | 'clear'
 export interface Report { outcome: Outcome; depth: number; turn: number; items: number; gold: number; shards: number }
@@ -41,6 +43,7 @@ export interface Profile {
 }
 export type ForgeRequest =
   | { type: 'enhance'; base: number }
+  | { type: 'cleanse'; base: number }
   | { type: 'expand'; base: number; tool: number }
   | { type: 'fuse'; base: number; material: number; tool?: number; inherit: Ability[] }
 export type Action =
@@ -55,3 +58,4 @@ export type Action =
   | { type: 'drop' | 'swap'; uid: number }
   | { type: 'gate'; chosen: number[] }
   | { type: 'forge'; request: ForgeRequest }
+  | { type: 'appraise' | 'cleanse'; uid: number; itemTarget: number }

@@ -1,6 +1,7 @@
-import { forgeRecipes, forgeRules, items, type Ability } from '../content/content.ts'
+import { forgeRecipes, forgeRules, items, relicRules, type Ability } from '../content/content.ts'
 import type { ForgeRequest, Item, Profile } from './model.ts'
 import { removeGear } from './profile.ts'
+import { bound, isUnknown, knownErosion } from './relic-state.ts'
 
 interface ForgePlan {
   base: Item
@@ -37,10 +38,16 @@ export function previewForge(profile: Profile, request: ForgeRequest): ForgePlan
   const inventory = player?.inventory ?? profile.home.carry
   const base = inventory.find(value => value.uid === request.base)
   if (!base || items[base.id].kind !== 'relic') return { error: '手荷物から遺物を選んでください。' }
+  if (isUnknown(profile.run, base)) return { error: '識別してから加工してください。' }
   const result = { ...base }
   const plan: ForgePlan = { base, result, shards: 0 }
 
-  if (request.type === 'enhance') {
+  if (request.type === 'cleanse') {
+    if (player) return { error: '星片での侵蝕解除は星の工房で行います。' }
+    if (!knownErosion(base)) return { error: '侵蝕が判明した遺物を選んでください。' }
+    delete result.eroded
+    plan.shards = relicRules.workshopCleanse
+  } else if (request.type === 'enhance') {
     if (player) return { error: '星片での強化は星の工房で行います。' }
     if (base.upgrade >= forgeRules.maxUpgrade) return { error: '強化上限に達しています。' }
     result.upgrade++
@@ -53,9 +60,13 @@ export function previewForge(profile: Profile, request: ForgeRequest): ForgePlan
   } else {
     const material = inventory.find(value => value.uid === request.material)
     if (!material || material === base || items[material.id].kind !== 'relic') return { error: '別の遺物を素材に選んでください。' }
+    if (isUnknown(profile.run, material)) return { error: '識別済みの素材を選んでください。' }
+    const gear = player?.gear ?? profile.home.gear
+    if (bound(gear, material)) return { error: '侵蝕中の装備は素材にできません。' }
     if (material.locked) return { error: '保護中の遺物は素材にできません。' }
     plan.material = material
     const { outputId, kept, choices, available } = fusionOptions(base, material)
+    if (outputId !== base.id && bound(gear, base)) return { error: '侵蝕中の装備は特殊合成で作り替えられません。' }
     if (base.locked && outputId !== base.id) return { error: '特殊合成で姿が変わる遺物の保護を解除してください。' }
     if (new Set(request.inherit).size !== request.inherit.length || request.inherit.some(ability => !choices.includes(ability))) {
       return { error: '素材から継承できる能力を選んでください。' }

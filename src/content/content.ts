@@ -8,7 +8,7 @@ export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect
 export type Effect =
   | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard'; power: number }
   | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
-  | { type: 'cure' | 'return' | 'upgrade' | 'reveal' | 'fuse' | 'expand' }
+  | { type: 'cure' | 'return' | 'upgrade' | 'reveal' | 'fuse' | 'expand' | 'appraise' | 'cleanse' }
   | { type: 'shot'; power: number; status?: Status }
 
 export const abilityNames: Record<Ability, string> = {
@@ -24,7 +24,7 @@ export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
   sockets: number; atlas?: 'forge'
 }
-export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' }
+export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' }
 export type Bag = Loot & { kind: 'bag'; capacity: number }
 export type ItemDef = Relic | Supply | Bag
 export const rarities = ['一般', '良質', '希少', '極稀', '伝説', '幻']
@@ -81,6 +81,8 @@ export const supplies = [
   supply('fog', '夢霧の星弾', 14, 5, 6, '命中した敵を混乱させる。3発。', { type: 'shot', power: 5, status: 'confuse' }, 3),
   { ...supply('forge-crucible', '星継ぎの星器', 0, 3, 3, '探索中に遺物を合成する。成功すると星器を1個消費。', { type: 'fuse' }), atlas: 'forge' },
   { ...supply('forge-slot', '開枠の星晶', 1, 7, 1, '遺物一つの継承枠を1枠増やす。', { type: 'expand' }), atlas: 'forge' },
+  { ...supply('appraisal', '識星の星符', 0, 2, 5, '遺物の正体を見抜き、侵蝕の有無を確認する。', { type: 'appraise' }), atlas: 'ritual' },
+  { ...supply('purification', '浄潮の星符', 1, 2, 5, '侵蝕が判明した遺物一つを浄化する。', { type: 'cleanse' }), atlas: 'ritual' },
 ] satisfies Supply[]
 
 export const bags = [
@@ -96,6 +98,10 @@ export const forgeRules = {
   crucible: 'forge-crucible', socketStone: 'forge-slot',
 } as const
 export const forgeRecipes = [{ pair: ['lantern', 'lens'], result: 'dream-beacon' }] as const
+export const relicRules = {
+  erosionDepth: 2, erosionChance: 5, workshopCleanse: 2, partialDivisor: 2,
+  appraisal: 'appraisal', purification: 'purification',
+} as const
 
 type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock'
 export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string }
@@ -123,12 +129,14 @@ export const trapList = [
 ] satisfies TrapDef[]
 export const traps: Record<string, TrapDef> = Object.fromEntries(trapList.map(def => [def.id, def]))
 
+export type IdentificationMode = 'all' | 'partial' | 'none'
 export interface Dungeon {
   id: string; name: string; floors: number; carry: boolean; identified: boolean; boss: boolean
   requiresClear?: boolean
+  identification?: IdentificationMode
 }
 export const corridor: Dungeon = {
-  id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, boss: false,
+  id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, identification: 'all', boss: false,
 }
 export const dungeons: readonly Dungeon[] = [corridor]
 export const balance = {

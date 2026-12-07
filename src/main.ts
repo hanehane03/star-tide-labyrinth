@@ -1,17 +1,18 @@
 import './ui/style.css'
-import { abilityNames, balance, corridor, dungeons, enemies, forgeRules, items, rarities, statusNames, type Ability, type Effect } from './content/content.ts'
+import { abilityNames, balance, corridor, dungeons, enemies, forgeRules, items, rarities, relicRules, statusNames, type Ability, type Effect } from './content/content.ts'
 import { slots, slotNames, type Action, type ForgeRequest, type Item, type Point, type Profile, type Run, type Slot } from './core/model.ts'
 import type { CombatEvent } from './core/combat.ts'
 import { canAccess, capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
 import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
 import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.ts'
+import { bound, isUnknown, knownErosion, relicName, revealRelic } from './core/relic-state.ts'
 import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
 import { add, canStep, directions, distance, index, offset, safePath, same, walkable } from './world/grid.ts'
 import { plaza, plazaStart, roomExit, rooms, roomStart } from './world/harbor.ts'
 import { Soundtrack } from './audio/music.ts'
 import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
 import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-playback.ts'
-import { art, icon, itemIcon } from './ui/art.ts'
+import { art, icon, itemIcon, visibleItemIcon } from './ui/art.ts'
 import { facilities, facilityView, harborName, harborView, type Facility } from './ui/harbor.ts'
 import { HarborWalk } from './ui/harbor-walk.ts'
 import thirdParty from './assets/third-party.txt?raw'
@@ -227,7 +228,7 @@ async function commit(
     }
     else if (old && next.run && old.depth !== next.run.depth) sound.play('floor')
     else if (old && next.run && old.player.level < next.run.player.level) sound.play('level')
-    else if (cue && !playback) sound.play(cue)
+    else if (cue && (!playback || cue === 'appraise' || cue === 'cleanse')) sound.play(cue, playback ? 0.14 : 0)
     if (!profile.run || !old || old.depth !== profile.run.depth) {
       stop()
       selected = undefined
@@ -252,9 +253,12 @@ async function commit(
 function perform(action: Action, quiet = false) {
   if (inputLocked() || (sleepTurns() > 0 && action.type !== 'wait')) return Promise.resolve(false)
   const combat: CombatEvent[] = []
-  const cue = action.type === 'move' ? 'move' : action.type === 'attack' || action.type === 'shot' || action.type === 'throw'
-    ? 'attack' : action.type === 'wait' ? undefined : 'item'
-  return commit(next => applyAction(next, action, combat), cue, action.type, combat).then(ok => {
+  const subject = action.type === 'equip' || action.type === 'use' ? inventory().find(value => value.uid === action.uid) : undefined
+  const ritual = action.type === 'cleanse' ? 'cleanse' : action.type === 'appraise' ||
+    (subject && isUnknown(profile.run, subject)) ? 'appraise' : undefined
+  const cue = ritual ?? (action.type === 'move' ? 'move' : action.type === 'attack' || action.type === 'shot' || action.type === 'throw'
+    ? 'attack' : action.type === 'wait' ? undefined : 'item')
+  return commit(next => applyAction(next, action, combat), cue, ritual ?? action.type, combat).then(ok => {
     if (!ok && !quiet && !notice && !busy) toast('その操作はできません。')
     return ok
   })
@@ -273,7 +277,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.4.1-dev.1</span><span data-save role="status"></span></footer>
+      <footer><span>v0.4.1</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -337,9 +341,8 @@ function updateRun(run: Run) {
   } else if (aim) {
     context.innerHTML = `<span>${aim.type === 'shot' ? '星弾' : '投擲'}の方向を選ぶ</span>${button('取消', 'cancel-aim', 'context-button')}`
   } else if (loot || gold) {
-    const def = loot && items[loot.id]
-    const swap = !!def && p.inventory.length >= capacity(p.inventory, p.gear) && !gold
-    context.innerHTML = `<span class="ground-label">${def ? itemIcon(def) : icon('supplies', 15)}<span>${def?.name ?? '星貨'}</span></span>
+    const swap = !!loot && p.inventory.length >= capacity(p.inventory, p.gear) && !gold
+    context.innerHTML = `<span class="ground-label">${loot ? visibleItemIcon(run, loot) : icon('supplies', 15)}<span>${loot ? relicName(run, loot) : '星貨'}</span></span>
       <div class="context-actions">${button(swap ? '交換' : '拾う', swap ? 'bag' : 'pick', 'context-button')}${passage}</div>`
   } else if (passage) {
     context.innerHTML = `<span>${exit ? final ? '最深部の星門' : '下り階段' : '帰還星門'}</span>${passage}`
@@ -473,7 +476,7 @@ function showStatus() {
   const s = stats(p)
   const gear = slots.map(slot => {
     const equipped = p.inventory.find(item => item.uid === p.gear[slot])
-    return `<div class="stat-row"><span>${slotNames[slot]}</span><strong>${equipped ? items[equipped.id].name : '–'}</strong></div>`
+    return `<div class="stat-row"><span>${slotNames[slot]}</span><strong>${equipped ? relicName(profile.run, equipped) : '–'}${equipped && bound(p.gear, equipped) ? ' · 侵蝕' : ''}</strong></div>`
   }).join('')
   modal('ミオ', `<div class="character-head"><i class="mio-portrait" style="--portrait:url('${art.portrait}')" aria-hidden="true"></i>
     <div><strong>Lv.${p.level}</strong><p>経験値 ${p.xp} / ${s.needXp}</p></div></div>
@@ -484,6 +487,7 @@ function upgradeLabel(value: number) {
   return (value >= 0 ? '＋' : '−') + Math.abs(value)
 }
 function itemName(value: Item) {
+  if (isUnknown(profile.run, value)) return relicName(profile.run, value)
   const def = items[value.id]
   if (def.kind === 'relic') return def.name + ' ' + upgradeLabel(value.upgrade)
   if (def.kind === 'supply' && def.charges) return def.name + ' ×' + value.charges
@@ -492,9 +496,9 @@ function itemName(value: Item) {
 function inventory() { return profile.run?.player.inventory ?? profile.home.carry }
 function currentGear() { return profile.run?.player.gear ?? profile.home.gear }
 function itemRow(value: Item, command: string, extra = '', disabled = false) {
-  const def = items[value.id]
   const lock = value.locked ? '<small class="item-lock">保護中</small>' : ''
-  return button(`${itemIcon(def)}<span class="row-name">${itemName(value)}</span>${lock}${extra}`, command, 'item-row', disabled)
+  const corrosion = !isUnknown(profile.run, value) && knownErosion(value) ? '<small class="relic-erosion">侵蝕</small>' : ''
+  return button(`${visibleItemIcon(profile.run, value)}<span class="row-name">${itemName(value)}</span>${corrosion}${lock}${extra}`, command, 'item-row', disabled)
 }
 function showBag(shot = false) {
   const gear = currentGear()
@@ -539,35 +543,44 @@ function showItem(uid: number) {
   const def = items[value.id]
   const gear = currentGear()
   const slot = slots.find(key => gear[key] === uid)
-  const powers = def.kind === 'relic'
-    ? `<p>${rarities[def.rarity]} · ${def.lore}</p><div class="stat-grid"><div>攻撃 <strong>${def.attack + value.upgrade}</strong></div><div>防御 <strong>${def.defense + value.upgrade}</strong></div></div>
+  const unknown = isUnknown(profile.run, value)
+  const fixed = bound(gear, value)
+  const powers = unknown ? '<p><strong class="relic-unknown">未識別</strong></p><p>装備・発動・識星の星符で正体が分かります。</p>' :
+    def.kind === 'relic'
+    ? `<p><strong class="relic-known">識別済み</strong> ${knownErosion(value) ? '<strong class="relic-erosion">侵蝕</strong>' : ''}
+    ${rarities[def.rarity]} · ${def.lore}</p>
+    ${knownErosion(value) ? '<p class="relic-erosion">装備すると侵蝕を解除するまで外せません。</p>' : ''}
+    <div class="stat-grid"><div>攻撃 <strong>${def.attack + value.upgrade}</strong></div><div>防御 <strong>${def.defense + value.upgrade}</strong></div></div>
     ${relicSkills(value)}${value.inherited?.length ? '<p class="muted">能力に装備すると全能力が働きます。</p>' : ''}
-    <dl><dt>発動</dt><dd>${describe(def.effect)} ${value.upgrade === 0 ? '発動すると消滅します。' : value.upgrade < 0 ? '強化値が負のため発動できません。' : '強化値を1消費。'}</dd></dl>`
+    <dl><dt>発動</dt><dd>${describe(def.effect)} ${value.upgrade === 0 ?
+      fixed ? '消滅を伴う発動は侵蝕解除後に使えます。' : '発動すると消滅します。' :
+      value.upgrade < 0 ? '強化値が負のため発動できません。' : '強化値を1消費。'}</dd></dl>`
     : def.kind === 'supply' ? `<p>${def.label}</p>` : `<p>所持上限を ${def.capacity} 枠に拡張。</p>`
   const equip = (def.kind === 'relic' ? shopSlots : def.kind === 'bag' ? ['bag'] as const : []).map(key => {
     const previous = inventory().find(entry => entry.uid === gear[key])
     const oldDef = previous && items[previous.id]
-    const delta = def.kind === 'relic' && (key === 'attack' || key === 'defense')
+    const delta = !unknown && !(previous && isUnknown(profile.run, previous)) &&
+      def.kind === 'relic' && (key === 'attack' || key === 'defense')
       ? def[key] + value.upgrade - (oldDef?.kind === 'relic' ? oldDef[key] + previous!.upgrade : 0) : undefined
     const note = delta ? ` ${delta > 0 ? '+' : '−'}${Math.abs(delta)}` : ''
-    return slot === key ? button(slotNames[key] + 'を外す', `unequip:${key}`)
-      : button(slotNames[key] + 'に装備' + note, `equip:${uid}:${key}`)
+    return slot === key ? button(slotNames[key] + 'を外す', `unequip:${key}`, '', fixed)
+      : button(slotNames[key] + 'に装備' + note, `equip:${uid}:${key}`, '', fixed || bound(gear, previous))
   }).join('')
   const carried = profile.run
   const use = carried && def.kind !== 'bag' ? (
     def.effect.type === 'shot' ? button('星弾を構える', `aim:shot:${uid}`, 'primary') :
-    button(def.kind === 'relic' ? '発動' : '使う', `use-menu:${uid}`, 'primary',
-      def.kind === 'relic' && (value.upgrade < 0 || (value.locked === true && value.upgrade === 0)))
+    button(unknown ? '発動して識別' : def.kind === 'relic' ? '発動' : '使う', `use-menu:${uid}`, 'primary',
+      !unknown && def.kind === 'relic' && (value.upgrade < 0 || ((value.locked || fixed) && value.upgrade === 0)))
   ) : ''
-  modal(itemName(value), `<div class="item-detail">${itemIcon(def)}<div>${powers}</div></div>
+  modal(itemName(value), `<div class="item-detail">${visibleItemIcon(profile.run, value)}<div>${powers}</div></div>
     ${equip ? `<div class="button-row">${equip}</div>` : ''}
-    <div class="button-row">${use}${carried && !value.locked ? button('投げる', `throw-confirm:${uid}`) + button('置く', `drop-confirm:${uid}`) +
+    <div class="button-row">${use}${carried && !value.locked && !fixed ? button('投げる', `throw-confirm:${uid}`) + button('置く', `drop-confirm:${uid}`) +
     (standingOnLoot(carried) && carried.floor.ground.some(value => value.item && same(value, carried.player)) ? button('足元と交換', `swap-confirm:${uid}`) : '') : ''}
     ${button('一覧へ', 'bag')}</div>
     ${def.kind === 'relic' ? `<div class="stat-row"><span>${value.locked ? '保護中' : '誤消費を防ぐ'}</span>
       ${button(value.locked ? '保護を解除' : '遺物を保護', `item-lock:${uid}`)}</div>` : ''}`)
 }
-const forgeNames = { enhance: '強化', fuse: '合成', expand: '能力枠を拡張' } as const
+const forgeNames = { enhance: '強化', fuse: '合成', expand: '能力枠を拡張', cleanse: '侵蝕解除' } as const
 const atWorkshop = () => !profile.run && facility?.id === 'forge' && atStation(facility)
 
 function showWorkshop() {
@@ -578,6 +591,7 @@ function showWorkshop() {
     <div class="forge-menu">${button('遺物を強化', 'forge-start:enhance', 'primary')}
       ${button('遺物を合成', 'forge-start:fuse')}
       ${button(`能力枠を拡張 <small>星晶 ${crystals}個</small>`, 'forge-start:expand', '', !crystals)}
+      ${button(`侵蝕を解除 <small>星片 ${relicRules.workshopCleanse}個</small>`, 'forge-start:cleanse')}
       ${button('手荷物・保護', 'bag')}</div>`, 'workshop')
 }
 
@@ -590,7 +604,7 @@ function beginForge(mode: ForgeDraft['mode'], tool?: number) {
 
 function forgeRequest(draft: ForgeDraft): ForgeRequest | undefined {
   if (draft.base === undefined) return
-  if (draft.mode === 'enhance') return { type: 'enhance', base: draft.base }
+  if (draft.mode === 'enhance' || draft.mode === 'cleanse') return { type: draft.mode, base: draft.base }
   if (draft.mode === 'expand' && draft.tool !== undefined) return { type: 'expand', base: draft.base, tool: draft.tool }
   if (draft.mode === 'fuse' && draft.material !== undefined) {
     return { type: 'fuse', base: draft.base, material: draft.material, tool: draft.tool, inherit: draft.inherit }
@@ -599,8 +613,9 @@ function forgeRequest(draft: ForgeDraft): ForgeRequest | undefined {
 
 function forgeCard(label: string, value: Item) {
   const def = items[value.id]
-  if (def.kind !== 'relic') return ''
+  if (def.kind !== 'relic' || isUnknown(profile.run, value)) return ''
   return `<section class="forge-card"><small>${label}</small><strong>${itemIcon(def)}<span>${def.name} <span class="forge-upgrade">${upgradeLabel(value.upgrade)}</span></span></strong>
+    ${knownErosion(value) ? '<small class="relic-erosion">侵蝕</small>' : ''}
     <div class="forge-stats"><span>攻撃 <b>${def.attack + value.upgrade}</b></span><span>防御 <b>${def.defense + value.upgrade}</b></span></div>
     ${relicSkills(value)}</section>`
 }
@@ -609,7 +624,8 @@ function showForge(confirming = false) {
   const draft = forgeDraft
   if (!draft || (!profile.run && !atWorkshop())) return
   const owned = inventory()
-  const relics = owned.filter(value => items[value.id].kind === 'relic')
+  const relics = owned.filter(value => items[value.id].kind === 'relic' && !isUnknown(profile.run, value) &&
+    (draft.mode !== 'cleanse' || knownErosion(value)))
   const base = relics.find(value => value.uid === draft.base)
   const material = relics.find(value => value.uid === draft.material)
   const mode = forgeNames[draft.mode]
@@ -617,13 +633,14 @@ function showForge(confirming = false) {
   const equipped = (value: Item) => Object.values(currentGear()).includes(value.uid) ? '<small>装備中</small>' : ''
   if (!base) {
     modal(mode, `<p>加工する遺物を選んでください。</p><div class="item-list">${relics.map(value =>
-      itemRow(value, `forge-base:${value.uid}`, equipped(value))).join('') || '<p class="muted">手荷物に遺物がありません。</p>'}</div>
+      itemRow(value, `forge-base:${value.uid}`, equipped(value))).join('') ||
+      `<p class="muted">${draft.mode === 'cleanse' ? '侵蝕が判明した遺物がありません。' : '手荷物に識別済みの遺物がありません。'}</p>`}</div>
       <div class="button-row">${workshopBack}</div>`, 'forge')
     return
   }
   if (draft.mode === 'fuse' && !material) {
     modal('合成素材を選ぶ', `${forgeCard('合成元', base)}<div class="item-list">${relics.filter(value => value !== base)
-      .map(value => itemRow(value, `forge-material:${value.uid}`, equipped(value), value.locked)).join('') ||
+      .map(value => itemRow(value, `forge-material:${value.uid}`, equipped(value), value.locked || bound(currentGear(), value))).join('') ||
       '<p class="muted">素材になる遺物を手荷物に入れてください。</p>'}</div>
       <div class="button-row">${button('合成元を選び直す', 'forge-reselect')}${workshopBack}</div>`, 'forge')
     return
@@ -661,7 +678,7 @@ function showForge(confirming = false) {
     ${selection}${consumed}${resource}
     ${plan.blocked ? `<p class="forge-message" role="status">${plan.blocked}</p>` : ''}
     <div class="button-row">${confirming ? button('確認に戻る', 'forge-preview') : back}
-      ${confirming ? button(`${mode}する`, 'forge-execute', 'danger', !!plan.blocked) :
+      ${confirming ? button(draft.mode === 'cleanse' ? '侵蝕を解除する' : `${mode}する`, 'forge-execute', 'danger', !!plan.blocked) :
         button('確定へ', 'forge-review', 'primary', !!plan.blocked)}</div>`, confirming ? 'forge-confirm' : 'forge')
 }
 
@@ -672,7 +689,8 @@ function showWarehouse(deposit = true) {
   modal('遺物倉庫', `<div class="sheet-summary"><span>保管 ${home.warehouse.length} / ${balance.warehouseCapacity}</span><span>預金 ${home.bank} 星貨</span></div>
     <div class="button-row tab-row">${button('預ける', 'warehouse', deposit ? 'primary' : '')}${button('取り出す', 'withdraw-list', deposit ? '' : 'primary')}
     ${button('星貨', 'bank')}</div><div class="item-list">${values.map(value =>
-      itemRow(value, `transfer:${value.uid}:${deposit ? 1 : 0}`, `<small>${deposit ? '預ける' : '取り出す'}</small>`)).join('') ||
+      itemRow(value, `transfer:${value.uid}:${deposit ? 1 : 0}`, `<small>${deposit ? '預ける' : '取り出す'}</small>`,
+        deposit && bound(home.gear, value))).join('') ||
       '<p class="muted">品はありません。</p>'}</div>`, 'warehouse')
 }
 function chooseDungeon() {
@@ -767,6 +785,7 @@ async function switchPlayMode(enabled: boolean, replace?: 'copy' | 'reset', reop
 
 async function editDebug(action: DebugAction) {
   if (!debug || !debugMode || !db || inputLocked() || sheetKind !== 'debug') return
+  sheet.querySelector('.debug-message')?.remove()
   let error: string | undefined
   const ok = await commit(candidate => {
     if (!candidate.debug) return false
@@ -787,7 +806,12 @@ function showGate() {
   const run = profile.run
   if (!run || !run.floor.gate || !same(run.floor.gate, run.player)) return
   modal('帰還星門', `<p>最大 ${run.floor.returnLimit} 点を選べます。選ばない品は迷宮に残ります。</p>
-    <div class="item-list">${inventory().map(value => `<label class="item-row">${itemIcon(items[value.id])}<span class="row-name">${itemName(value)}</span><input type="checkbox" value="${value.uid}" aria-label="${itemName(value)}"></label>`).join('')}</div>
+    <div class="item-list">${inventory().map(value => {
+      const fixed = bound(run.player.gear, value)
+      return `<label class="item-row">${visibleItemIcon(run, value)}<span class="row-name">${itemName(value)}</span>
+        ${fixed ? '<small class="relic-erosion">侵蝕で固定</small>' : ''}
+        <input type="checkbox" value="${value.uid}" aria-label="${itemName(value)}" ${fixed ? 'checked disabled' : ''}></label>`
+    }).join('')}</div>
     <div class="button-row">${button('取消', 'close')}${button('選んだ品で帰還', 'return-gate', 'primary')}</div>`)
 }
 function showUse(uid: number) {
@@ -795,8 +819,20 @@ function showUse(uid: number) {
   if (!value) return
   const def = items[value.id]
   if (def.kind === 'bag') return
+  if (isUnknown(profile.run, value)) {
+    confirm('未識別の遺物を発動', '1ターン使って正体を調べます。発動できる場合は効果が起き、遺物が消滅することがあります。',
+      `use:${uid}`, '発動して識別', true)
+    return
+  }
   const effect = def.effect
-  if (effect.type === 'fuse' || effect.type === 'expand') {
+  if (effect.type === 'appraise' || effect.type === 'cleanse') {
+    const appraise = effect.type === 'appraise'
+    const eligible = inventory().filter(entry => items[entry.id].kind === 'relic' && (appraise
+      ? isUnknown(profile.run, entry) || !entry.erosionKnown : !isUnknown(profile.run, entry) && knownErosion(entry)))
+    modal(appraise ? '識別する遺物' : '侵蝕を解除する遺物', `<div class="item-list">
+      ${eligible.map(entry => itemRow(entry, `ritual-target:${uid}:${entry.uid}`)).join('') ||
+        `<p class="muted">${appraise ? '未識別・未判定の遺物がありません。' : '侵蝕が判明した遺物がありません。'}</p>`}</div>`)
+  } else if (effect.type === 'fuse' || effect.type === 'expand') {
     if (profile.run) beginForge(effect.type, uid)
   } else if (effect.type === 'upgrade') {
     const gear = currentGear()
@@ -914,7 +950,7 @@ async function command(raw: string) {
     }
     case 'forge': showWorkshop(); return
     case 'forge-start':
-      if (atWorkshop() && sheetKind === 'workshop' && (arg === 'enhance' || arg === 'fuse' || arg === 'expand')) beginForge(arg)
+      if (atWorkshop() && sheetKind === 'workshop' && Object.hasOwn(forgeNames, arg)) beginForge(arg as ForgeDraft['mode'])
       return
     case 'forge-base':
     case 'forge-reselect':
@@ -928,7 +964,8 @@ async function command(raw: string) {
       if (cmd === 'forge-material') {
         const base = inventory().find(value => value.uid === draft.base)
         const material = inventory().find(value => value.uid === uid)
-        if (!base || !material || base === material || material.locked || items[material.id].kind !== 'relic') return
+        if (!base || !material || base === material || material.locked || items[material.id].kind !== 'relic' ||
+          bound(currentGear(), material) || isUnknown(profile.run, base) || isUnknown(profile.run, material)) return
         draft.material = uid
         const options = fusionOptions(base, material)
         draft.inherit = options.choices.slice(0, Math.max(0, options.available))
@@ -951,8 +988,10 @@ async function command(raw: string) {
       if ('error' in plan || plan.blocked) { showForge(); return }
       closeSheet()
       if (profile.run) await perform({ type: 'forge', request })
-      else if (await commit(next => applyForge(next, request), 'item')) {
-        modal('加工完了', `${forgeCard('加工後', plan.result)}<div class="button-row">${button('工房へ', 'forge')}</div>`)
+      else if (await commit(next => applyForge(next, request), request.type === 'cleanse' ? 'cleanse' : 'item')) {
+        modal(request.type === 'cleanse' ? '侵蝕解除完了' : '加工完了',
+          `<div class="${request.type === 'cleanse' ? 'ritual-result' : ''}">${forgeCard('加工後', plan.result)}</div>
+          <div class="button-row">${button('工房へ', 'forge')}</div>`)
       }
       return
     }
@@ -1044,6 +1083,8 @@ async function command(raw: string) {
           const gear = changeGear(next.home.carry, next.home.gear, cmd === 'equip' ? uid : undefined, slot)
           if (!gear) return false
           next.home.gear = gear
+          const equipped = cmd === 'equip' && next.home.carry.find(entry => entry.uid === uid)
+          if (equipped) revealRelic(undefined, equipped)
           return true
         })
         if (!ok) toast('装備変更後の空き枠を確認してください。')
@@ -1052,6 +1093,20 @@ async function command(raw: string) {
       return
     }
     case 'use-menu': showUse(uid); return
+    case 'ritual-target': {
+      const tool = inventory().find(entry => entry.uid === uid)
+      const target = inventory().find(entry => entry.uid === Number(extra))
+      if (!profile.run || !tool || !target || (tool.id !== relicRules.appraisal && tool.id !== relicRules.purification)) return
+      const type = tool.id === relicRules.appraisal ? 'appraise' : 'cleanse'
+      confirm(type === 'appraise' ? '識別する' : '侵蝕を解除する',
+        `${itemName(target)}に${items[tool.id].name}を1枚使います。`, `${type}:${uid}:${target.uid}`, '星符を使う')
+      return
+    }
+    case 'appraise':
+    case 'cleanse':
+      closeSheet()
+      await perform({ type: cmd, uid, itemTarget: Number(extra) })
+      return
     case 'use':
       closeSheet()
       await perform({ type: 'use', uid, target: selected, upgradeSlot: extra as Slot | undefined })

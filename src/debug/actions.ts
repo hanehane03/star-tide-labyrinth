@@ -1,16 +1,24 @@
-import { abilityNames, balance, dungeons, enemies, forgeRules, items, statusNames, traps, type Ability, type Status } from '../content/content.ts'
+import { abilityNames, balance, dungeons, enemies, forgeRules, items, statusNames, traps, type Ability, type Dungeon, type Status } from '../content/content.ts'
 import type { Item, Point, Profile, Run } from '../core/model.ts'
 import { capacity, enterFloor, start } from '../core/profile.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, directions, same } from '../world/grid.ts'
 import { facilitySites } from '../world/harbor.ts'
+import { revealRelic, startingIdentification } from '../core/relic-state.ts'
+
+export const debugDungeons: readonly Dungeon[] = [
+  ...dungeons,
+  { id: 'trial-partial', name: '識別検証・一部未識別', floors: 3, carry: true, identified: false, identification: 'partial', boss: false },
+  { id: 'trial-unidentified', name: '識別検証・未識別', floors: 3, carry: true, identified: false, identification: 'none', boss: false },
+]
 
 type MiaStats = { level: number; hp: number; maxHp: number; stars: number; maxStars: number; attack?: number; defense?: number }
 
 export type DebugAction =
   | { type: 'currency'; currency: 'shards' | 'gold'; operation: 'add' | 'set'; amount: number }
   | { type: 'give'; id: string; amount: number; where: 'carry' | 'warehouse' }
-  | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[] }
+  | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
+      erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
   | { type: 'mio'; stats: MiaStats }
   | { type: 'invincible'; enabled: boolean }
   | { type: 'heal' }
@@ -72,11 +80,31 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       if (inherited.size > def.sockets + action.socketBonus || [...inherited].some(flag => flag === def.passive || !Object.hasOwn(abilityNames, flag))) {
         return '固有能力と重複せず、継承枠に収まるように選んでください。'
       }
+      const table = run?.identification
+      const equipped = Object.values(player?.gear ?? profile.home.gear).includes(value.uid)
+      if (action.identity === 'unknown' && (!table || !player?.inventory.includes(value) || equipped ||
+        player.inventory.some(other => other.id === value.id && Object.values(player.gear).includes(other.uid)))) {
+        return '識別検証ダンジョンの手荷物から、同種を装備していない遺物を選んでください。'
+      }
       value.upgrade = action.upgrade
       if (action.socketBonus) value.socketBonus = action.socketBonus
       else delete value.socketBonus
       if (inherited.size) value.inherited = [...inherited]
       else delete value.inherited
+      if (action.identity === 'known') revealRelic(run, value)
+      if (action.identity === 'unknown' && table) {
+        if (!table.aliases.includes(value.id)) table.aliases.push(value.id)
+        table.known = table.known.filter(id => id !== value.id)
+        value.unidentified = true
+      }
+      if (action.erosion === 'clean') {
+        delete value.eroded
+        value.erosionKnown = true
+      } else if (action.erosion === 'shown' || action.erosion === 'hidden') {
+        value.eroded = true
+        if (action.erosion === 'shown' || equipped) value.erosionKnown = true
+        else delete value.erosionKnown
+      }
       return
     }
     case 'mio': {
@@ -111,9 +139,15 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       player.statuses = {}
       return
     case 'floor': {
-      const dungeon = dungeons.find(entry => entry.id === action.id)
+      const dungeon = debugDungeons.find(entry => entry.id === action.id)
       if (!dungeon || !within(action.depth, 1, dungeon.floors) || !within(action.seed, 0, 0xffffffff)) return 'ダンジョンと階層を確認してください。'
       if (run) {
+        if (run.dungeon.id !== dungeon.id) {
+          for (const held of run.player.inventory) delete held.unidentified
+          const state = startingIdentification(dungeon, action.seed)
+          if (state) run.identification = state
+          else delete run.identification
+        }
         Object.assign(run, { dungeon, depth: action.depth, rng: action.seed })
         enterFloor(run)
       } else if (!start(profile, action.seed, dungeon, action.depth)) return '探索を開始できませんでした。'

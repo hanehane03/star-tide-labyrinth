@@ -101,3 +101,17 @@ Use case: stylized-concept. Create one transparent square RPG inventory sprite f
 ### `art/originals/forge-beacon.png`
 
 Use case: stylized-concept. Create one transparent square RPG inventory sprite for Star Tide Labyrinth. An original dream-tide lantern relic, a crescent of pink coral encloses a faceted pale violet glass lens, a tiny teal glow in the center and tarnished brass feet. Closed compact silhouette with no floating particles. The reference sheet is for pixel-art style and palette only. Use deliberate low-resolution 32-bit fantasy pixel clusters, a clear three-quarter view and upper-left light, dark midnight contours, and crisp highlights. Center the single object with roomy margins and clean alpha. It must remain identifiable when exported as a 28-pixel-high sprite. No other objects, no tile or background, no text, no borders or grids.
+
+## v0.4.1 侵蝕・識別のアイコン
+
+### `art/originals/talisman-identify.png`
+
+Use case: stylized-concept. One transparent square inventory sprite for Star Tide Labyrinth. An off-white narrow paper talisman with blue-violet edge and one clear luminous four-point star inset in a small round eye motif. Small amber seal near the bottom. A compact magical scroll shape, distinguishable from other talismans. No readable glyphs. Reference sheet is style and palette only. Deliberate 32-bit fantasy pixel clusters, strong silhouette, upper-left light and midnight outlines. Center the single object with roomy margins and clean alpha. Clear when reduced to 28px. No tile, ground, other objects, background, letters, border or grid around the sprite.
+
+### `art/originals/talisman-cleanse.png`
+
+Use case: stylized-concept. One transparent square inventory sprite for Star Tide Labyrinth. An ivory paper talisman with jade and turquoise borders, centered on a luminous interlocking wave and water drop, small brass tabs. A compact purification charm. No readable glyphs. Reference sheet is style and palette only. Deliberate 32-bit fantasy pixel clusters, strong silhouette, upper-left light and midnight outlines. Center the single object with roomy margins and clean alpha. Clear when reduced to 28px. No tile, ground, other objects, background, letters, border or grid around the sprite.
+
+### `art/originals/relic-unknown.png`
+
+Use case: stylized-concept. One transparent square inventory sprite for Star Tide Labyrinth. A single small ancient relic completely concealed in a neutral twilight-purple cloth wrapping, tied with coarse pale blue cord. A compact symmetric bundle, with a small muted cyan four-point glint over the knot. The contents, item shape and worth must remain ambiguous. No label or symbol suggesting rarity. Reference sheet is style and palette only. Deliberate 32-bit fantasy pixel clusters, strong silhouette, upper-left light and midnight outlines. Center the single object with roomy margins and clean alpha. Clear when reduced to 28px. No tile, ground, other objects, background, letters, border or grid around the sprite.

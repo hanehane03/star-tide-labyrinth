@@ -4,6 +4,7 @@ import foes from '../assets/enemies.webp?url'
 import loot from '../assets/loot.webp?url'
 import supplies from '../assets/supplies.webp?url'
 import forge from '../assets/forge.webp?url'
+import ritual from '../assets/ritual.webp?url'
 import tiles from '../assets/tiles.webp?url'
 import facilities from '../assets/facilities.webp?url'
 import logo from '../assets/title-logo.webp?url'
@@ -12,11 +13,13 @@ import portrait from '../assets/mio.webp?url'
 import nebula from '../assets/nebula.webp?url'
 import harborPlaza from '../assets/harbor-plaza.webp?url'
 import harborFacilities from '../assets/harbor-facilities.webp?url'
-import type { ItemDef } from '../content/content.ts'
+import { items, type ItemDef } from '../content/content.ts'
+import type { Item, Run } from '../core/model.ts'
+import { isUnknown } from '../core/relic-state.ts'
 
-export const art = { walk, actions, foes, loot, supplies, forge, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
+export const art = { walk, actions, foes, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
 export const atlasSizes = {
-  walk: [4, 4], actions: [4, 2], foes: [5, 2], loot: [8, 3], supplies: [4, 4], forge: [3, 1], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
+  walk: [4, 4], actions: [4, 2], foes: [5, 2], loot: [8, 3], supplies: [4, 4], forge: [3, 1], ritual: [3, 1], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
 } as const
 export type Atlas = keyof typeof atlasSizes
 export function icon(atlas: Atlas, frame: number) {
@@ -29,3 +32,9 @@ export function itemAtlas(def: ItemDef): Atlas {
   return def.kind === 'bag' ? 'loot' : def.atlas ?? (def.kind === 'supply' ? 'supplies' : 'loot')
 }
 export function itemIcon(def: ItemDef) { return icon(itemAtlas(def), def.art) }
+export function itemFrame(run: Run | undefined, item: Item): [Atlas, number] {
+  if (isUnknown(run, item)) return ['ritual', 2]
+  const def = items[item.id]
+  return [itemAtlas(def), def.art]
+}
+export function visibleItemIcon(run: Run | undefined, item: Item) { return icon(...itemFrame(run, item)) }

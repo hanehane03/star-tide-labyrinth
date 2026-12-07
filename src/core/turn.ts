@@ -1,4 +1,4 @@
-import { balance, enemies, forgeRules, items, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
+import { balance, enemies, forgeRules, items, relicRules, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
 import { type Action, type Actor, type Enemy, type Item, type Outcome, type Point, type Profile, type Run, type Slot, slots } from './model.ts'
 import { capacity, changeGear, enterFloor, removeGear } from './profile.ts'
 import { choose, roll } from './random.ts'
@@ -6,6 +6,7 @@ import { item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, closedChest, directions, distance, index, occupied, offset, route, same, sight } from '../world/grid.ts'
 import { fighter, type CombatEvent } from './combat.ts'
 import { abilities, applyForge } from './forge.ts'
+import { bound, isUnknown, knownErosion, markFoundRelic, relicName, revealRelic } from './relic-state.ts'
 
 interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
 
@@ -48,6 +49,7 @@ function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[])
   const gold = outcome === 'death' ? 0 : player.gold
   const home = profile.home
   const shards = outcome === 'clear' ? balance.reward + (home.cleared ? 0 : balance.firstClear) : 0
+  for (const value of kept) revealRelic(undefined, value)
   home.carry.push(...kept)
   if (run.dungeon.carry) {
     for (const slot of slots) {
@@ -82,7 +84,7 @@ function kill(run: Run, enemy: Enemy): void {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, gold: enemy.stolen + 2 + roll(run, 5) })
   }
   if (roll(run, 100) < (passives.has('loot') ? 52 : 26)) {
-    run.floor.ground.push({ x: enemy.x, y: enemy.y, item: item(++run.serial, def.drop) })
+    run.floor.ground.push({ x: enemy.x, y: enemy.y, item: markFoundRelic(run, item(++run.serial, def.drop)) })
   }
 }
 
@@ -239,6 +241,7 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
 }
 
 function canRemove(run: Run, uid: number, replacement?: Item) {
+  if (bound(run.player.gear, run.player.inventory.find(value => value.uid === uid))) return false
   const inventory = run.player.inventory.filter(value => value.uid !== uid)
   if (replacement) inventory.push(replacement)
   const gear = { ...run.player.gear }
@@ -310,6 +313,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   if (action.type === 'gate') {
     if (!floor.gate || !same(p, floor.gate) || floor.returnLimit === undefined ||
       action.chosen.length > floor.returnLimit || new Set(action.chosen).size !== action.chosen.length ||
+      p.inventory.some(value => bound(p.gear, value) && !action.chosen.includes(value.uid)) ||
       action.chosen.some(uid => !p.inventory.some(value => value.uid === uid))) return false
     run.turn++
     finish(profile, run, 'return', action.chosen)
@@ -320,7 +324,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     if (!chest || !canStep(floor, p, chest)) return false
     floor.chests = floor.chests.filter(value => value !== chest)
     floor.ground.push({ x: chest.x, y: chest.y, item: chest.item })
-    say(run, `宝箱に ${items[chest.item.id].name} が入っていた。`)
+    say(run, `宝箱に ${relicName(run, chest.item)} が入っていた。`)
     return true
   }
   const onGround = floor.ground.find(value => same(value, p) && value.item)
@@ -331,7 +335,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     if (onGround && p.inventory.length < capacity(p.inventory, p.gear)) {
       p.inventory.push(onGround.item!)
       floor.ground = floor.ground.filter(value => value !== onGround)
-      say(run, items[onGround.item!.id].name + 'を拾った。')
+      say(run, relicName(run, onGround.item!) + 'を拾った。')
     }
     if (gold.length) {
       const total = gold.reduce((sum, value) => sum + value.gold!, 0)
@@ -345,13 +349,34 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     const gear = changeGear(p.inventory, p.gear, action.type === 'equip' ? action.uid : undefined, action.slot)
     if (!gear || gear[action.slot] === p.gear[action.slot]) return false
     p.gear = gear
-    say(run, action.type === 'equip' ? '装備を替えた。' : '装備を外した。')
+    const worn = action.type === 'equip' ? p.inventory.find(value => value.uid === action.uid) : undefined
+    if (worn) {
+      const unknown = isUnknown(run, worn)
+      revealRelic(run, worn)
+      say(run, unknown ? `${items[worn.id].name}だと分かった。` : '装備を替えた。')
+      if (worn.eroded) say(run, '侵蝕されていて装備が外れない。')
+    } else say(run, '装備を外した。')
     return true
   }
   if (!('uid' in action)) return false
   const held = p.inventory.find(value => value.uid === action.uid)
   if (!held) return false
   const def = items[held.id]
+  if (action.type === 'appraise' || action.type === 'cleanse') {
+    const target = p.inventory.find(value => value.uid === action.itemTarget)
+    if (!target || items[target.id].kind !== 'relic') return false
+    if (action.type === 'appraise') {
+      if (held.id !== relicRules.appraisal || (!isUnknown(run, target) && target.erosionKnown)) return false
+      revealRelic(run, target)
+      say(run, `${items[target.id].name}と判明。侵蝕${target.eroded ? 'あり' : 'なし'}。`)
+    } else {
+      if (held.id !== relicRules.purification || !knownErosion(target) || isUnknown(run, target)) return false
+      delete target.eroded
+      say(run, `${items[target.id].name}の侵蝕が解けた。`)
+    }
+    takeAway(run, held.uid)
+    return true
+  }
   if (action.type === 'drop' || action.type === 'swap') {
     if (held.locked || (action.type === 'swap' && !onGround) || !canRemove(run, held.uid, action.type === 'swap' ? onGround?.item : undefined)) return false
     takeAway(run, held.uid)
@@ -361,19 +386,26 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     } else {
       floor.ground.push({ x: p.x, y: p.y, item: held })
     }
-    say(run, action.type === 'swap' ? '足元の品と交換した。' : def.name + 'を置いた。')
+    say(run, action.type === 'swap' ? '足元の品と交換した。' : relicName(run, held) + 'を置いた。')
     return true
   }
   if (action.type === 'use') {
-    if (def.kind === 'bag' || def.effect.type === 'shot' || (def.kind === 'relic' && held.upgrade < 0)) return false
-    if (def.kind === 'relic' && held.locked && held.upgrade === 0) return false
+    if (def.kind === 'bag' || def.effect.type === 'shot') return false
+    const blind = isUnknown(run, held)
+    if (blind) {
+      revealRelic(run, held)
+      say(run, `${def.name}と判明。侵蝕${held.eroded ? 'あり' : 'なし'}。`)
+    }
+    const cannotActivate = def.kind === 'relic' && (held.upgrade < 0 ||
+      (held.upgrade === 0 && (held.locked || bound(p.gear, held))))
+    const target = blind ? meleeTarget(run, action.target)?.uid : action.target
+    if (cannotActivate || (def.effect.type !== 'return' && !special(run, def.effect, turn, target, action.upgradeSlot))) return blind
     if (def.effect.type === 'return') {
       takeAway(run, held.uid)
       run.turn++
       finish(profile, run, 'return')
       return true
     }
-    if (!special(run, def.effect, turn, action.target, action.upgradeSlot)) return false
     say(run, def.name + (def.kind === 'relic' ? 'を発動した。' : 'を使った。'))
     if (def.kind === 'relic' && held.upgrade > 0) held.upgrade--
     else {
@@ -399,14 +431,15 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       takeAway(run, held.uid)
       if (!enemy || roll(run, 100) >= 92) {
         floor.ground.push({ ...point, item: held })
-        say(run, def.name + 'が床に落ちた。')
+        say(run, relicName(run, held) + 'が床に落ちた。')
       } else if (def.kind === 'supply' && def.effect.type === 'heal') {
         if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, def.effect.power, combat, { attacker: fighter(p) })
         else {
           enemy.hp = Math.min(enemies[enemy.id].hp, enemy.hp + def.effect.power)
           say(run, enemies[enemy.id].name + 'のHPが回復した。')
         }
-      } else if (def.kind === 'supply' && [7, 8, 9, 10, 11].includes(def.art)) {
+      } else if (def.kind === 'supply' && (def.effect.type === 'appraise' || def.effect.type === 'cleanse' ||
+        (!def.atlas && [7, 8, 9, 10, 11].includes(def.art)))) {
         say(run, '星符は光になって消えた。')
       } else {
         hurtEnemy(run, enemy, (def.kind === 'relic' ? def.attack + 4 : 3) + (stats(p).passives.has('hurl') ? 6 : 0),
@@ -469,7 +502,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
         if (relics.length) {
           const relic = choose(run, relics)
           relic.upgrade = Math.max(forgeRules.minUpgrade, relic.upgrade - 1)
-          say(run, items[relic.id].name + 'が劣化した。')
+          say(run, relicName(run, relic) + 'が劣化した。')
         }
         break
       }

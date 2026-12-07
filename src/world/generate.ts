@@ -1,6 +1,7 @@
 import { balance, enemies, enemyList, items, trapList } from '../content/content.ts'
 import type { Enemy, Floor, Item, Point, Room, Run } from '../core/model.ts'
 import { choose, roll, weighted } from '../core/random.ts'
+import { markFoundRelic } from '../core/relic-state.ts'
 import { closedChest, distance, inRoom, index, occupied, same, walkable } from './grid.ts'
 
 export function item(uid: number, id: string, upgrade = 0): Item {
@@ -21,7 +22,7 @@ export function vacant(floor: Floor, point: Point): boolean {
     !same(floor.exit, point) && (!floor.gate || !same(floor.gate, point))
 }
 
-export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dungeon'>): Floor {
+export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dungeon' | 'identification'>): Floor {
   const width = 29
   const height = 23
   const cells = width * height
@@ -83,7 +84,7 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
   const loot = available.filter(def => def.id !== 'aurora')
   const commonRelics = loot.filter(def => def.kind === 'relic')
   const treasure = available.filter(def => def.kind === 'relic')
-  const drop = (id: string) => item(++run.serial, id, items[id].kind === 'relic' ? roll(run, 3) : 0)
+  const drop = (id: string) => markFoundRelic(run, item(++run.serial, id, items[id].kind === 'relic' ? roll(run, 3) : 0))
   for (let i = 0; i < 5 + Math.floor(run.depth / 2); i++) floor.enemies.push(spawnEnemy(run, next()))
   for (let i = 0; i < 8; i++) floor.ground.push({ ...next(), item: drop(weighted(run, loot).id) })
   floor.ground.push({ ...next(), item: drop(weighted(run, commonRelics).id) })

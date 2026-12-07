@@ -2,6 +2,7 @@ import { balance, corridor, items, type Dungeon } from '../content/content.ts'
 import type { Home, Item, Player, Profile, Run, Slot } from './model.ts'
 import { generateFloor, item } from '../world/generate.ts'
 import { sight } from '../world/grid.ts'
+import { bound, startingIdentification } from './relic-state.ts'
 
 export function newProfile(): Profile {
   return {
@@ -28,6 +29,7 @@ export function changeGear(inventory: Item[], gear: Player['gear'], uid: number 
   const held = inventory.find(entry => entry.uid === uid)
   const def = held && items[held.id]
   if (uid !== undefined && def?.kind !== (slot === 'bag' ? 'bag' : 'relic')) return undefined
+  if (gear[slot] !== uid && (bound(gear, held) || bound(gear, inventory.find(entry => entry.uid === gear[slot])))) return undefined
   const next = { ...gear }
   if (uid !== undefined) {
     removeGear({ gear: next }, uid)
@@ -44,6 +46,7 @@ export function transfer(home: Home, uid: number, deposit: boolean): boolean {
   const to = deposit ? home.warehouse : home.carry
   const selected = from.find(entry => entry.uid === uid)
   if (!selected || to.length >= (deposit ? balance.warehouseCapacity : capacity(home.carry, home.gear))) return false
+  if (deposit && bound(home.gear, selected)) return false
   const remaining = from.filter(entry => entry.uid !== uid)
   const gear = { ...home.gear }
   if (deposit) {
@@ -78,9 +81,11 @@ export function start(profile: Profile, seed: number, dungeon: Dungeon = corrido
   }
   const serial = Math.max(0, ...[...home.warehouse, ...home.carry, ...player.inventory].map(value => value.uid))
   const generation = { dungeon, rng: seed >>> 0, depth, serial }
-  const floor = generateFloor(generation)
+  const identification = startingIdentification(dungeon, seed)
+  const state = identification ? { ...generation, identification } : generation
+  const floor = generateFloor(state)
   const run: Run = {
-    ...generation, turn: 0, floorTurn: 0, player, floor, log: [],
+    ...state, turn: 0, floorTurn: 0, player, floor, log: [],
   }
   arrive(run)
   profile.run = run
@@ -89,6 +94,10 @@ export function start(profile: Profile, seed: number, dungeon: Dungeon = corrido
 
 export function enterFloor(run: Run): void {
   run.floorTurn = 0
+  if (!run.identification) {
+    const state = startingIdentification(run.dungeon, run.rng)
+    if (state) run.identification = state
+  }
   run.floor = generateFloor(run)
   arrive(run)
 }
