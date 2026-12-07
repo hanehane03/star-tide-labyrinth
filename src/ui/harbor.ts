@@ -1,5 +1,5 @@
 import type { Home } from '../core/model.ts'
-import { roomExit, rooms } from '../world/harbor.ts'
+import { facilitySites, roomExit, rooms } from '../world/harbor.ts'
 import { art, icon } from './art.ts'
 import { position } from './harbor-walk.ts'
 import starGate from '../assets/rooms/star-gate.webp?url'
@@ -11,16 +11,9 @@ import monument from '../assets/rooms/monument.webp?url'
 import mioRoom from '../assets/rooms/mio-room.webp?url'
 
 export const harborName = '星灯の港'
-export const facilities = [
-  { id: 'star-gate', name: '星門', x: 49, y: 30, art: 0, interior: starGate },
-  { id: 'vault', name: '遺物倉庫', x: 76, y: 42, art: 1, interior: vault },
-  { id: 'forge', name: '星の工房', x: 24, y: 42, art: 2, interior: forge },
-  { id: 'shop', name: '道具屋', x: 76, y: 61.5, art: 3, interior: shop, planned: '道具の購入・売却' },
-  { id: 'archive', name: '星の書庫', x: 24, y: 61.5, art: 4, interior: archive, planned: '図鑑閲覧' },
-  { id: 'monument', name: '記憶の碑', x: 24, y: 81, art: 5, interior: monument, planned: '実績・称号・冒険記録' },
-  { id: 'mio-room', name: 'ミオの部屋', x: 76, y: 81, art: 6, interior: mioRoom, planned: '外見変更・BGM鑑賞' },
-] as const
-export type Facility = typeof facilities[number]
+const interiors = { 'star-gate': starGate, vault, forge, shop, archive, monument, 'mio-room': mioRoom }
+export const facilities = facilitySites.map(site => ({ ...site, interior: interiors[site.id] }))
+export type Facility = typeof facilities[number] & { requiresClear?: boolean }
 
 function fieldArt(src: string, width: number, height: number) {
   return `<img class="field-art" src="${src}" width="${width}" height="${height}" alt="" draggable="false" fetchpriority="high">
@@ -38,7 +31,7 @@ function receipt(report: Home['last']) {
   return `<aside class="result ${report.outcome}"><strong>${headline}</strong><span>${detail}</span></aside>`
 }
 
-export function harborView(home: Home, slot: number, returned = false) {
+export function harborView(home: Home, slot: number, allowed: (site: Facility) => boolean, returned = false) {
   return `<section class="harbor${returned ? ' arrival' : ''}" aria-label="拠点">
     <header class="harbor-header">
       <button type="button" class="utility" data-cmd="title">タイトル</button>
@@ -55,7 +48,7 @@ export function harborView(home: Home, slot: number, returned = false) {
     <section class="harbor-map" aria-label="拠点の施設">
       <div class="field-stage" style="--mio:url('${art.walk}')">
         ${fieldArt(art.harborPlaza, 768, 1024)}
-        ${facilities.map(facility => `<button type="button" class="harbor-building ${facility.id}" data-cmd="facility:${facility.id}"
+        ${facilities.map(facility => `<button type="button" class="harbor-building ${facility.id}" data-cmd="facility:${facility.id}" ${allowed(facility) ? '' : 'disabled'}
           style="--left:${facility.x}%;--top:${facility.y}%;z-index:${rooms[facility.id].door.y + 1}">
           ${icon('harborFacilities', facility.art)}<span>${facility.name}</span>
         </button>`).join('')}

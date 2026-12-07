@@ -1,0 +1,140 @@
+import { abilityNames, balance, dungeons, enemies, forgeRules, items, statusNames, traps, type Ability, type Status } from '../content/content.ts'
+import type { Item, Point, Profile, Run } from '../core/model.ts'
+import { capacity, enterFloor, start } from '../core/profile.ts'
+import { item, spawnEnemy, vacant } from '../world/generate.ts'
+import { add, canStep, directions, same } from '../world/grid.ts'
+import { facilitySites } from '../world/harbor.ts'
+
+type MiaStats = { level: number; hp: number; maxHp: number; stars: number; maxStars: number; attack?: number; defense?: number }
+
+export type DebugAction =
+  | { type: 'currency'; currency: 'shards' | 'gold'; operation: 'add' | 'set'; amount: number }
+  | { type: 'give'; id: string; amount: number; where: 'carry' | 'warehouse' }
+  | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[] }
+  | { type: 'mio'; stats: MiaStats }
+  | { type: 'invincible'; enabled: boolean }
+  | { type: 'heal' }
+  | { type: 'status'; id: Status; turns: number }
+  | { type: 'clear-status' }
+  | { type: 'floor'; id: string; depth: number; seed: number }
+  | { type: 'spawn' | 'trap'; id: string; point?: Point }
+  | { type: 'unlock'; kind: 'dungeon' | 'facility'; id: string }
+
+export const debugLimit = { wallet: 9_999_999, amount: 20, level: 99, health: 9999, base: 999, status: 999 } as const
+const within = (value: number, min: number, max: number) => Number.isSafeInteger(value) && value >= min && value <= max
+const needsRun = '先に「場所」でダンジョンへ移動してください。'
+
+export function debugItems(profile: Profile): Item[] {
+  return [...(profile.run?.player.inventory ?? profile.home.carry), ...profile.home.warehouse]
+}
+
+function freePoint(run: Run, requested?: Point) {
+  const { floor, player } = run
+  const free = (point: Point) => !same(point, player) && vacant(floor, point) && !floor.traps.some(trap => same(point, trap))
+  if (requested) return free(requested) ? requested : undefined
+  return directions.map(direction => add(player, direction)).find(point => canStep(floor, player, point) && free(point))
+}
+
+/** Returns a validation message when nothing was changed. */
+export function applyDebug(profile: Profile, action: DebugAction): string | undefined {
+  const debug = profile.debug
+  if (!debug) return 'デバッグ専用データを開いてください。'
+  const run = profile.run
+  const player = run?.player
+  const held = player?.inventory ?? profile.home.carry
+  switch (action.type) {
+    case 'currency': {
+      const wallet = action.currency === 'shards' ? profile.home : player ?? profile.home
+      const before = action.currency === 'shards' ? profile.home.shards : wallet.gold
+      const after = action.operation === 'set' ? action.amount : before + action.amount
+      if (!within(action.amount, 0, debugLimit.wallet) || !within(after, 0, debugLimit.wallet)) return '通貨は0〜9,999,999の範囲で指定してください。'
+      if (action.currency === 'shards') profile.home.shards = after
+      else wallet.gold = after
+      return
+    }
+    case 'give': {
+      if (!Object.hasOwn(items, action.id) || !within(action.amount, 1, debugLimit.amount)) return '道具と個数を確認してください。'
+      const target = action.where === 'warehouse' ? profile.home.warehouse : held
+      const limit = action.where === 'warehouse' ? balance.warehouseCapacity : capacity(held, player?.gear ?? profile.home.gear)
+      if (target.length + action.amount > limit) return '空き枠が足りません。入手先か個数を変えてください。'
+      let serial = run?.serial ?? Math.max(0, ...debugItems(profile).map(value => value.uid))
+      if (!within(serial + action.amount, 1, Number.MAX_SAFE_INTEGER)) return '個体番号の上限に達しています。'
+      for (let i = 0; i < action.amount; i++) target.push(item(++serial, action.id))
+      if (run) run.serial = serial
+      return
+    }
+    case 'relic': {
+      const value = debugItems(profile).find(entry => entry.uid === action.uid)
+      const def = value && items[value.id]
+      if (!value || def?.kind !== 'relic' || !within(action.upgrade, forgeRules.minUpgrade, forgeRules.maxUpgrade) ||
+        !within(action.socketBonus, 0, forgeRules.maxExpansion)) return '遺物・強化値・追加枠を確認してください。'
+      const inherited = new Set(action.inherited)
+      if (inherited.size > def.sockets + action.socketBonus || [...inherited].some(flag => flag === def.passive || !Object.hasOwn(abilityNames, flag))) {
+        return '固有能力と重複せず、継承枠に収まるように選んでください。'
+      }
+      value.upgrade = action.upgrade
+      if (action.socketBonus) value.socketBonus = action.socketBonus
+      else delete value.socketBonus
+      if (inherited.size) value.inherited = [...inherited]
+      else delete value.inherited
+      return
+    }
+    case 'mio': {
+      if (!player) return needsRun
+      const { level, hp, maxHp, stars, maxStars, attack, defense } = action.stats
+      if (!within(level, 1, debugLimit.level) || !within(maxHp, 1, debugLimit.health) || !within(hp, 1, maxHp) ||
+        !within(maxStars, 1, debugLimit.health) || !within(stars, 0, maxStars) ||
+        [attack, defense].some(value => value !== undefined && !within(value, 0, debugLimit.base))) return 'レベル、現在値、最大値を確認してください。'
+      Object.assign(player, { level, hp, maxHp, stars, maxStars })
+      player.debug = {}
+      if (attack !== undefined) player.debug.attack = attack
+      if (defense !== undefined) player.debug.defense = defense
+      if (!Object.keys(player.debug).length) delete player.debug
+      return
+    }
+    case 'invincible':
+      debug.invincible = action.enabled
+      return
+    case 'heal':
+      if (!player) return needsRun
+      player.hp = player.maxHp
+      player.stars = player.maxStars
+      return
+    case 'status':
+      if (!player) return needsRun
+      if (!Object.hasOwn(statusNames, action.id) || !within(action.turns, 0, debugLimit.status)) return '状態と残りターンを確認してください。'
+      if (action.turns) player.statuses[action.id] = action.turns
+      else delete player.statuses[action.id]
+      return
+    case 'clear-status':
+      if (!player) return needsRun
+      player.statuses = {}
+      return
+    case 'floor': {
+      const dungeon = dungeons.find(entry => entry.id === action.id)
+      if (!dungeon || !within(action.depth, 1, dungeon.floors) || !within(action.seed, 0, 0xffffffff)) return 'ダンジョンと階層を確認してください。'
+      if (run) {
+        Object.assign(run, { dungeon, depth: action.depth, rng: action.seed })
+        enterFloor(run)
+      } else if (!start(profile, action.seed, dungeon, action.depth)) return '探索を開始できませんでした。'
+      return
+    }
+    case 'spawn':
+    case 'trap': {
+      if (!run) return needsRun
+      const point = freePoint(run, action.point)
+      const table = action.type === 'spawn' ? enemies : traps
+      if (!point || !Object.hasOwn(table, action.id)) return '床の空きマスと種類を確認してください。'
+      if (action.type === 'spawn') run.floor.enemies.push(spawnEnemy(run, point, action.id))
+      else run.floor.traps.push({ ...point, id: action.id, shown: true })
+      return
+    }
+    case 'unlock': {
+      const entries = action.kind === 'dungeon' ? dungeons : facilitySites
+      if (action.id !== '*' && !entries.some(entry => entry.id === action.id)) return '解放する項目を確認してください。'
+      const selected = action.id === '*' ? entries : entries.filter(entry => entry.id === action.id)
+      debug.unlocked = [...new Set([...debug.unlocked, ...selected.map(entry => `${action.kind}:${entry.id}`)])]
+      return
+    }
+  }
+}

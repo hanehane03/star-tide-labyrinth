@@ -1,6 +1,7 @@
 node_modules/
 .npm-cache/
 dist/
+dist-release/
 play/
 .qa/
 *.tsbuildinfo

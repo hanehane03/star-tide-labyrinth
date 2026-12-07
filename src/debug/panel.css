@@ -1,0 +1,27 @@
+.debug-badge {
+  position: fixed; inset-block-start: max(2px, env(safe-area-inset-top)); left: 50%;
+  z-index: 30; transform: translateX(-50%); pointer-events: none; white-space: nowrap;
+  font-size: .63rem; font-weight: 750; letter-spacing: .04em;
+  padding: 2px 8px; border: 1px solid #efd18d; border-radius: 9px; background: #2d251e; color: #ffe2a4;
+}
+.sheet:has(.debug-tabs) header { z-index: 3; }
+.debug-tabs {
+  position: sticky; top: 59px; z-index: 2; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px; margin-bottom: 10px; padding-block: 3px 6px; background: #181b31;
+}
+.debug-tabs button { padding-inline: 2px; font-size: .8rem; }
+.debug-stack, .debug-form { display: grid; gap: 7px; }
+.debug-stack h3 { margin: 7px 0 0; color: var(--gold); font-size: .84rem; }
+.debug-form { padding: 8px; border: 1px solid #4e4b68; border-radius: 8px; background: #22243c; }
+.debug-form > label, .debug-grid > label { display: grid; gap: 3px; min-width: 0; color: #e9dcfa; font-size: .8rem; }
+.debug-form input:not([type=checkbox]), .debug-form select {
+  min-width: 0; width: 100%; min-height: 44px; padding: 5px 7px;
+  border: 1px solid #625b78; border-radius: 6px; background: #15172c; color: #f3eefb; font: inherit; font-size: 16px;
+}
+.debug-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.debug-form fieldset { margin: 4px 0 0; padding: 4px; min-width: 0; border: 1px solid #5a5575; border-radius: 6px; }
+.debug-form legend { padding-inline: 4px; font-size: .74rem; color: var(--violet); }
+.debug-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.debug-checks label { display: flex; align-items: center; gap: 4px; min-height: 44px; font-size: .76rem; line-height: 1.35; }
+.debug-checks input { width: 18px; height: 18px; flex: 0 0 auto; }
+.debug-message { padding: 7px; border-radius: 6px; background: #2a3b46; color: #d3fff1; }

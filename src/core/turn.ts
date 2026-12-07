@@ -7,7 +7,7 @@ import { add, canStep, closedChest, directions, distance, index, occupied, offse
 import { fighter, type CombatEvent } from './combat.ts'
 import { abilities, applyForge } from './forge.ts'
 
-interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>> }
+interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
 
 export interface PlayerStats { attack: number; defense: number; passives: Set<Ability>; needXp: number }
 export function stats(player: Run['player']): PlayerStats {
@@ -20,10 +20,14 @@ export function stats(player: Run['player']): PlayerStats {
   const passives = new Set<Ability>(ability ? abilities(ability) : [])
   if (attack) for (const flag of abilities(attack)) if (flag === 'keen') passives.add(flag)
   if (defense) for (const flag of abilities(defense)) if (flag === 'shell' || flag === 'reflect') passives.add(flag)
+  const base = {
+    attack: ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? player.debug?.attack : undefined) ?? balance.baseAttack + (player.level - 1) * balance.attackGrowth,
+    defense: ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? player.debug?.defense : undefined) ?? balance.baseDefense + (player.level - 1) * balance.defenseGrowth,
+  }
   return {
-    attack: balance.baseAttack + (player.level - 1) * balance.attackGrowth + (a?.kind === 'relic' ? a.attack + attack!.upgrade : 0)
+    attack: base.attack + (a?.kind === 'relic' ? a.attack + attack!.upgrade : 0)
       + (player.hp === player.maxHp && passives.has('first') ? 3 : 0),
-    defense: balance.baseDefense + (player.level - 1) * balance.defenseGrowth + player.guard
+    defense: base.defense + player.guard
       + (d?.kind === 'relic' ? d.defense + defense!.upgrade : 0),
     passives, needXp: balance.xpBase + (player.level - 1) * balance.xpGrowth,
   }
@@ -132,6 +136,7 @@ function trigger(run: Run, actor: Actor, turn: TurnEffects) {
   switch (def.effect) {
     case 'damage':
       if (actor === p) {
+        if ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && turn.invincible) break
         const hp = Math.max(1, actor.hp - def.power)
         if (hp < actor.hp) combat.push({ target: fighter(actor), damage: actor.hp - hp })
         actor.hp = hp
@@ -448,9 +453,11 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   if (close) {
     const { defense, passives } = stats(p)
     const power = Math.max(1, def.attack - defense - (still && passives.has('shell') ? 2 : 0) + roll(run, 3) - 1)
-    p.hp -= power
-    combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power, melee: true })
-    say(run, `${def.name}から ${power} ダメージ。`)
+    if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
+      p.hp -= power
+      combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power, melee: true })
+      say(run, `${def.name}から ${power} ダメージ。`)
+    }
     if (p.hp <= 0) return
     if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)), combat, { attacker: fighter(p) })
     if (enemy.hp <= 0 || roll(run, 100) >= 25) return
@@ -492,7 +499,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
 }
 
 function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, number>>, turn: TurnEffects) {
-  if (previous.poison && actor.statuses.poison) {
+  if (previous.poison && actor.statuses.poison && (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible || actor !== run.player)) {
     actor.hp -= 1
     turn.combat.push({ target: fighter(actor), damage: 1, defeated: actor !== run.player && actor.hp <= 0 })
   }
@@ -511,7 +518,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const before = { ...p.statuses }
   const depth = run.depth
   const sleeping = (before.sleep ?? 0) > 0
-  const turn: TurnEffects = { combat, refreshed: new Map() }
+  const turn: TurnEffects = { combat, refreshed: new Map(), invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
   if (sleeping && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
   if (!profile.run || run.depth !== depth) return true
@@ -542,7 +549,9 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   if (p.hp > 0 && sleeping && !p.statuses.sleep) say(run, 'ミオは目を覚ました。')
   if (run.turn % (flags.has('ration') ? balance.hungerEvery * 2 : balance.hungerEvery) === 0) p.stars = Math.max(0, p.stars - 1)
   if (p.hp > 0) {
-    if (!p.stars) p.hp--
+    if (!p.stars) {
+      if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) p.hp--
+    }
     else if (run.turn % balance.hpEvery === 0) heal(run, 1 + Math.floor(p.level / 4) + (flags.has('mender') ? 2 : 0))
   }
   if (p.hp <= 0) {

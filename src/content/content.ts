@@ -123,10 +123,14 @@ export const trapList = [
 ] satisfies TrapDef[]
 export const traps: Record<string, TrapDef> = Object.fromEntries(trapList.map(def => [def.id, def]))
 
-export interface Dungeon { id: string; name: string; floors: number; carry: boolean; identified: boolean; boss: boolean }
+export interface Dungeon {
+  id: string; name: string; floors: number; carry: boolean; identified: boolean; boss: boolean
+  requiresClear?: boolean
+}
 export const corridor: Dungeon = {
   id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, boss: false,
 }
+export const dungeons: readonly Dungeon[] = [corridor]
 export const balance = {
   baseHP: 32, baseAttack: 6, baseDefense: 1, hpGrowth: 5, attackGrowth: 1, defenseGrowth: 1, xpBase: 9, xpGrowth: 6,
   initialStars: 100, hungerEvery: 10, hpEvery: 6, accuracy: 95, critical: 7, trapChance: 66,

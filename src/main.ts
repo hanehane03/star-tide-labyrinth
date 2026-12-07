@@ -1,11 +1,11 @@
 import './ui/style.css'
-import { abilityNames, balance, corridor, enemies, forgeRules, items, rarities, statusNames, type Ability, type Effect } from './content/content.ts'
+import { abilityNames, balance, corridor, dungeons, enemies, forgeRules, items, rarities, statusNames, type Ability, type Effect } from './content/content.ts'
 import { slots, slotNames, type Action, type ForgeRequest, type Item, type Point, type Profile, type Run, type Slot } from './core/model.ts'
 import type { CombatEvent } from './core/combat.ts'
-import { capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
+import { canAccess, capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
 import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
 import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.ts'
-import { Conflict, decode, load, openStore, save, slotCount } from './save/store.ts'
+import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
 import { add, canStep, directions, distance, index, offset, safePath, same, walkable } from './world/grid.ts'
 import { plaza, plazaStart, roomExit, rooms, roomStart } from './world/harbor.ts'
 import { Soundtrack } from './audio/music.ts'
@@ -15,6 +15,8 @@ import { art, icon, itemIcon } from './ui/art.ts'
 import { facilities, facilityView, harborName, harborView, type Facility } from './ui/harbor.ts'
 import { HarborWalk } from './ui/harbor-walk.ts'
 import thirdParty from './assets/third-party.txt?raw'
+import type { DebugAction } from './debug/actions.ts'
+import type { Panel } from './debug/panel.ts'
 
 const app = document.querySelector<HTMLElement>('#app')!
 document.body.style.setProperty('--nebula', `url('${art.nebula}')`)
@@ -22,6 +24,7 @@ const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
 const sound = new Soundtrack()
 const harborWalk = new HarborWalk()
 const boardHost = document.createElement('div')
+const debug = __DEBUG_TOOLS__ ? await import('./debug/panel.ts') : undefined
 boardHost.className = 'board-host'
 const arrows = ['↓', '↘', '→', '↗', '↑', '↖', '←', '↙']
 const labels = ['南', '南東', '東', '北東', '北', '北西', '西', '南西']
@@ -35,6 +38,10 @@ let profile = newProfile()
 let db: IDBDatabase | undefined
 let revision = 0
 let currentSlot = 1
+let debugMode = false
+let debugPanel: Panel = 'wallet'
+let normalSlot = 1
+let normalAtHarbor = false
 let busy = true
 let selected: number | undefined
 let lastMode = ''
@@ -162,13 +169,23 @@ function loadSlotNumber() {
   } catch { return 1 }
 }
 
-async function loadSlot(slot: number) {
+async function loadSlot(slot: number, remember = true) {
   if (!db) return
   const snapshot = await load(db, slot)
+  readSnapshot(snapshot, slot, remember)
+}
+
+function readSnapshot(snapshot: Snapshot, slot: number, remember = true) {
   profile = snapshot.profile
   revision = snapshot.revision
   currentSlot = slot
-  try { localStorage.setItem('star-tide-labyrinth-slot', String(slot)) } catch { /* IndexedDB remains active. */ }
+  if (!debugMode) {
+    normalSlot = slot
+    if (remember) {
+      try { localStorage.setItem('star-tide-labyrinth-slot', String(slot)) } catch { /* IndexedDB remains active. */ }
+    }
+  }
+  stop()
   selected = undefined
   aim = undefined
   facility = undefined
@@ -256,7 +273,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.4.0</span><span data-save role="status"></span></footer>
+      <footer><span>v0.4.1-dev.1</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -289,6 +306,7 @@ function renderBoard() {
   if (mini) miniMap(mini, run)
 }
 function updateRun(run: Run) {
+  app.querySelector('.dungeon-name')!.textContent = run.dungeon.name
   const { player: p, floor } = run
   const health = Math.max(0, p.hp)
   const hp = Math.ceil(health / p.maxHp * 100)
@@ -354,7 +372,8 @@ function render() {
     updateRun(run)
   } else if (mode === 'harbor') {
     const arrival = lastMode === 'harbor' && lastFacility !== facility
-    app.innerHTML = facility ? facilityView(facility, arrival) : harborView(profile.home, currentSlot, arrival)
+    app.innerHTML = facility ? facilityView(facility, arrival) :
+      harborView(profile.home, currentSlot, site => canAccess(profile, 'facility', site), arrival)
     const site = facility
     const actions = app.querySelector<HTMLElement>('.room-actions')
     const guide = app.querySelector<HTMLElement>('.room-guide')
@@ -373,6 +392,7 @@ function render() {
   lastMode = mode
   lastFacility = facility
   statusLine()
+  if (__DEBUG_TOOLS__) debug?.badge(debugMode)
   syncSleep()
 }
 
@@ -656,15 +676,18 @@ function showWarehouse(deposit = true) {
       '<p class="muted">品はありません。</p>'}</div>`, 'warehouse')
 }
 function chooseDungeon() {
-  if (facility?.id !== 'star-gate' || !atStation(facility)) return
+  const gate = facility
+  if (gate?.id !== 'star-gate' || !atStation(gate)) return
   const carried = profile.home.carry.length
+  const available = dungeons.filter(dungeon => canAccess(profile, 'dungeon', dungeon))
   modal('星門', `<fieldset class="departure-list"><legend>ダンジョン</legend>
-      <label class="departure-option">${icon('harborFacilities', facility.art)}
-        <span><strong>${corridor.name}</strong><small>全${corridor.floors}階層 ・ ${corridor.carry ? '持込可' : '持込不可'}</small></span>
-        <input type="radio" name="dungeon" value="${corridor.id}" checked></label>
+    ${available.map((dungeon, index) => `
+      <label class="departure-option">${icon('harborFacilities', gate.art)}
+        <span><strong>${dungeon.name}</strong><small>全${dungeon.floors}階層 ・ ${dungeon.carry ? '持込可' : '持込不可'}</small></span>
+        <input type="radio" name="dungeon" value="${dungeon.id}" ${index === 0 ? 'checked' : ''}></label>`).join('') || '<p>入場できるダンジョンはありません。</p>'}
       </fieldset><div class="sheet-summary"><span>手荷物 ${carried} / ${capacity(profile.home.carry, profile.home.gear)} 枠</span>
       ${button('手荷物を見る', 'bag', 'utility')}</div>
-      <div class="button-row">${button('星門をくぐる', 'depart', 'primary')}</div>`, 'departure')
+      <div class="button-row">${button('星門をくぐる', 'depart', 'primary', !available.length)}</div>`, 'departure')
 }
 function showMap() {
   if (!profile.run) return
@@ -680,9 +703,85 @@ function showSettings() {
     <label class="stat-row">効果音量 <input type="range" min="0" max="100" value="${settings.effects}" data-volume="effects"></label>
     <div class="stat-row"><span>移動操作</span>${button(settings.pad ? 'テンキー表示' : 'タップ移動', 'toggle-pad')}</div>
     <p class="muted">攻撃は隣の敵を狙います。敵をタップして狙いを指定し、もう一度タップして解除できます。</p>
-    ${profile.run ? '' : `<div class="button-row">${Array.from({ length: slotCount }, (_, i) => button(`セーブ ${i + 1}`, `slot:${i + 1}`, i + 1 === currentSlot ? 'primary' : '', !db)).join('')}</div>`}
-    ${screen() === 'harbor' ? `<div class="button-row">${button('バックアップ出力', 'export')}${button('復元', 'import', '', !db)}<input type="file" accept=".json,application/json" id="import-file" hidden></div>` : ''}
+    ${profile.run || debugMode ? '' : `<div class="button-row">${Array.from({ length: slotCount }, (_, i) => button(`セーブ ${i + 1}`, `slot:${i + 1}`, i + 1 === currentSlot ? 'primary' : '', !db)).join('')}</div>`}
+    ${screen() === 'harbor' && !debugMode ? `<div class="button-row">${button('バックアップ出力', 'export')}${button('復元', 'import', '', !db)}<input type="file" accept=".json,application/json" id="import-file" hidden></div>` : ''}
+    ${__DEBUG_TOOLS__ && debug ? `<div class="stat-row">${button('デバッグモード', 'debug-open', '', !db)}
+      ${debugMode ? button('通常プレイに戻る', 'debug-exit') : ''}</div>` : ''}
     <div class="stat-row"><span class="muted">${esc(storageStatus)}</span>${button('ライセンス', 'licenses', 'utility')}</div>`, 'settings')
+}
+
+const debugSessionKey = 'star-tide-labyrinth-debug-tab'
+
+function showDebug(message = '', relic?: number) {
+  if (!debug) return
+  if (debugMode) modal('デバッグモード', debug.debugView(profile, debugPanel, message, relic), 'debug')
+  else modal('デバッグモード', `${message ? `<p role="status">${esc(message)}</p>` : ''}${debug.debugEntry(currentSlot)}`, 'debug-entry')
+}
+
+async function switchPlayMode(enabled: boolean, replace?: 'copy' | 'reset', reopen = true) {
+  if (!debug || !db) return
+  busy = true
+  let incoming: IDBDatabase | undefined
+  try {
+    const slot = enabled ? 1 : normalSlot
+    incoming = await openStore(enabled)
+    const snapshot = await load(incoming, slot)
+    if (replace) {
+      if (!enabled || (replace === 'copy' && debugMode) || (replace === 'reset' && !debugMode)) return
+      const source = replace === 'copy' ? (await load(db, currentSlot)).profile : undefined
+      snapshot.profile = debugProfile(source)
+      snapshot.revision = await save(incoming, slot, snapshot.profile, snapshot.revision, true)
+      snapshot.recovered = false
+    }
+    if (enabled && !debugMode) normalAtHarbor = harborEntered
+    closeSheet()
+    pendingImport = undefined
+    deathView = undefined
+    playback = undefined
+    flash = undefined
+    db.close()
+    db = incoming
+    incoming = undefined
+    debugMode = enabled
+    harborEntered = enabled || normalAtHarbor
+    readSnapshot(snapshot, slot)
+    try {
+      if (enabled) sessionStorage.setItem(debugSessionKey, String(normalSlot))
+      else sessionStorage.removeItem(debugSessionKey)
+    } catch { /* The separate save remains available. */ }
+    syncMusic()
+    if (enabled && reopen) {
+      debugPanel = 'wallet'
+      showDebug(replace === 'reset' ? 'デバッグセーブを初期化しました。' : '')
+    }
+  } catch {
+    const message = enabled ? 'デバッグセーブを開けませんでした。' : '通常セーブを開けませんでした。'
+    if (reopen) showDebug(message)
+    else notice = message
+  } finally {
+    incoming?.close()
+    busy = false
+    render()
+  }
+}
+
+async function editDebug(action: DebugAction) {
+  if (!debug || !debugMode || !db || inputLocked() || sheetKind !== 'debug') return
+  let error: string | undefined
+  const ok = await commit(candidate => {
+    if (!candidate.debug) return false
+    error = debug.applyDebug(candidate, action)
+    return error === undefined
+  })
+  if (ok && action.type === 'floor') {
+    selected = undefined
+    aim = undefined
+    sleepSaveFailed = false
+    closeSheet()
+    render()
+  } else if (sheetKind === 'debug') {
+    showDebug(error ?? (ok ? '反映しました。' : notice || '保存できませんでした。'), action.type === 'relic' ? action.uid : undefined)
+  }
 }
 function showGate() {
   const run = profile.run
@@ -730,6 +829,34 @@ async function command(raw: string) {
   const uid = Number(arg)
   const wasSettings = sheetKind === 'settings'
   stop()
+  if (__DEBUG_TOOLS__ && debug && cmd.startsWith('debug-')) {
+    switch (cmd) {
+      case 'debug-open': showDebug(); return
+      case 'debug-panel':
+        if (debugMode && Object.hasOwn(debug.panels, arg)) { debugPanel = arg as Panel; showDebug() }
+        return
+      case 'debug-enter':
+        if (!debugMode && sheetKind === 'debug-entry') await switchPlayMode(true)
+        return
+      case 'debug-copy':
+        if (!debugMode && sheetKind === 'debug-entry') confirm('通常セーブを複製',
+          `通常セーブ ${currentSlot} の内容で、デバッグ専用の枠を置き換えます。`, 'debug-copy-confirm', '複製して開く', true)
+        return
+      case 'debug-copy-confirm':
+        if (!debugMode && sheetKind === 'detail') await switchPlayMode(true, 'copy')
+        return
+      case 'debug-exit':
+        if (debugMode) await switchPlayMode(false)
+        return
+      case 'debug-reset':
+        if (debugMode && sheetKind === 'debug') confirm('デバッグセーブの初期化',
+          'デバッグ用の持ち物と進行を初期状態に戻します。', 'debug-reset-confirm', '初期化する', true)
+        return
+      case 'debug-reset-confirm':
+        if (debugMode && sheetKind === 'detail') await switchPlayMode(true, 'reset')
+        return
+    }
+  }
   switch (cmd) {
     case 'close': closeSheet(); render(); return
     case 'sleep-retry': sleepSaveFailed = false; render(); return
@@ -745,7 +872,7 @@ async function command(raw: string) {
     case 'facility': {
       if (screen() !== 'harbor' || facility) return
       const site = facilities.find(site => site.id === arg)
-      if (!site) return
+      if (!site || !canAccess(profile, 'facility', site)) return
       new Image().src = site.interior
       harborWalk.go(rooms[site.id].door, () => {
         facility = site
@@ -776,11 +903,13 @@ async function command(raw: string) {
     }
     case 'choose-dungeon': chooseDungeon(); return
     case 'depart': {
-      if (facility?.id !== 'star-gate' || !atStation(facility) || sheetKind !== 'departure' ||
-        sheet.querySelector<HTMLInputElement>('input[name="dungeon"]:checked')?.value !== corridor.id) return
+      if (facility?.id !== 'star-gate' || !atStation(facility) || sheetKind !== 'departure') return
+      const id = sheet.querySelector<HTMLInputElement>('input[name="dungeon"]:checked')?.value
+      const dungeon = dungeons.find(entry => entry.id === id)
+      if (!dungeon || !canAccess(profile, 'dungeon', dungeon)) return
       closeSheet()
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]
-      await commit(next => start(next, seed, corridor), 'floor')
+      await commit(next => start(next, seed, dungeon), 'floor')
       return
     }
     case 'forge': showWorkshop(); return
@@ -957,14 +1086,14 @@ async function command(raw: string) {
       if (wasSettings) showSettings()
       return
     case 'slot':
-      if (!db || profile.run) return
+      if (!db || profile.run || debugMode) return
       busy = true
       try { await loadSlot(uid); closeSheet(); render(); showSettings() }
       catch { toast('セーブを開けませんでした。') }
       finally { busy = false; syncMusic(); render() }
       return
-    case 'export': if (screen() === 'harbor') download(); return
-    case 'import': if (screen() === 'harbor') sheet.querySelector<HTMLInputElement>('#import-file')?.click(); return
+    case 'export': if (screen() === 'harbor' && !debugMode) download(); return
+    case 'import': if (screen() === 'harbor' && !debugMode) sheet.querySelector<HTMLInputElement>('#import-file')?.click(); return
   }
 }
 let pendingImport: Profile | undefined
@@ -976,7 +1105,7 @@ document.addEventListener('click', event => {
   if (discarded || inputLocked()) return
   if (!(event.target instanceof Element)) return
   const cmd = event.target.closest<HTMLButtonElement>('button[data-cmd]')?.dataset.cmd
-  if (cmd === 'restore' && pendingImport && screen() === 'harbor') {
+  if (cmd === 'restore' && pendingImport && screen() === 'harbor' && !debugMode) {
     const recovery = pendingImport
     closeSheet()
     pendingImport = undefined
@@ -1007,11 +1136,15 @@ document.addEventListener('change', async event => {
     const value = Number(source.value)
     await commit(next => { next.settings[name] = value; return true })
   }
-  if (source.id === 'import-file' && source.files?.[0] && screen() === 'harbor') {
+  if (source.id === 'import-file' && source.files?.[0] && screen() === 'harbor' && !debugMode) {
+    const destination = db
+    const slot = currentSlot
     try {
       const file = source.files[0]
       if (file.size > 2_000_000) throw new Error('ファイルが大きすぎます。')
-      pendingImport = decode(JSON.parse(await file.text()))
+      const data = await file.text()
+      if (debugMode || destination !== db || slot !== currentSlot) return
+      pendingImport = decode(JSON.parse(data))
       if (pendingImport.run) throw new Error('拠点で書き出したセーブを選んでください。')
       confirm('バックアップの復元', `セーブ ${currentSlot} を選択したファイルに置き換えます。`, 'restore', '復元', true)
     } catch (error) {
@@ -1049,8 +1182,15 @@ window.addEventListener('keydown', event => {
 
 render()
 try {
+  let resumeDebug = 0
+  if (__DEBUG_TOOLS__ && debug) {
+    try { resumeDebug = Number(sessionStorage.getItem(debugSessionKey)) } catch { /* Start in normal play. */ }
+    debug.bindDebug(sheet, () => profile, action => void editDebug(action))
+  }
   db = await openStore()
-  await loadSlot(loadSlotNumber())
+  const resume = Number.isInteger(resumeDebug) && resumeDebug >= 1 && resumeDebug <= slotCount
+  await loadSlot(resume ? resumeDebug : loadSlotNumber(), !resume)
+  if (__DEBUG_TOOLS__ && resume) await switchPlayMode(true, undefined, false)
 } catch {
   if (db) {
     notice = 'セーブを読み込めません。設定から別の枠に切り替えられます。'

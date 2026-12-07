@@ -13,6 +13,7 @@ export interface Actor extends Point { hp: number; statuses: Partial<Record<Stat
 export interface Player extends Actor {
   level: number; xp: number; maxHp: number; stars: number; maxStars: number; gold: number
   inventory: Item[]; gear: Partial<Record<Slot, number>>; guard: number; facing: number
+  debug?: { attack?: number; defense?: number }
 }
 export interface Enemy extends Actor { uid: number; id: string; stolen: number; awake: boolean }
 export interface Ground extends Point { item?: Item; gold?: number }
@@ -36,6 +37,7 @@ export interface Home {
 export interface Profile {
   version: 1; counter: number; home: Home; run?: Run
   settings: { sound: boolean; pad: boolean; music: number; effects: number }
+  debug?: { invincible: boolean; unlocked: string[] }
 }
 export type ForgeRequest =
   | { type: 'enhance'; base: number }

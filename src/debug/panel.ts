@@ -1,0 +1,187 @@
+import './panel.css'
+import { abilityNames, balance, dungeons, enemies, forgeRules, items, statusNames, traps, type ItemDef } from '../content/content.ts'
+import type { Item, Profile } from '../core/model.ts'
+import { facilitySites } from '../world/harbor.ts'
+import { debugItems, debugLimit, type DebugAction } from './actions.ts'
+
+export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', save: 'セーブ' } as const
+export type Panel = keyof typeof panels
+const kindNames: Record<ItemDef['kind'], string> = { relic: '遺物', supply: '消耗品', bag: '収納装備' }
+
+const esc = (value: string) => value.replace(/[&<>"']/g, char =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
+const button = (label: string, cmd: string, cls = '') => `<button type="button" data-cmd="${cmd}" class="${cls}">${label}</button>`
+const options = (entries: Iterable<readonly [string, string]>, selected?: string) => [...entries]
+  .map(([id, name]) => `<option value="${esc(id)}" ${id === selected ? 'selected' : ''}>${esc(name)}</option>`).join('')
+const definitions = (values: Record<string, { name: string }>) => Object.entries(values).map(([id, entry]) => [id, entry.name] as const)
+const number = (label: string, name: string, value: number | undefined, min: number, max: number, optional = false) =>
+  `<label>${label}<input name="${name}" type="number" min="${min}" max="${max}" value="${value ?? ''}" inputmode="${min < 0 ? 'decimal' : 'numeric'}" ${optional ? '' : 'required'}></label>`
+const select = (label: string, name: string, choices: string) =>
+  `<label>${label}<select name="${name}" aria-label="${esc(label)}">${choices}</select></label>`
+const form = (name: string, label: string, fields = '', cls = '') =>
+  `<form class="debug-form" data-debug-action="${name}">${fields}<button type="submit" class="${cls}">${label}</button></form>`
+
+export function badge(visible: boolean) {
+  let node = document.querySelector<HTMLElement>('.debug-badge')
+  if (visible && !node) {
+    node = document.createElement('aside')
+    node.className = 'debug-badge'
+    node.textContent = 'デバッグモード'
+    document.body.append(node)
+  } else if (!visible) node?.remove()
+}
+
+export function debugEntry(slot: number) {
+  return `<p>デバッグ専用セーブで試遊します。通常セーブ ${slot} を複製して始めることもできます。</p>
+    <div class="debug-stack">${button('デバッグ用セーブを開く', 'debug-enter', 'primary')}
+    ${button('通常セーブを複製して開く', 'debug-copy')}</div>`
+}
+
+function wallet(profile: Profile) {
+  const gold = profile.run?.player.gold ?? profile.home.gold
+  return `<div class="sheet-summary"><span>星片 <strong>${profile.home.shards}</strong></span><span>星貨 <strong>${gold}</strong></span></div>
+    ${form('currency', '通貨に反映', `<div class="debug-grid">${select('通貨', 'currency', options([['shards', '星片'], ['gold', '星貨']]))}
+    ${select('方法', 'operation', options([['add', '追加'], ['set', '設定']]))}</div>
+    ${number('数量', 'amount', 10, 0, debugLimit.wallet)}`, 'primary')}`
+}
+
+function relicFields(value: Item | undefined) {
+  const def = value && items[value.id]
+  if (!value || def?.kind !== 'relic') return ''
+  return `<div class="debug-grid">${number('強化値', 'upgrade', value.upgrade, forgeRules.minUpgrade, forgeRules.maxUpgrade)}
+    ${number(`追加の継承枠（基本${def.sockets}）`, 'socketBonus', value.socketBonus ?? 0, 0, forgeRules.maxExpansion)}</div>
+    <fieldset><legend>継承能力</legend><div class="debug-checks">${Object.entries(abilityNames).filter(([id]) => id !== def.passive)
+      .map(([id, label]) => `<label><input type="checkbox" name="inherit" value="${id}" ${value.inherited?.some(flag => flag === id) ? 'checked' : ''}>${label}</label>`).join('')}</div></fieldset>`
+}
+
+function inventory(profile: Profile, selected?: number) {
+  const relics = debugItems(profile).filter(entry => items[entry.id].kind === 'relic')
+  const value = relics.find(entry => entry.uid === selected) ?? relics[0]
+  const kindFilter = options([['', 'すべて'], ...Object.entries(kindNames)])
+  return `<h3>入手</h3>
+    ${form('give', '道具を入手', `<div class="debug-grid">
+      <label>名前で検索<input type="search" name="query" placeholder="名前・ID"></label>
+      ${select('種類で絞り込み', 'kind', kindFilter)}</div>
+      ${select('道具', 'id', options(definitions(items)))}
+      <div class="debug-grid">${number('個数', 'amount', 1, 1, debugLimit.amount)}
+      ${select('入手先', 'where', options([['carry', '手荷物'], ['warehouse', '遺物倉庫']]))}</div>`, 'primary')}
+    <h3>遺物の編集</h3>
+    ${value ? form('relic', '遺物に反映', `${select('遺物', 'uid', options(relics.map(entry =>
+      [String(entry.uid), `${items[entry.id].name} ${entry.upgrade >= 0 ? '＋' : '−'}${Math.abs(entry.upgrade)} · #${entry.uid}`]), String(value.uid)))}
+      <div data-relic-fields>${relicFields(value)}</div>`) : '<p class="muted">遺物を入手すると編集できます。</p>'}`
+}
+
+function mio(profile: Profile) {
+  const player = profile.run?.player
+  const safe = profile.debug!.invincible
+  const invincible = form('invincible', safe ? '無敵を解除' : '無敵にする',
+    `<div class="sheet-summary"><span>無敵モード</span><strong>${safe ? 'オン' : 'オフ'}</strong></div><input type="hidden" name="enabled" value="${!safe}">`)
+  if (!player) return invincible + '<p class="muted">「場所」からダンジョンへ移動すると、ミオの数値と状態を編集できます。</p>'
+  const growth = player.level - 1
+  return `${invincible}${form('heal', 'HP・星力を全回復')}
+    <h3>ステータス</h3>${form('mio', 'ステータスに反映', `<div class="debug-grid">
+    ${number('レベル', 'level', player.level, 1, debugLimit.level)}
+    ${number('現在HP', 'hp', player.hp, 1, debugLimit.health)}
+    ${number('最大HP', 'maxHp', player.maxHp, 1, debugLimit.health)}
+    ${number('現在の星力', 'stars', player.stars, 0, debugLimit.health)}
+    ${number('最大星力', 'maxStars', player.maxStars, 1, debugLimit.health)}
+    ${number(`基礎攻撃（通常 ${balance.baseAttack + growth * balance.attackGrowth}）`, 'attack', player.debug?.attack, 0, debugLimit.base, true)}
+    ${number(`基礎防御（通常 ${balance.baseDefense + growth * balance.defenseGrowth}）`, 'defense', player.debug?.defense, 0, debugLimit.base, true)}</div>
+    <p class="muted">基礎攻撃・防御を空欄にすると、レベルに応じた値を使います。</p>`, 'primary')}
+    <h3>状態異常</h3><p>${Object.entries(player.statuses).map(([key, turns]) =>
+      `${statusNames[key as keyof typeof statusNames]} ${turns}T`).join(' · ') || '現在の状態異常はありません。'}</p>
+    ${form('status', '状態に反映', `<div class="debug-grid">${select('状態', 'id', options(Object.entries(statusNames)))}
+      ${number('残りターン（0で解除）', 'turns', 3, 0, debugLimit.status)}</div>`)}
+    ${form('clear-status', '状態異常をすべて解除')}`
+}
+
+function world(profile: Profile) {
+  const run = profile.run
+  const dungeon = dungeons.find(entry => entry.id === run?.dungeon.id) ?? dungeons[0]
+  const move = form('floor', '指定階層へ移動', `<div class="debug-grid">
+    ${select('ダンジョン', 'id', options(dungeons.map(entry => [entry.id, entry.name]), dungeon.id))}
+    ${number('階層', 'depth', run?.depth ?? 1, 1, dungeon.floors)}</div>`, 'primary')
+  const coordinates = run ? `<div class="debug-grid">${number('X座標', 'x', undefined, 0, run.floor.width - 1, true)}
+    ${number('Y座標', 'y', undefined, 0, run.floor.height - 1, true)}</div>` : ''
+  const unlock = (kind: 'dungeon' | 'facility', entries: readonly { id: string; name: string }[], label: string) =>
+    form('unlock', `${label}を解放`, `<input type="hidden" name="kind" value="${kind}">
+      ${select(label, 'id', options([['*', 'すべて'], ...entries.map(entry => [entry.id, `${entry.name}${profile.debug!.unlocked.includes(`${kind}:${entry.id}`) ? '（解放済み）' : ''}`] as const)]))}`)
+  return `${move}${run ? `<h3>出現・設置</h3><p class="muted">座標を空欄にするとミオの隣に配置します。ミオは X ${run.player.x} / Y ${run.player.y}。</p>
+    ${form('spawn', '敵を出現させる', select('敵', 'id', options(definitions(enemies))) + coordinates)}
+    ${form('trap', '罠を設置する', select('罠', 'id', options(definitions(traps))) + coordinates)}` : ''}
+    <h3>解放</h3>${unlock('dungeon', dungeons, 'ダンジョン')}${unlock('facility', facilitySites, '施設')}`
+}
+
+export function debugView(profile: Profile, panel: Panel, message = '', selected?: number) {
+  const content = panel === 'wallet' ? wallet(profile) : panel === 'items' ? inventory(profile, selected)
+    : panel === 'mio' ? mio(profile) : panel === 'world' ? world(profile) :
+      `<p>この枠はデバッグ専用です。</p><div class="debug-stack">${button('通常プレイに戻る', 'debug-exit', 'primary')}
+      ${button('デバッグセーブを初期化', 'debug-reset', 'danger')}</div>`
+  return `<nav class="debug-tabs" aria-label="デバッグ項目">${Object.entries(panels).map(([id, label]) =>
+    `<button type="button" data-cmd="debug-panel:${id}" aria-pressed="${id === panel}" class="${id === panel ? 'primary' : ''}">${label}</button>`).join('')}</nav>
+    ${message ? `<p role="status" class="debug-message">${esc(message)}</p>` : ''}<div class="debug-stack">${content}</div>`
+}
+
+function parse(form: HTMLFormElement): DebugAction | undefined {
+  const values = new FormData(form)
+  const text = (key: string) => String(values.get(key) ?? '')
+  const num = (key: string) => text(key) === '' ? NaN : Number(text(key))
+  const optional = (key: string) => text(key) === '' ? undefined : num(key)
+  const id = text('id')
+  const type = form.dataset.debugAction
+  switch (type) {
+    case 'currency': return { type, currency: text('currency') === 'gold' ? 'gold' : 'shards',
+      operation: text('operation') === 'set' ? 'set' : 'add', amount: num('amount') }
+    case 'give': return { type, id, amount: num('amount'), where: text('where') === 'warehouse' ? 'warehouse' : 'carry' }
+    case 'relic': return { type, uid: num('uid'), upgrade: num('upgrade'), socketBonus: num('socketBonus'),
+      inherited: values.getAll('inherit') as (keyof typeof abilityNames)[] }
+    case 'mio': return { type, stats: { level: num('level'), hp: num('hp'), maxHp: num('maxHp'),
+      stars: num('stars'), maxStars: num('maxStars'), attack: optional('attack'), defense: optional('defense') } }
+    case 'invincible': return { type, enabled: text('enabled') === 'true' }
+    case 'heal':
+    case 'clear-status': return { type }
+    case 'status': return { type, id: id as keyof typeof statusNames, turns: num('turns') }
+    case 'floor': return { type, id, depth: num('depth'), seed: crypto.getRandomValues(new Uint32Array(1))[0] }
+    case 'spawn':
+    case 'trap': return { type, id, point: text('x') || text('y') ? { x: num('x'), y: num('y') } : undefined }
+    case 'unlock': return { type, kind: text('kind') === 'facility' ? 'facility' : 'dungeon', id }
+  }
+}
+
+export function bindDebug(sheet: HTMLDialogElement, getProfile: () => Profile, submit: (action: DebugAction) => void) {
+  sheet.addEventListener('submit', event => {
+    const form = event.target
+    if (!(form instanceof HTMLFormElement) || !form.dataset.debugAction) return
+    event.preventDefault()
+    const action = parse(form)
+    if (action) submit(action)
+  })
+  sheet.addEventListener('input', event => {
+    const source = event.target
+    if (!(source instanceof HTMLInputElement || source instanceof HTMLSelectElement)) return
+    const form = source.form
+    if (!form?.dataset.debugAction) return
+    if (form.dataset.debugAction === 'give' && (source.name === 'query' || source.name === 'kind')) {
+      const fields = new FormData(form)
+      const query = String(fields.get('query')).normalize('NFKC').trim().toLowerCase()
+      const kind = fields.get('kind')
+      const choices = Object.values(items).filter(item => (!kind || item.kind === kind) &&
+        [item.name, item.id].some(value => value.normalize('NFKC').toLowerCase().includes(query)))
+      const picker = form.querySelector<HTMLSelectElement>('select[name=id]')!
+      const selected = picker.value
+      picker.replaceChildren(...choices.map(item => new Option(item.name, item.id, false, item.id === selected)))
+      if (!choices.length) picker.add(new Option('一致する道具がありません', ''))
+      form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = !choices.length
+    } else if (form.dataset.debugAction === 'relic' && source.name === 'uid') {
+      form.querySelector('[data-relic-fields]')!.innerHTML = relicFields(debugItems(getProfile()).find(value => value.uid === Number(source.value)))
+    } else if (form.dataset.debugAction === 'floor' && source.name === 'id') {
+      const dungeon = dungeons.find(entry => entry.id === source.value)
+      const level = form.querySelector<HTMLInputElement>('input[name=depth]')!
+      if (!dungeon) return
+      level.max = String(dungeon.floors)
+      if (Number(level.value) > dungeon.floors) level.value = level.max
+    }
+  })
+}
+
+export { applyDebug } from './actions.ts'

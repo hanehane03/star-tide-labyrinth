@@ -58,8 +58,13 @@ export function transfer(home: Home, uid: number, deposit: boolean): boolean {
   return true
 }
 
-export function start(profile: Profile, seed: number, dungeon: Dungeon = corridor): boolean {
-  if (profile.run) return false
+export function canAccess(profile: Profile, kind: 'dungeon' | 'facility', entry: { id: string; requiresClear?: boolean }) {
+  return !entry.requiresClear || profile.home.cleared ||
+    ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.unlocked.includes(`${kind}:${entry.id}`) === true)
+}
+
+export function start(profile: Profile, seed: number, dungeon: Dungeon = corridor, depth = 1): boolean {
+  if (profile.run || !Number.isInteger(depth) || depth < 1 || depth > dungeon.floors) return false
   const { home } = profile
   const player: Player = {
     x: 0, y: 0, hp: balance.baseHP, maxHp: balance.baseHP, level: 1, xp: 0, stars: balance.initialStars,
@@ -72,7 +77,7 @@ export function start(profile: Profile, seed: number, dungeon: Dungeon = corrido
     home.gold = 0
   }
   const serial = Math.max(0, ...[...home.warehouse, ...home.carry, ...player.inventory].map(value => value.uid))
-  const generation = { dungeon, rng: seed >>> 0, depth: 1, serial }
+  const generation = { dungeon, rng: seed >>> 0, depth, serial }
   const floor = generateFloor(generation)
   const run: Run = {
     ...generation, turn: 0, floorTurn: 0, player, floor, log: [],

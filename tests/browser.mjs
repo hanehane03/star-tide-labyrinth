@@ -22,9 +22,9 @@ const testUrl = publicUrl ?? server.resolvedUrls.local[0]
 let browser
 const errors = []
 
-function read(page) {
-  return page.evaluate(() => new Promise((resolve, reject) => {
-    const request = indexedDB.open('star-tide-labyrinth', 1)
+function read(page, database = 'star-tide-labyrinth') {
+  return page.evaluate(database => new Promise((resolve, reject) => {
+    const request = indexedDB.open(database, 1)
     request.onsuccess = () => {
       const db = request.result
       const get = db.transaction('slots').objectStore('slots').get(1)
@@ -32,7 +32,7 @@ function read(page) {
       get.onerror = () => { db.close(); reject(get.error) }
     }
     request.onerror = () => reject(request.error)
-  }))
+  }), database)
 }
 
 async function tapBoard(page, x, y) {
@@ -698,6 +698,139 @@ try {
     await context.close()
     console.log('320×640 作業台からの強化・保護・枠拡張・特殊合成・探索中の継承と保存再開')
   }
+  {
+    const { page, context } = await open(320, 640)
+    const current = newProfile()
+    current.home.shards = 4
+    current.home.gold = 5
+    const normal = { revision: 1, current, backup: current }
+    await replaceSave(page, normal)
+    await enterHarbor(page)
+    const panel = page.getByRole('dialog')
+    const press = (name, scope = panel) => scope.getByRole('button', { name, exact: true }).tap()
+    const readDebug = () => read(page, 'star-tide-labyrinth-debug')
+    async function openDebug() {
+      await page.getByRole('button', { name: '設定', exact: true }).tap()
+      await press('デバッグモード')
+    }
+    async function openTools(tab) {
+      await openDebug()
+      await press(tab)
+    }
+
+    await openDebug()
+    await press('通常セーブを複製して開く')
+    await press('複製して開く')
+    await page.locator('.debug-badge').waitFor()
+    assert.equal((await readDebug()).current.home.shards, 4)
+    await panel.getByLabel('数量', { exact: true }).fill('20')
+    await press('通貨に反映')
+    await panel.getByText('反映しました。').waitFor()
+    assert.equal((await readDebug()).current.home.shards, 24)
+    await panel.getByLabel('通貨', { exact: true }).selectOption('gold')
+    await panel.getByLabel('方法', { exact: true }).selectOption('set')
+    await panel.getByLabel('数量', { exact: true }).fill('50')
+    await press('通貨に反映')
+    await panel.getByText('反映しました。').waitFor()
+    assert.equal((await readDebug()).current.home.gold, 50)
+
+    await press('道具')
+    await panel.getByLabel('名前で検索').fill('珊瑚')
+    await panel.getByLabel('種類で絞り込み').selectOption('relic')
+    const itemPicker = panel.getByLabel('道具', { exact: true })
+    assert.deepEqual(await itemPicker.locator('option').allTextContents(), ['珊瑚灯', '夢潮の珊瑚灯'])
+    await panel.getByLabel('種類で絞り込み').selectOption('supply')
+    assert.equal(await panel.getByRole('button', { name: '道具を入手' }).isDisabled(), true)
+    await panel.getByLabel('種類で絞り込み').selectOption('relic')
+    await itemPicker.selectOption('lantern')
+    await press('道具を入手')
+    await panel.getByText('反映しました。').waitFor()
+    const relic = (await readDebug()).current.home.carry.find(entry => entry.id === 'lantern')
+    await panel.getByLabel('強化値', { exact: true }).fill('8')
+    await panel.getByLabel('追加の継承枠（基本2）').fill('1')
+    await panel.getByRole('checkbox', { name: '隣接攻撃を一部反射' }).check()
+    await press('遺物に反映')
+    await panel.getByText('反映しました。').waitFor()
+    const edited = (await readDebug()).current.home.carry.find(entry => entry.uid === relic.uid)
+    assert.deepEqual([edited.upgrade, edited.socketBonus, edited.inherited], [8, 1, ['reflect']])
+    await layout(page, 320, 640)
+    await page.screenshot({ path: '.qa/debug-items-320.png' })
+    await press('×')
+
+    const workshop = await enterFacility(page, '星の工房')
+    await press('作業台', workshop)
+    await press('遺物を強化')
+    await press('珊瑚灯 ＋8')
+    await press('確定へ')
+    await press('強化する')
+    await panel.getByRole('heading', { name: '加工完了' }).waitFor()
+    assert.equal((await readDebug()).current.home.shards, 22)
+    await press('×')
+    await leaveFacility(page, 'forge')
+    assert.deepEqual(await read(page), normal)
+
+    await openTools('場所')
+    await panel.getByLabel('階層', { exact: true }).fill('5')
+    await press('指定階層へ移動')
+    await readyBoard(page)
+    assert.equal((await readDebug()).current.run.depth, 5)
+    await openTools('場所')
+    await panel.getByLabel('敵', { exact: true }).selectOption('armor')
+    await press('敵を出現させる')
+    await panel.getByText('反映しました。').waitFor()
+    await panel.getByLabel('罠', { exact: true }).selectOption('spike')
+    await press('罠を設置する')
+    await panel.getByText('反映しました。').waitFor()
+    assert.equal((await readDebug()).current.run.floor.enemies.at(-1).id, 'armor')
+    assert.equal((await readDebug()).current.run.floor.traps.at(-1).id, 'spike')
+    await press('施設を解放')
+    await panel.getByText('反映しました。').waitFor()
+    assert.ok((await readDebug()).current.debug.unlocked.includes('facility:forge'))
+
+    await press('ミオ')
+    await press('無敵にする')
+    await panel.getByText('反映しました。').waitFor()
+    await panel.getByLabel('レベル', { exact: true }).fill('12')
+    await panel.getByLabel('現在HP', { exact: true }).fill('2')
+    await panel.getByLabel(/^基礎攻撃/).fill('40')
+    await press('ステータスに反映')
+    await panel.getByText('反映しました。').waitFor()
+    await panel.getByLabel('状態', { exact: true }).selectOption('poison')
+    await press('状態に反映')
+    await panel.getByText('毒 3T').waitFor()
+    await press('状態異常をすべて解除')
+    await panel.getByText('現在の状態異常はありません。').waitFor()
+    await press('HP・星力を全回復')
+    await panel.getByText('反映しました。').waitFor()
+    const prepared = (await readDebug()).current
+    assert.deepEqual([prepared.run.player.level, prepared.run.player.hp, prepared.run.player.debug.attack, prepared.debug.invincible],
+      [12, prepared.run.player.maxHp, 40, true])
+    assert.equal(prepared.run.turn, 0)
+    await page.reload()
+    await readyBoard(page)
+    await page.locator('.debug-badge').waitFor()
+    assert.deepEqual((await readDebug()).current, prepared)
+
+    await openTools('セーブ')
+    await press('通常プレイに戻る')
+    await page.locator('.debug-badge').waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: /拠点へ/ }).waitFor()
+    assert.deepEqual(await read(page), normal)
+    await openDebug()
+    await press('デバッグ用セーブを開く')
+    await page.locator('.debug-badge').waitFor()
+    await press('セーブ')
+    await press('デバッグセーブを初期化')
+    await press('初期化する')
+    await panel.getByText('デバッグセーブを初期化しました。').waitFor()
+    const reset = await readDebug()
+    assert.equal(reset.current.run, undefined)
+    assert.equal(reset.current.home.shards, 0)
+    assert.deepEqual(reset.current, reset.backup)
+    assert.deepEqual(await read(page), normal)
+    await context.close()
+    console.log('320×640 デバッグの複製・専用通貨で工房・階層と敵罠・状態変更・再開・初期化・通常セーブの分離')
+  }
   if (process.env.LABYRINTH_LEGACY_SAVE) {
     const { page, context } = await open(390, 844)
     const legacy = JSON.parse(readFileSync(process.env.LABYRINTH_LEGACY_SAVE, 'utf8'))
@@ -711,6 +844,30 @@ try {
     assert.equal(after.revision, legacy.revision + 1)
     await context.close()
     console.log('公開版 v0.1.0 による探索中セーブを現行版で継続')
+  }
+  if (process.env.LABYRINTH_TEST_RELEASE) {
+    const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]
+    assert.ok(entry)
+    const code = readFileSync(`dist-release/${entry}`, 'utf8')
+    assert.doesNotMatch(code, /data-debug-action|debug-badge|debug-copy-confirm|star-tide-labyrinth-debug|\.invincible/)
+    const release = await preview({ configFile: false, build: { outDir: 'dist-release' },
+      preview: { host: '127.0.0.1', port: 4179, strictPort: true } })
+    const context = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
+    try {
+      const page = await context.newPage()
+      page.on('pageerror', error => errors.push(error.message))
+      await page.goto(release.resolvedUrls.local[0])
+      await page.getByText('オートセーブ', { exact: true }).waitFor()
+      await page.getByRole('button', { name: '設定', exact: true }).tap()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByRole('heading', { name: '設定' }).waitFor()
+      assert.equal(await dialog.getByRole('button', { name: 'デバッグモード', exact: true }).count(), 0)
+      await dialog.getByRole('button', { name: '×', exact: true }).tap()
+      await depart(page)
+      await readyBoard(page)
+      await turn(page, 0)
+    } finally { await context.close(); release.httpServer.close() }
+    console.log('正式版ビルドでデバッグ操作・保存先を除外し、通常の出発を確認')
   }
   {
     const context = await browser.newContext({ offline: true, hasTouch: true })

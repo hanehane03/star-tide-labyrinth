@@ -4,6 +4,7 @@ import { slots } from '../core/model.ts'
 import { capacity, newProfile } from '../core/profile.ts'
 
 const DB = 'star-tide-labyrinth'
+const DEBUG_DB = 'star-tide-labyrinth-debug'
 const STORE = 'slots'
 export const slotCount = 3
 interface RecordValue { revision: number; current: unknown; backup?: unknown }
@@ -45,7 +46,7 @@ function equipment(raw: unknown, inventory: Item[]) {
     })
 }
 
-function validRun(raw: unknown) {
+function validRun(raw: unknown, debug: boolean) {
   if (!record(raw) || !dungeon(raw.dungeon) || !record(raw.dungeon) ||
     !nonnegative(raw.depth) || raw.depth < 1 || raw.depth > Number(raw.dungeon.floors) ||
     ![raw.rng, raw.turn, raw.floorTurn, raw.serial].every(nonnegative) || !textList(raw.log)) return false
@@ -57,6 +58,8 @@ function validRun(raw: unknown) {
     Number(p.facing) > 7 || Number(p.level) < 1 || Number(p.hp) > Number(p.maxHp) ||
     Number(p.stars) > Number(p.maxStars) || Number(p.hp) < 1 || !record(f) || !nonnegative(f.width) ||
     !nonnegative(f.height) || f.width < 1 || f.height < 1 || f.width > 100 || f.height > 100) return false
+  if (Object.hasOwn(p, 'debug') && (!debug || !record(p.debug) ||
+    !Object.entries(p.debug).every(([key, value]) => (key === 'attack' || key === 'defense') && nonnegative(value) && value <= 999))) return false
   const cells = f.width * f.height
   const within = (value: unknown) => record(value) && point(value) &&
     Number(value.x) < Number(f.width) && Number(value.y) < Number(f.height)
@@ -74,9 +77,19 @@ function validRun(raw: unknown) {
     Array.isArray(f.chests) && f.chests.every(c => record(c) && within(c) && isItem(c.item))
 }
 
-export function decode(value: unknown): Profile {
+export function decode(value: unknown, debug = false): Profile {
   if (!record(value) || value.version !== 1 || !nonnegative(value.counter) || !record(value.home) || !record(value.settings)) {
     throw new Error('対応するセーブ形式ではありません。')
+  }
+  const allowDebug = (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && debug
+  if ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && debug) {
+    if (!record(value.debug) || typeof value.debug.invincible !== 'boolean' || !textList(value.debug.unlocked) ||
+      new Set(value.debug.unlocked).size !== value.debug.unlocked.length ||
+      !value.debug.unlocked.every(id => /^(dungeon|facility):[a-z0-9-]+$/.test(id))) {
+      throw new Error('デバッグ用セーブの設定が無効です。')
+    }
+  } else if (Object.hasOwn(value, 'debug')) {
+    throw new Error('セーブのプレイ区分が一致しません。')
   }
   const { home, settings } = value
   if (!list(home.carry) || !list(home.warehouse) || !equipment(home.gear, home.carry) ||
@@ -85,7 +98,7 @@ export function decode(value: unknown): Profile {
       ![home.last.depth, home.last.turn, home.last.items, home.last.gold, home.last.shards].every(nonnegative))) ||
     typeof settings.sound !== 'boolean' || typeof settings.pad !== 'boolean' ||
     ![settings.music, settings.effects].every(level => nonnegative(level) && level <= 100) ||
-    (value.run !== undefined && !validRun(value.run))) {
+    (value.run !== undefined && !validRun(value.run, allowDebug))) {
     throw new Error('セーブの内容を読み取れません。')
   }
   const profile = value as unknown as Profile
@@ -100,15 +113,20 @@ export function decode(value: unknown): Profile {
   return profile
 }
 
-function snapshot(row: RecordValue | undefined): Snapshot {
-  if (!row) return { profile: newProfile(), revision: 0, recovered: false }
-  try { return { profile: decode(row.current), revision: row.revision, recovered: false } }
-  catch { return { profile: decode(row.backup), revision: row.revision, recovered: true } }
+export function debugProfile(source: Profile = newProfile()): Profile {
+  return { ...structuredClone(source), debug: { invincible: false, unlocked: [] } }
 }
 
-export async function openStore(): Promise<IDBDatabase> {
+function snapshot(row: RecordValue | undefined, debug: boolean): Snapshot {
+  if (!row) return { profile: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && debug ? debugProfile() : newProfile(), revision: 0, recovered: false }
+  try { return { profile: decode(row.current, debug), revision: row.revision, recovered: false } }
+  catch { return { profile: decode(row.backup, debug), revision: row.revision, recovered: true } }
+}
+
+export async function openStore(debug = false): Promise<IDBDatabase> {
+  if (debug && !(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__)) throw new Error('このビルドでは利用できません。')
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB, 1)
+    const request = indexedDB.open((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && debug ? DEBUG_DB : DB, 1)
     request.onupgradeneeded = () => request.result.createObjectStore(STORE)
     request.onsuccess = () => {
       request.result.onversionchange = () => request.result.close()
@@ -129,14 +147,19 @@ export async function load(db: IDBDatabase, slot: number): Promise<Snapshot> {
   return new Promise((resolve, reject) => {
     const request = db.transaction(STORE).objectStore(STORE).get(id)
     request.onsuccess = () => {
-      try { resolve(snapshot(request.result)) } catch (error) { reject(error) }
+      try { resolve(snapshot(request.result, (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && db.name === DEBUG_DB)) } catch (error) { reject(error) }
     }
     request.onerror = () => reject(request.error)
   })
 }
 
-export async function save(db: IDBDatabase, slot: number, current: Profile, expected: number): Promise<number> {
+export async function save(db: IDBDatabase, slot: number, current: Profile, expected: number, replaceDebug = false): Promise<number> {
   const id = key(slot)
+  const debug = (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && db.name === DEBUG_DB
+  if (debug) decode(current, true)
+  else if (Object.hasOwn(current, 'debug') || (current.run && Object.hasOwn(current.run.player, 'debug'))) {
+    throw new Error('通常セーブにはデバッグ用データを書き込めません。')
+  }
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE, 'readwrite')
     const store = transaction.objectStore(STORE)
@@ -144,9 +167,9 @@ export async function save(db: IDBDatabase, slot: number, current: Profile, expe
     let failure: unknown
     read.onsuccess = () => {
       try {
-        const row = snapshot(read.result)
+        const row = snapshot(read.result, debug)
         if (row.revision !== expected) throw new Conflict('別のタブで更新されました。最新のセーブを読み込みます。')
-        store.put({ revision: expected + 1, current, backup: row.profile } satisfies RecordValue, id)
+        store.put({ revision: expected + 1, current, backup: debug && replaceDebug ? current : row.profile } satisfies RecordValue, id)
       } catch (error) {
         failure = error
         transaction.abort()
