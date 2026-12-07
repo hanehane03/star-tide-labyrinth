@@ -31,7 +31,8 @@ export class CombatScene {
       const target = event.target
       if (!event.defeated || target.kind !== 'enemy' || this.actors.has(target.uid) || !visible(target.at)) continue
       const { x, y } = locate(target.at)
-      const ghost = scene.add.image(x, y, 'foes', enemies[target.id].art)
+      const def = enemies[target.id]
+      const ghost = scene.add.image(x, y, def.atlas ?? 'foes', def.art)
       layer.add(ghost)
       remember(target.uid, ghost)
     }

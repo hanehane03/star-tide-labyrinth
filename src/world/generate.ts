@@ -2,6 +2,7 @@ import { balance, enemies, enemyList, items, trapList } from '../content/content
 import type { Enemy, Floor, Item, Point, Room, Run } from '../core/model.ts'
 import { choose, roll, weighted } from '../core/random.ts'
 import { markFoundRelic } from '../core/relic-state.ts'
+import { placeDungeonShop } from '../core/dungeon-shop.ts'
 import { closedChest, distance, inRoom, index, occupied, same, walkable } from './grid.ts'
 
 export function item(uid: number, id: string, upgrade = 0): Item {
@@ -99,5 +100,6 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
   if (run.depth === 10 || roll(run, 3) === 0) {
     floor.chests.push({ ...next(), item: drop(weighted(run, treasure).id) })
   }
+  placeDungeonShop(run, floor)
   return floor
 }

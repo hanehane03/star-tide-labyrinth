@@ -73,12 +73,20 @@ function validRun(raw: unknown, debug: boolean) {
   const cells = f.width * f.height
   const within = (value: unknown) => record(value) && point(value) &&
     Number(value.x) < Number(f.width) && Number(value.y) < Number(f.height)
+  const roomInside = (room: unknown) => record(room) && within(room) && nonnegative(room.w) &&
+    nonnegative(room.h) && Number(room.x) + room.w <= Number(f.width) && Number(room.y) + room.h <= Number(f.height)
+  const shop = f.shop
+  if (shop !== undefined && (!record(shop) || !roomInside(shop.room) || !nonnegative(shop.keeper) ||
+    shop.keeper < 1 || shop.keeper > Number(raw.serial) || (shop.wanted !== undefined && shop.wanted !== true) ||
+    !Array.isArray(shop.stock) || shop.stock.length > 100 ||
+    !shop.stock.every(entry => record(entry) && nonnegative(entry.uid) && entry.uid > 0 &&
+      entry.uid <= Number(raw.serial) && nonnegative(entry.price) && entry.price > 0) ||
+    new Set(shop.stock.map(entry => entry.uid)).size !== shop.stock.length)) return false
   return within(p) && within(f.start) && within(f.exit) &&
     (f.gate === undefined || (within(f.gate) && nonnegative(f.returnLimit))) &&
     [f.tiles, f.known, f.visible].every(array => Array.isArray(array) && array.length === cells &&
       array.every(value => value === 0 || value === 1)) &&
-    Array.isArray(f.rooms) && f.rooms.every(room => record(room) && within(room) && nonnegative(room.w) &&
-      nonnegative(room.h) && Number(room.x) + room.w <= Number(f.width) && Number(room.y) + room.h <= Number(f.height)) &&
+    Array.isArray(f.rooms) && f.rooms.every(roomInside) &&
     Array.isArray(f.enemies) && f.enemies.every(e => record(e) && within(e) && actor(e) && nonnegative(e.uid) &&
       typeof e.id === 'string' && Object.hasOwn(enemies, e.id) && nonnegative(e.stolen) && typeof e.awake === 'boolean') &&
     Array.isArray(f.ground) && f.ground.every(pile => record(pile) && within(pile) && (pile.item === undefined ? nonnegative(pile.gold) : isItem(pile.item))) &&

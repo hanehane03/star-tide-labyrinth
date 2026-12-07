@@ -104,7 +104,7 @@ export const relicRules = {
 } as const
 
 type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock'
-export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string }
+export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' }
 export const enemyList = [
   { id: 'slime', name: '潮しずく', art: 0, min: 1, weight: 18, hp: 9, attack: 3, defense: 0, xp: 5, drop: 'fruit', hint: '遅い。星果を落とすことがある。' },
   { id: 'crab', name: '鈴殻蟹', art: 1, min: 1, weight: 12, hp: 10, attack: 4, defense: 3, xp: 8, trait: 'guard', drop: 'shield', hint: '硬い殻。星弾や遺物の発動で崩せる。' },
@@ -117,7 +117,13 @@ export const enemyList = [
   { id: 'thief', name: '影拾い', art: 8, min: 6, weight: 9, hp: 22, attack: 7, defense: 2, xp: 20, trait: 'steal', drop: 'mirror', hint: '星貨を盗むと逃走する。倒せば取り戻せる。' },
   { id: 'armor', name: '星門衛兵', art: 9, min: 7, weight: 11, hp: 32, attack: 10, defense: 4, xp: 28, trait: 'knock', drop: 'whorl', hint: 'ミオを吹き飛ばす。背後の罠に注意。' },
 ] satisfies EnemyDef[]
-export const enemies: Record<string, EnemyDef> = Object.fromEntries(enemyList.map(def => [def.id, def]))
+const shopEnemies: EnemyDef[] = [
+  { id: 'shopkeeper', name: '灯商い', art: 0, min: 3, weight: 0, hp: 32, attack: 10, defense: 4, xp: 35, drop: 'purification',
+    hint: '店主。精算を済ませてから店を出る。', atlas: 'shopFoes' },
+  { id: 'pursuer', name: '追徴の衛兵', art: 1, min: 3, weight: 0, hp: 38, attack: 14, defense: 5, xp: 38, drop: 'antidote',
+    hint: '泥棒を追う衛兵。階段を下りると追跡を振り切る。', atlas: 'shopFoes' },
+]
+export const enemies: Record<string, EnemyDef> = Object.fromEntries([...enemyList, ...shopEnemies].map(def => [def.id, def]))
 
 export type TrapDef = Loot & { effect: 'damage' | 'sleep' | 'poison' | 'warp' | 'drain'; power: number }
 export const trapList = [

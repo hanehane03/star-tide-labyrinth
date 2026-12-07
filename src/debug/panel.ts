@@ -111,6 +111,7 @@ function world(profile: Profile) {
     form('unlock', `${label}を解放`, `<input type="hidden" name="kind" value="${kind}">
       ${select(label, 'id', options([['*', 'すべて'], ...entries.map(entry => [entry.id, `${entry.name}${profile.debug!.unlocked.includes(`${kind}:${entry.id}`) ? '（解放済み）' : ''}`] as const)]))}`)
   return `${move}${run ? `<h3>出現・設置</h3><p class="muted">座標を空欄にするとミオの隣に配置します。ミオは X ${run.player.x} / Y ${run.player.y}。</p>
+    ${form('dungeon-shop-kit', '迷宮の道具屋を試す準備', '<small>売り場の商品前へ移動し、星貨を100以上にします。</small>')}
     ${form('spawn', '敵を出現させる', select('敵', 'id', options(definitions(enemies))) + coordinates)}
     ${form('trap', '罠を設置する', select('罠', 'id', options(definitions(traps))) + coordinates)}` : ''}
     <h3>解放</h3>${unlock('dungeon', dungeons, 'ダンジョン')}${unlock('facility', facilitySites, '施設')}`
@@ -142,7 +143,8 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
       operation: text('operation') === 'set' ? 'set' : 'add', amount: num('amount') }
     case 'give': return { type, id, amount: num('amount'), where: text('where') === 'warehouse' ? 'warehouse' : 'carry' }
     case 'resonance-kit': return { type, id }
-    case 'harbor-shop-kit': return { type }
+    case 'harbor-shop-kit':
+    case 'dungeon-shop-kit': return { type }
     case 'relic': return { type, uid: num('uid'), upgrade: num('upgrade'), socketBonus: num('socketBonus'),
       inherited: values.getAll('inherit') as (keyof typeof abilityNames)[],
       erosion: text('erosion') as 'clean' | 'hidden' | 'shown' | undefined,

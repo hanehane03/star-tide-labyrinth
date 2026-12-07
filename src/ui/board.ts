@@ -5,6 +5,7 @@ import { distance, index, inside, same } from '../world/grid.ts'
 import { art, itemFrame, type Atlas } from './art.ts'
 import type { CombatPlayback } from './combat-playback.ts'
 import { CombatScene } from './combat-scene.ts'
+import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
 
 const TILE = 32
 const COLS = 9
@@ -29,7 +30,7 @@ class DungeonScene extends Phaser.Scene {
   constructor(private readonly select: Input, private readonly stops: () => void, private readonly locked: () => boolean) { super('dungeon') }
 
   preload() {
-    for (const key of ['walk', 'actions', 'foes', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
+    for (const key of ['walk', 'actions', 'foes', 'shopFoes', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
   }
@@ -102,7 +103,7 @@ class DungeonScene extends Phaser.Scene {
         const bright = floor.visible[k]
         const pattern = Math.abs((p.x * 17 + p.y * 11) % 7)
         const frame = !floor.tiles[k] ? 1 : run.depth >= 6 ? (pattern === 0 ? 2 : 3) : pattern < 2 ? 2 : 0
-        paint(p, 'tiles', frame, bright ? undefined : 0x4b5569)
+        paint(p, 'tiles', frame, bright ? shopInside(run, p) ? (shopWanted(run) ? 0xc87d80 : 0xe5c79e) : undefined : 0x4b5569)
       }
     }
     const visible = (p: Point) => floor.visible[index(floor, p)] === 1
@@ -126,7 +127,7 @@ class DungeonScene extends Phaser.Scene {
       if (!visible(enemy)) continue
       const def = enemies[enemy.id]
       if (!enemy.awake) paint(enemy, 'tiles', 6)
-      else fighters.set(enemy.uid, paint(enemy, 'foes', def.art).setAlpha(enemy.statuses.sleep ? 0.8 : 1))
+      else fighters.set(enemy.uid, paint(enemy, def.atlas ?? 'foes', def.art).setAlpha(enemy.statuses.sleep ? 0.8 : 1))
       if (enemy.uid === selected) {
         overlay.lineStyle(1, 0xf5d290, 1).strokeRoundedRect(xAt(enemy) - 15, yAt(enemy) - 15, 30, 30, 4)
       }

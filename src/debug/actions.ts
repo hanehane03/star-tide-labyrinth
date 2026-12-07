@@ -2,10 +2,11 @@ import { abilityNames, balance, dungeons, enemies, forgeRules, items, statusName
 import type { Item, Point, Profile, Run } from '../core/model.ts'
 import { capacity, enterFloor, start } from '../core/profile.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
-import { add, canStep, directions, same } from '../world/grid.ts'
+import { add, canStep, directions, same, sight } from '../world/grid.ts'
 import { facilitySites } from '../world/harbor.ts'
 import { revealRelic, startingIdentification } from '../core/relic-state.ts'
 import { resonances } from '../content/resonances.ts'
+import { placeDungeonShop, unpaidPrice } from '../core/dungeon-shop.ts'
 
 export const debugDungeons: readonly Dungeon[] = [
   ...dungeons,
@@ -20,6 +21,7 @@ export type DebugAction =
   | { type: 'give'; id: string; amount: number; where: 'carry' | 'warehouse' }
   | { type: 'resonance-kit'; id: string }
   | { type: 'harbor-shop-kit' }
+  | { type: 'dungeon-shop-kit' }
   | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
       erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
   | { type: 'mio'; stats: MiaStats }
@@ -89,6 +91,16 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       const error = applyDebug(profile, { type: 'give', id: 'salve', amount: 1, where: 'carry' })
       if (error) return error
       profile.home.gold = Math.max(profile.home.gold, 100)
+      return
+    }
+    case 'dungeon-shop-kit': {
+      if (!run || !player) return needsRun
+      if (!run.floor.shop && !placeDungeonShop(run, run.floor, true)) return 'この階に店を配置できません。別の階に移動してください。'
+      const display = run.floor.ground.find(entry => entry.item && unpaidPrice(run, entry.item.uid) !== undefined && vacant(run.floor, entry))
+      if (!display) return '売り場が空か追跡中です。「指定階層へ移動」で作り直してください。'
+      player.gold = Math.max(player.gold, 100)
+      Object.assign(player, { x: display.x, y: display.y })
+      sight(run.floor, player)
       return
     }
     case 'relic': {

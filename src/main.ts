@@ -8,6 +8,7 @@ import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.t
 import { bound, isUnknown, knownErosion, relicName, revealRelic } from './core/relic-state.ts'
 import { activeResonances, recordResonances } from './core/resonance.ts'
 import { harborPurchase, harborSale, harborStock, salePrice, shopSale } from './core/shop.ts'
+import { isNeutralKeeper, leavingWithDebt, shopBlocksReturn, shopDebt, shopOpen, shopWanted, unpaidPrice } from './core/dungeon-shop.ts'
 import { describeResonance, resonances, type Resonance } from './content/resonances.ts'
 import resonanceArt from './assets/resonance.webp?url'
 import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
@@ -16,7 +17,7 @@ import { plaza, plazaStart, roomExit, rooms, roomStart } from './world/harbor.ts
 import { Soundtrack } from './audio/music.ts'
 import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
 import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-playback.ts'
-import { art, icon, itemIcon, visibleItemIcon } from './ui/art.ts'
+import { art, enemyIcon, icon, itemIcon, visibleItemIcon } from './ui/art.ts'
 import { facilities, facilityView, harborName, harborView, type Facility } from './ui/harbor.ts'
 import { HarborWalk } from './ui/harbor-walk.ts'
 import thirdParty from './assets/third-party.txt?raw'
@@ -303,7 +304,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.5.0</span><span data-save role="status"></span></footer>
+      <footer><span>v0.5.1</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -359,6 +360,8 @@ function updateRun(run: Run) {
   const exit = same(floor.exit, p)
   const final = run.depth === run.dungeon.floors
   const gate = floor.gate && same(floor.gate, p)
+  const price = loot && unpaidPrice(run, loot.uid)
+  const shop = shopOpen(run) ? button(shopDebt(run) ? `店 · 未払い ${shopDebt(run)}` : '道具屋', 'dungeon-shop', 'context-button') : ''
   const passage = exit ? button(final ? '踏破する' : '階段を降りる', 'stairs', 'context-button passage-button')
     : gate ? button('帰還する', 'gate', 'context-button passage-button') : ''
   if (sleeping) {
@@ -368,20 +371,22 @@ function updateRun(run: Run) {
     context.innerHTML = `<span>${aim.type === 'shot' ? '星弾' : '投擲'}の方向を選ぶ</span>${button('取消', 'cancel-aim', 'context-button')}`
   } else if (loot || gold) {
     const swap = !!loot && p.inventory.length >= capacity(p.inventory, p.gear) && !gold
-    context.innerHTML = `<span class="ground-label">${loot ? visibleItemIcon(run, loot) : icon('supplies', 15)}<span>${loot ? relicName(run, loot) : '星貨'}</span></span>
-      <div class="context-actions">${button(swap ? '交換' : '拾う', swap ? 'bag' : 'pick', 'context-button')}${passage}</div>`
+    context.innerHTML = `<span class="ground-label">${loot ? visibleItemIcon(run, loot) : icon('supplies', 15)}<span>${loot ? relicName(run, loot) : '星貨'}${price ? ` <small>星貨 ${price}</small>` : ''}</span></span>
+      <div class="context-actions">${button(swap ? '交換' : '拾う', swap ? 'bag' : 'pick', 'context-button')}${passage}${shop}</div>`
   } else if (passage) {
     context.innerHTML = `<span>${exit ? final ? '最深部の星門' : '下り階段' : '帰還星門'}</span>${passage}`
   } else if (target) {
     const def = enemies[target.id]
-    context.innerHTML = `<span>${icon('foes', def.art)}${target.awake ? def.name : '宝箱'} ${target.awake ? `<small>HP ${target.hp}/${def.hp}</small>` : ''}</span>${button('詳細', 'enemy', 'context-button')}`
+    context.innerHTML = `<span>${enemyIcon(def)}${target.awake ? def.name : '宝箱'} ${target.awake ? `<small>HP ${target.hp}/${def.hp}</small>` : ''}</span><div class="context-actions">${button('詳細', 'enemy', 'context-button')}${shop}</div>`
+  } else if (shop) {
+    context.innerHTML = `<span>${status || '灯商いの店'}</span>${shop}`
   } else if (status) {
     context.innerHTML = `<span class="ailment">${status}</span>`
   } else {
     context.innerHTML = `<span>${travel.length ? '移動中' : '床をタップして移動'}</span>`
   }
   app.querySelector('#latest')!.textContent = run.log.at(-1) ?? ''
-  app.querySelector('#turn')!.textContent = `${run.turn}ターン · 星貨 ${p.gold}`
+  app.querySelector('#turn')!.textContent = `${run.turn}ターン · 星貨 ${p.gold}${shopWanted(run) ? ' · 追跡中' : ''}`
   const pad = app.querySelector('#pad')!
   pad.innerHTML = !sleeping && (aim || profile.settings.pad) ? `<div class="pad" aria-label="方向">${asciiPad.map(n => n === -1
     ? button('·', 'wait', '', !!aim)
@@ -435,6 +440,7 @@ async function march() {
     return
   }
   const to = travel.shift()!
+  if (leavingWithDebt(before, to)) { stop(); render(); return }
   const known = new Set(pressure(before))
   const ok = await perform({ type: 'move', to }, true)
   const after = profile.run
@@ -477,11 +483,11 @@ async function mapPoint(point: Point) {
     return
   }
   if (canStep(floor, p, point)) {
-    await perform({ type: 'move', to: point })
+    await shopAwareMove(point)
     return
   }
   if (!profile.settings.pad && distance(p, point) > 1 && !hasStatus(run) &&
-    p.hp * 3 > p.maxHp && p.stars > 15 && !floor.enemies.some(value => value.awake && floor.visible[index(floor, value)])) {
+    p.hp * 3 > p.maxHp && p.stars > 15 && !floor.enemies.some(value => value.awake && !isNeutralKeeper(run, value) && floor.visible[index(floor, value)])) {
     travel = safePath(floor, p, point)
     if (travel.length) { renderBoard(); await march() }
   }
@@ -494,8 +500,18 @@ async function direction(to: Point) {
     await perform({ type: pending.type, uid: pending.uid, direction: to })
     render()
   } else {
-    await perform({ type: 'move', to: add(profile.run.player, to) }, true)
+    await shopAwareMove(add(profile.run.player, to), true)
   }
+}
+
+async function shopAwareMove(to: Point, quiet = false) {
+  const run = profile.run
+  if (run && canStep(run.floor, run.player, to) && leavingWithDebt(run, to)) {
+    confirm('未払いで店を出る？', '追徴の衛兵が現れ、帰還できなくなります。逃げ切るには下の階へ進みます。',
+      `shop-leave:${to.x}:${to.y}`, '未払いのまま出る', true)
+    return
+  }
+  await perform({ type: 'move', to }, quiet)
 }
 function placeDiscovery() {
   if (!discoveryBanner) return
@@ -562,7 +578,8 @@ function currentGear() { return profile.run?.player.gear ?? profile.home.gear }
 function itemRow(value: Item, command: string, extra = '', disabled = false) {
   const lock = value.locked ? '<small class="item-lock">保護中</small>' : ''
   const corrosion = !isUnknown(profile.run, value) && knownErosion(value) ? '<small class="relic-erosion">侵蝕</small>' : ''
-  return button(`${visibleItemIcon(profile.run, value)}<span class="row-name">${itemName(value)}</span>${corrosion}${lock}${extra}`, command, 'item-row', disabled)
+  const price = profile.run && unpaidPrice(profile.run, value.uid)
+  return button(`${visibleItemIcon(profile.run, value)}<span class="row-name">${itemName(value)}</span>${corrosion}${lock}${price ? `<small>未払い ${price}</small>` : ''}${extra}`, command, 'item-row', disabled)
 }
 function showBag(shot = false) {
   const gear = currentGear()
@@ -608,6 +625,12 @@ function showItem(uid: number) {
   const gear = currentGear()
   const slot = slots.find(key => gear[key] === uid)
   const unknown = isUnknown(profile.run, value)
+  const price = profile.run && unpaidPrice(profile.run, uid)
+  if (price) {
+    modal(itemName(value), `<div class="item-detail">${visibleItemIcon(profile.run, value)}<p>未払い · 星貨 ${price}</p></div>
+      <div class="button-row">${button('店で精算', 'dungeon-shop', 'primary')}${button('置く', `drop-confirm:${uid}`)}${button('一覧へ', 'bag')}</div>`)
+    return
+  }
   const fixed = bound(gear, value)
   const powers = unknown ? '<p><strong class="relic-unknown">未識別</strong></p><p>装備・発動・識星の星符で正体が分かります。</p>' :
     def.kind === 'relic'
@@ -909,9 +932,31 @@ async function editDebug(action: DebugAction) {
     showDebug(error ?? (ok ? '反映しました。' : notice || '保存できませんでした。'), action.type === 'relic' ? action.uid : undefined)
   }
 }
+function showDungeonShop(sell = false) {
+  const run = profile.run
+  if (!run || !shopOpen(run)) return
+  const debt = shopDebt(run)
+  const rows = sell ? run.player.inventory.map(value => {
+    const quote = shopSale(run.player.inventory, run.player.gear, value.uid)
+    const blocked = isUnknown(run, value) || unpaidPrice(run, value.uid) !== undefined
+    const label = blocked ? '売却できません' : 'error' in quote ? quote.error : `星貨 ${quote.price}`
+    return itemRow(value, `dungeon-sale-quote:${value.uid}`, `<small>${label}</small>`, blocked || 'error' in quote)
+  }).join('') : run.player.inventory.filter(value => unpaidPrice(run, value.uid) !== undefined).map(value =>
+    `<div class="item-row">${visibleItemIcon(run, value)}<span class="row-name">${itemName(value)}</span><small>星貨 ${unpaidPrice(run, value.uid)}</small></div>`).join('')
+  modal('灯商いの店', `<div class="sheet-summary"><strong>星貨 ${run.player.gold}</strong><span>未払い ${debt}</span></div>
+    <div class="button-row tab-row">${button('精算', 'dungeon-shop', sell ? '' : 'primary')}
+      ${button('売却', 'dungeon-shop:sell', sell ? 'primary' : '')}</div>
+    <div class="item-list">${rows || `<p>${sell ? '手荷物に道具がありません。' : '買いたい品を床から拾って、店で精算します。'}</p>`}</div>
+    ${sell ? '' : `<div class="button-row">${button(`星貨 ${debt} で精算する`, 'dungeon-pay', 'primary', !debt || run.player.gold < debt)}</div>`}`, 'dungeon-shop')
+}
+
 function showGate() {
   const run = profile.run
   if (!run || !run.floor.gate || !same(run.floor.gate, run.player)) return
+  if (shopBlocksReturn(run)) {
+    modal('帰還星門', '<p>店の精算が済んでいないか、追跡中のため開けません。</p>')
+    return
+  }
   modal('帰還星門', `<p>最大 ${run.floor.returnLimit} 点を選べます。選ばない品は迷宮に残ります。</p>
     <div class="item-list">${inventory().map(value => {
       const fixed = bound(run.player.gear, value)
@@ -932,6 +977,10 @@ function showUse(uid: number) {
     return
   }
   const effect = def.effect
+  if (effect.type === 'return' && profile.run && shopBlocksReturn(profile.run)) {
+    modal('帰還できません', '<p>店の精算が済んでいないか、追跡中です。</p>')
+    return
+  }
   if (effect.type === 'appraise' || effect.type === 'cleanse') {
     const appraise = effect.type === 'appraise'
     const eligible = inventory().filter(entry => items[entry.id].kind === 'relic' && (appraise
@@ -1166,11 +1215,34 @@ async function command(raw: string) {
       if (!enemy) return
       const def = enemies[enemy.id]
       modal(enemy.awake ? def.name : '宝箱', enemy.awake
-        ? `<div class="item-detail">${icon('foes', def.art)}<p>${def.hint} HP ${enemy.hp} / ${def.hp}</p></div>`
+        ? `<div class="item-detail">${enemyIcon(def)}<p>${def.hint} HP ${enemy.hp} / ${def.hp}</p></div>`
         : '<p>ふたの金具が微かに動いた。</p>')
       return
     }
     case 'wait': closeSheet(); await perform({ type: 'wait' }); return
+    case 'dungeon-shop': showDungeonShop(arg === 'sell'); return
+    case 'dungeon-pay':
+      if (sheetKind !== 'dungeon-shop') return
+      closeSheet()
+      await perform({ type: 'shop-pay' })
+      return
+    case 'dungeon-sale-quote': {
+      const run = profile.run
+      if (!run || !shopOpen(run) || sheetKind !== 'dungeon-shop') return
+      const quote = shopSale(run.player.inventory, run.player.gear, uid)
+      if ('error' in quote || isUnknown(run, quote.held) || unpaidPrice(run, uid) !== undefined) return
+      confirm('店に売る', `${itemName(quote.held)}を売って星貨 ${quote.price} を受け取ります。`, `dungeon-sell:${uid}`, '売却する', true)
+      return
+    }
+    case 'dungeon-sell': closeSheet(); await perform({ type: 'shop-sell', uid }); return
+    case 'shop-leave': {
+      const to = { x: uid, y: Number(extra) }
+      if (profile.run && leavingWithDebt(profile.run, to)) {
+        closeSheet()
+        await perform({ type: 'move', to })
+      }
+      return
+    }
     case 'pick': closeSheet(); await perform({ type: 'pick' }); return
     case 'dir': await direction(directions[uid]); return
     case 'attack': closeSheet(); await perform({ type: 'attack', target: selected }); return

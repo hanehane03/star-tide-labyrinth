@@ -4,6 +4,7 @@ import { items } from '../src/content/content.ts'
 import type { Action, Item, Run, Slot } from '../src/core/model.ts'
 import { capacity, newProfile, start } from '../src/core/profile.ts'
 import { applyAction } from '../src/core/turn.ts'
+import { isNeutralKeeper, unpaidPrice } from '../src/core/dungeon-shop.ts'
 import { canStep, closedChest, distance, index, occupied, offset, route, same } from '../src/world/grid.ts'
 
 function tactic(run: Run): Action {
@@ -18,7 +19,7 @@ function tactic(run: Run): Action {
     const fruit = hold('feast') ?? hold('fruit') ?? hold('berry')
     if (fruit) return { type: 'use', uid: fruit.uid }
   }
-  const threats = f.enemies.filter(e => f.visible[index(f, e)])
+  const threats = f.enemies.filter(e => f.visible[index(f, e)] && !isNeutralKeeper(run, e))
   const adjacent = threats.find(e => canStep(f, p, e))
   if (adjacent) {
     const sleep = hold('sleep')
@@ -68,7 +69,7 @@ function tactic(run: Run): Action {
       return ['salve', 'tonic', 'fruit', 'berry', 'feast', 'frost', 'bolt', 'upgrade', 'sleep'].includes(def.id) &&
         p.inventory.filter(value => value.id === def.id).length < 2
     }
-    const loot = f.ground.filter(pile => pile.item && useful(pile.item) &&
+    const loot = f.ground.filter(pile => pile.item && unpaidPrice(run, pile.item.uid) === undefined && useful(pile.item) &&
       (run.depth === 1 || f.visible[index(f, pile)]))
     if (loot.some(pile => same(pile, p))) return { type: 'pick' }
     const detours = loot.map(pile => route(f, p, pile, allowed))

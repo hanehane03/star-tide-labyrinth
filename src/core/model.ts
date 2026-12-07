@@ -20,10 +20,17 @@ export interface Enemy extends Actor { uid: number; id: string; stolen: number; 
 export interface Ground extends Point { item?: Item; gold?: number }
 export interface Trap extends Point { id: string; shown: boolean }
 export interface Chest extends Point { item: Item }
+export interface DungeonShop {
+  room: Room
+  keeper: number
+  stock: { uid: number; price: number }[]
+  wanted?: true
+}
 export interface Floor {
   width: number; height: number; tiles: number[]; rooms: Room[]; start: Point; exit: Point
   enemies: Enemy[]; ground: Ground[]; traps: Trap[]; chests: Chest[]
   known: number[]; visible: number[]; gate?: Point; returnLimit?: number
+  shop?: DungeonShop
 }
 export interface Run {
   dungeon: Dungeon; rng: number; depth: number; turn: number; floorTurn: number; serial: number
@@ -60,3 +67,5 @@ export type Action =
   | { type: 'gate'; chosen: number[] }
   | { type: 'forge'; request: ForgeRequest }
   | { type: 'appraise' | 'cleanse'; uid: number; itemTarget: number }
+  | { type: 'shop-pay' }
+  | { type: 'shop-sell'; uid: number }

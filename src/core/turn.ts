@@ -8,6 +8,7 @@ import { fighter, type CombatEvent } from './combat.ts'
 import { abilities, applyForge } from './forge.ts'
 import { bound, isUnknown, knownErosion, markFoundRelic, relicName, revealRelic } from './relic-state.ts'
 import { equippedResonances, recordResonances } from './resonance.ts'
+import { isNeutralKeeper, raiseAlarm, sellInDungeon, settleDungeonShop, shopBlocksReturn, shopDebt, shopInside, shopWanted, unpaidPrice } from './dungeon-shop.ts'
 
 interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
 
@@ -95,6 +96,9 @@ function kill(run: Run, enemy: Enemy): void {
 
 function hurtEnemy(run: Run, enemy: Enemy, power: number, combat: CombatEvent[],
   strike: Pick<CombatEvent, 'attacker' | 'melee' | 'critical'> = {}) {
+  if (strike.attacker?.kind === 'mio' && isNeutralKeeper(run, enemy) && raiseAlarm(run)) {
+    say(run, '店主を攻撃した。追徴の衛兵が現れた。')
+  }
   enemy.hp -= power
   enemy.awake = true
   combat.push({ ...strike, target: fighter(enemy), damage: power, defeated: enemy.hp <= 0 })
@@ -183,9 +187,9 @@ export function meleeTarget(run: Run, focus?: number): Enemy | undefined {
   const adjacent = floor.enemies.filter(enemy => enemy.hp > 0 && canStep(floor, player, enemy))
   const front = add(player, directions[player.facing])
   return adjacent.find(enemy => enemy.uid === focus)
-    ?? adjacent.find(enemy => same(enemy, front))
+    ?? adjacent.find(enemy => same(enemy, front) && !isNeutralKeeper(run, enemy))
     ?? directions.map(direction => add(player, direction))
-      .map(point => adjacent.find(enemy => same(enemy, point))).find(Boolean)
+      .map(point => adjacent.find(enemy => same(enemy, point) && !isNeutralKeeper(run, enemy))).find(Boolean)
 }
 
 function ray(run: Run, dir: Point, reach: number) {
@@ -269,7 +273,16 @@ function takeAway(run: Run, uid: number) {
 function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects): boolean {
   const { player: p, floor } = run
   const { combat } = turn
+  if (action.type === 'shop-pay' || action.type === 'shop-sell') {
+    const before = p.gold
+    if (!(action.type === 'shop-pay' ? settleDungeonShop(run) : sellInDungeon(run, action.uid))) return false
+    say(run, action.type === 'shop-pay' ? `星貨 ${before - p.gold} で精算した。` : `品を売って星貨 ${p.gold - before} を得た。`)
+    return true
+  }
   if (action.type === 'forge') {
+    const request = action.request
+    if ([request.base, 'material' in request ? request.material : undefined, 'tool' in request ? request.tool : undefined]
+      .some(uid => uid !== undefined && unpaidPrice(run, uid) !== undefined)) return false
     if (!applyForge(profile, action.request)) return false
     say(run, action.request.type === 'expand' ? '遺物の継承枠を広げた。' : '遺物を合成した。')
     return true
@@ -296,6 +309,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       return true
     }
     face(run, offset(p, enemy))
+    if (isNeutralKeeper(run, enemy) && raiseAlarm(run)) say(run, '店主を攻撃した。追徴の衛兵が現れた。')
     const { attack, passives } = stats(p)
     const def = enemies[enemy.id]
     if (roll(run, 100) < balance.accuracy) {
@@ -319,19 +333,21 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   }
   if (action.type === 'wait') return true
   if (action.type === 'descend') {
-    if (!same(p, floor.exit)) return false
+    if (!same(p, floor.exit) || shopDebt(run)) return false
     if (run.depth === run.dungeon.floors) {
       run.turn++
       finish(profile, run, 'clear')
     } else {
+      const escaped = shopWanted(run)
       run.depth++
       run.turn++
       enterFloor(run)
+      if (escaped) say(run, '下の階へ逃げ切った。')
     }
     return true
   }
   if (action.type === 'gate') {
-    if (!floor.gate || !same(p, floor.gate) || floor.returnLimit === undefined ||
+    if (shopBlocksReturn(run) || !floor.gate || !same(p, floor.gate) || floor.returnLimit === undefined ||
       action.chosen.length > floor.returnLimit || new Set(action.chosen).size !== action.chosen.length ||
       p.inventory.some(value => bound(p.gear, value) && !action.chosen.includes(value.uid)) ||
       action.chosen.some(uid => !p.inventory.some(value => value.uid === uid))) return false
@@ -366,6 +382,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     return true
   }
   if (action.type === 'unequip' || action.type === 'equip') {
+    if (action.type === 'equip' && unpaidPrice(run, action.uid) !== undefined) return false
     const gear = changeGear(p.inventory, p.gear, action.type === 'equip' ? action.uid : undefined, action.slot)
     if (!gear || gear[action.slot] === p.gear[action.slot]) return false
     p.gear = gear
@@ -381,10 +398,11 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   if (!('uid' in action)) return false
   const held = p.inventory.find(value => value.uid === action.uid)
   if (!held) return false
+  if (unpaidPrice(run, held.uid) !== undefined && action.type !== 'drop' && action.type !== 'swap') return false
   const def = items[held.id]
   if (action.type === 'appraise' || action.type === 'cleanse') {
     const target = p.inventory.find(value => value.uid === action.itemTarget)
-    if (!target || items[target.id].kind !== 'relic') return false
+    if (!target || items[target.id].kind !== 'relic' || unpaidPrice(run, target.uid) !== undefined) return false
     if (action.type === 'appraise') {
       if (held.id !== relicRules.appraisal || (!isUnknown(run, target) && target.erosionKnown)) return false
       revealRelic(run, target)
@@ -411,6 +429,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   }
   if (action.type === 'use') {
     if (def.kind === 'bag' || def.effect.type === 'shot') return false
+    if (def.effect.type === 'return' && shopBlocksReturn(run)) return false
     const blind = isUnknown(run, held)
     if (blind) {
       revealRelic(run, held)
@@ -472,6 +491,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
 }
 
 function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
+  if (isNeutralKeeper(run, enemy)) return
   const { combat } = turn
   const { floor, player: p } = run
   const def = enemies[enemy.id]
@@ -542,7 +562,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     }
     return
   }
-  if (distance(enemy, p) <= 6 && (seen(run, enemy) || distance(enemy, p) <= 3)) {
+  if (enemy.id === 'pursuer' || (distance(enemy, p) <= 6 && (seen(run, enemy) || distance(enemy, p) <= 3))) {
     const next = route(floor, enemy, p, to => same(to, p) || (!occupied(floor, to) && !closedChest(floor, to)))[0]
     if (next && !same(next, p)) {
       Object.assign(enemy, next)
@@ -574,6 +594,10 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const turn: TurnEffects = { combat, refreshed: new Map(), invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
   if (sleeping && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
+  const checkTheft = () => {
+    if (!shopInside(run) && shopDebt(run) && raiseAlarm(run)) say(run, '未払いで店を出た。追徴の衛兵が現れた。')
+  }
+  checkTheft()
   for (const recipe of recordResonances(profile)) say(run, `共鳴「${recipe.name}」を発見した。`)
   if (!profile.run || run.depth !== depth) return true
   run.turn++
@@ -602,6 +626,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     if (enemy.hp <= 0) kill(run, enemy)
   }
   if (p.hp > 0) tickStatus(run, p, before, turn)
+  if (p.hp > 0) checkTheft()
   if (p.hp > 0 && sleeping && !p.statuses.sleep) say(run, 'ミオは目を覚ました。')
   if (run.turn % (flags.has('ration') ? balance.hungerEvery * 2 : balance.hungerEvery) === 0) p.stars = Math.max(0, p.stars - 1)
   if (p.hp > 0) {
@@ -633,7 +658,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
 export function pressure(run: Run): string[] {
   const { floor, player } = run
   return [
-    ...floor.enemies.filter(e => seen(run, e)).map(e => `enemy-${e.uid}`),
+    ...floor.enemies.filter(e => seen(run, e) && !isNeutralKeeper(run, e)).map(e => `enemy-${e.uid}`),
     ...floor.ground.filter(p => seen(run, p)).map(p => `ground-${p.x}-${p.y}`),
     ...floor.traps.filter(p => p.shown && seen(run, p)).map(p => `trap-${p.x}-${p.y}`),
     ...floor.chests.filter(p => seen(run, p)).map(p => `chest-${p.x}-${p.y}`),
