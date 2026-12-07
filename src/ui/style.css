@@ -124,6 +124,8 @@ footer span:last-child { text-align: right; }
 .map-context .sprite-icon { width: 27px; height: 27px; }
 .map-context small { color: #c1b4d9; margin-left: 4px; white-space: nowrap; }
 .map-context .ailment { color: #f0ace5; }
+.sleep-count { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 11px; color: #dec4fb; }
+.sleep-count strong { font-variant-numeric: tabular-nums; color: #f4e9ff; }
 .context-button { color: #bdf4e9; border-color: #4d7d83; background: #16343f; font-weight: 700; padding-inline: 9px; }
 .context-actions { display: flex; flex-shrink: 0; gap: 5px; }
 .passage-button { color: #eddbff; border-color: #68558a; background: #29223e; }

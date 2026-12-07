@@ -6,6 +6,8 @@ import { item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, closedChest, directions, distance, index, occupied, offset, route, same, sight } from '../world/grid.ts'
 import { fighter, type CombatEvent } from './combat.ts'
 
+interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>> }
+
 export interface PlayerStats { attack: number; defense: number; passives: Set<Ability>; needXp: number }
 export function stats(player: Run['player']): PlayerStats {
   const worn = (slot: Slot) => player.inventory.find(value => value.uid === player.gear[slot])
@@ -90,7 +92,7 @@ function hurtEnemy(run: Run, enemy: Enemy, power: number, combat: CombatEvent[],
   if (enemy.hp <= 0) kill(run, enemy)
 }
 
-function grant(run: Run, actor: Actor, status: Status, turns: number): void {
+function grant(run: Run, actor: Actor, status: Status, turns: number, turn: TurnEffects): void {
   if (actor === run.player) {
     const passive = stats(run.player).passives
     if ((status === 'sleep' && passive.has('lucid')) || (status === 'poison' && passive.has('antidote'))) {
@@ -98,7 +100,12 @@ function grant(run: Run, actor: Actor, status: Status, turns: number): void {
       return
     }
   }
-  actor.statuses[status] = Math.max(actor.statuses[status] ?? 0, turns)
+  if (turns >= (actor.statuses[status] ?? 0)) {
+    actor.statuses[status] = turns
+    const refreshed = turn.refreshed.get(actor) ?? new Set<Status>()
+    refreshed.add(status)
+    turn.refreshed.set(actor, refreshed)
+  }
   say(run, `${actor === run.player ? 'ミオ' : enemies[(actor as Enemy).id].name}に${statusNames[status]}。`)
 }
 
@@ -111,7 +118,8 @@ function warp(run: Run, actor: Actor) {
   if (spots.length) Object.assign(actor, choose(run, spots))
 }
 
-function trigger(run: Run, actor: Actor, combat: CombatEvent[]) {
+function trigger(run: Run, actor: Actor, turn: TurnEffects) {
+  const { combat } = turn
   const trap = run.floor.traps.find(value => same(value, actor))
   if (!trap) return
   const p = run.player
@@ -131,11 +139,11 @@ function trigger(run: Run, actor: Actor, combat: CombatEvent[]) {
       } else hurtEnemy(run, actor as Enemy, def.power, combat)
       break
     case 'sleep':
-    case 'poison': grant(run, actor, def.effect, def.power); break
+    case 'poison': grant(run, actor, def.effect, def.power, turn); break
     case 'warp': warp(run, actor); break
     case 'drain':
       if (actor === p) p.stars = Math.max(0, p.stars - def.power)
-      else grant(run, actor, 'slow', 4)
+      else grant(run, actor, 'slow', 4, turn)
   }
 }
 
@@ -181,8 +189,9 @@ function ray(run: Run, dir: Point, reach: number) {
   return { point, enemy: undefined }
 }
 
-function special(run: Run, effect: Effect, combat: CombatEvent[], uid?: number, upgradeSlot?: Slot): boolean {
+function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgradeSlot?: Slot): boolean {
   const p = run.player
+  const { combat } = turn
   switch (effect.type) {
     case 'heal': heal(run, effect.power); return true
     case 'food': p.stars = Math.min(p.maxStars, p.stars + effect.power); return true
@@ -198,14 +207,14 @@ function special(run: Run, effect: Effect, combat: CombatEvent[], uid?: number, 
       return true
     }
     case 'status': {
-      if (effect.target === 'self') grant(run, p, effect.status, effect.power)
+      if (effect.target === 'self') grant(run, p, effect.status, effect.power, turn)
       else if (effect.target === 'area') {
-        for (const enemy of run.floor.enemies) if (seen(run, enemy) && distance(p, enemy) <= 3) grant(run, enemy, effect.status, effect.power)
+        for (const enemy of run.floor.enemies) if (seen(run, enemy) && distance(p, enemy) <= 3) grant(run, enemy, effect.status, effect.power, turn)
       } else {
         const enemy = targetEnemy(run, uid)
         if (!enemy || !canStep(run.floor, p, enemy)) return false
         face(run, offset(p, enemy))
-        grant(run, enemy, effect.status, effect.power)
+        grant(run, enemy, effect.status, effect.power, turn)
       }
       return true
     }
@@ -238,8 +247,9 @@ function takeAway(run: Run, uid: number) {
   removeGear(run.player, uid)
 }
 
-function playerAct(profile: Profile, run: Run, action: Action, combat: CombatEvent[]): boolean {
+function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects): boolean {
   const { player: p, floor } = run
+  const { combat } = turn
   if (action.type === 'move') {
     if (!canStep(floor, p, action.to) || occupied(floor, action.to) || closedChest(floor, action.to)) return false
     let to = action.to
@@ -251,7 +261,7 @@ function playerAct(profile: Profile, run: Run, action: Action, combat: CombatEve
     }
     face(run, offset(p, to))
     Object.assign(p, to)
-    trigger(run, p, combat)
+    trigger(run, p, turn)
     return true
   }
   if (action.type === 'attack') {
@@ -353,7 +363,7 @@ function playerAct(profile: Profile, run: Run, action: Action, combat: CombatEve
       finish(profile, run, 'return')
       return true
     }
-    if (!special(run, def.effect, combat, action.target, action.upgradeSlot)) return false
+    if (!special(run, def.effect, turn, action.target, action.upgradeSlot)) return false
     say(run, def.name + (def.kind === 'relic' ? 'を発動した。' : 'を使った。'))
     if (def.kind === 'relic' && held.upgrade > 0) held.upgrade--
     else {
@@ -373,7 +383,7 @@ function playerAct(profile: Profile, run: Run, action: Action, combat: CombatEve
       if (!held.charges) takeAway(run, held.uid)
       if (enemy) {
         hurtEnemy(run, enemy, def.effect.power + (stats(p).passives.has('focus') ? 4 : 0), combat, { attacker: fighter(p) })
-        if (def.effect.status && enemy.hp > 0) grant(run, enemy, def.effect.status, 5)
+        if (def.effect.status && enemy.hp > 0) grant(run, enemy, def.effect.status, 5, turn)
       } else say(run, '星弾は闇に消えた。')
     } else {
       takeAway(run, held.uid)
@@ -398,7 +408,8 @@ function playerAct(profile: Profile, run: Run, action: Action, combat: CombatEve
   return false
 }
 
-function enemyTurn(run: Run, enemy: Enemy, still: boolean, combat: CombatEvent[]) {
+function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
+  const { combat } = turn
   const { floor, player: p } = run
   const def = enemies[enemy.id]
   if (enemy.statuses.sleep || (enemy.statuses.slow && run.floorTurn % 2)) return
@@ -416,7 +427,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, combat: CombatEvent[]
     if (other) hurtEnemy(run, other, Math.max(1, def.attack - enemies[other.id].defense), combat, { attacker: fighter(enemy), melee: true })
     else {
       Object.assign(enemy, to)
-      trigger(run, enemy, combat)
+      trigger(run, enemy, turn)
     }
     return
   }
@@ -425,7 +436,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, combat: CombatEvent[]
       vacant(floor, to) && !same(to, p)).sort((a, b) => distance(b, p) - distance(a, p))[0]
     if (retreat) {
       Object.assign(enemy, retreat)
-      trigger(run, enemy, combat)
+      trigger(run, enemy, turn)
     }
     return
   }
@@ -439,7 +450,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, combat: CombatEvent[]
     if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)), combat, { attacker: fighter(p) })
     if (enemy.hp <= 0 || roll(run, 100) >= 25) return
     switch (def.trait) {
-      case 'sleep': grant(run, p, 'sleep', 3); break
+      case 'sleep': grant(run, p, 'sleep', 3, turn); break
       case 'drain': p.stars = Math.max(0, p.stars - 9); say(run, '星力を吸われた。'); break
       case 'degrade': {
         const relics = p.inventory.filter(held => Object.values(p.gear).includes(held.uid) && items[held.id].kind === 'relic')
@@ -459,7 +470,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, combat: CombatEvent[]
         const to = add(p, offset(enemy, p))
         if (canStep(floor, p, to) && !occupied(floor, to) && !closedChest(floor, to)) {
           Object.assign(p, to)
-          trigger(run, p, combat)
+          trigger(run, p, turn)
         }
         break
       }
@@ -470,19 +481,19 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, combat: CombatEvent[]
     const next = route(floor, enemy, p, to => same(to, p) || (!occupied(floor, to) && !closedChest(floor, to)))[0]
     if (next && !same(next, p)) {
       Object.assign(enemy, next)
-      trigger(run, enemy, combat)
+      trigger(run, enemy, turn)
     }
   }
 }
 
-function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, number>>, combat: CombatEvent[]) {
+function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, number>>, turn: TurnEffects) {
   if (previous.poison && actor.statuses.poison) {
     actor.hp -= 1
-    combat.push({ target: fighter(actor), damage: 1, defeated: actor !== run.player && actor.hp <= 0 })
+    turn.combat.push({ target: fighter(actor), damage: 1, defeated: actor !== run.player && actor.hp <= 0 })
   }
   if (actor === run.player && previous.regen && actor.statuses.regen) heal(run, 2)
   for (const [key, duration] of Object.entries(previous) as [Status, number][]) {
-    if (actor.statuses[key] !== duration) continue
+    if (actor.statuses[key] !== duration || turn.refreshed.get(actor)?.has(key)) continue
     if (duration <= 1) delete actor.statuses[key]
     else actor.statuses[key] = duration - 1
   }
@@ -494,30 +505,36 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const p = run.player
   const before = { ...p.statuses }
   const depth = run.depth
-  if (p.statuses.sleep && action.type !== 'wait') return false
-  if (!playerAct(profile, run, action, combat)) return false
+  const sleeping = (before.sleep ?? 0) > 0
+  const turn: TurnEffects = { combat, refreshed: new Map() }
+  if (sleeping && action.type !== 'wait') return false
+  if (!playerAct(profile, run, action, turn)) return false
   if (!profile.run || run.depth !== depth) return true
   run.turn++
   run.floorTurn++
   sight(run.floor, p)
   const flags = stats(p).passives
   if (flags.has('scout')) reveal(run, false, 2)
-  const extra = ((before.haste && run.turn % 2 === 0) || (flags.has('haste') && run.turn % 5 === 0))
+  const extra = !sleeping && ((before.haste && run.turn % 2 === 0) || (flags.has('haste') && run.turn % 5 === 0))
     && !before.slow
   for (const enemy of [...run.floor.enemies]) {
     if (!run.floor.enemies.includes(enemy) || p.hp <= 0) continue
     const previous = { ...enemy.statuses }
+    // Effects bestowed before this enemy's phase already affect its current turn.
+    turn.refreshed.delete(enemy)
     if (!extra) {
-      enemyTurn(run, enemy, action.type !== 'move', combat)
-      if (enemy.hp > 0 && p.hp > 0 && (enemy.statuses.haste || (enemies[enemy.id].trait === 'fast' && run.turn % 3 === 0))) {
-        enemyTurn(run, enemy, action.type !== 'move', combat)
+      enemyTurn(run, enemy, action.type !== 'move', turn)
+      if (enemy.hp > 0 && p.hp > 0 && !enemy.statuses.slow &&
+        (enemy.statuses.haste || (enemies[enemy.id].trait === 'fast' && run.turn % 3 === 0))) {
+        enemyTurn(run, enemy, action.type !== 'move', turn)
       }
-      if (before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move', combat)
+      if (!sleeping && before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move', turn)
     }
-    if (enemy.hp > 0) tickStatus(run, enemy, previous, combat)
+    if (enemy.hp > 0) tickStatus(run, enemy, previous, turn)
     if (enemy.hp <= 0) kill(run, enemy)
   }
-  if (p.hp > 0) tickStatus(run, p, before, combat)
+  if (p.hp > 0) tickStatus(run, p, before, turn)
+  if (p.hp > 0 && sleeping && !p.statuses.sleep) say(run, 'ミオは目を覚ました。')
   if (run.turn % (flags.has('ration') ? balance.hungerEvery * 2 : balance.hungerEvery) === 0) p.stars = Math.max(0, p.stars - 1)
   if (p.hp > 0) {
     if (!p.stars) p.hp--

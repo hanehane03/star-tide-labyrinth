@@ -1,4 +1,4 @@
-import { items, enemies, traps } from '../content/content.ts'
+import { items, enemies, traps, statusNames } from '../content/content.ts'
 import type { Item, Profile } from '../core/model.ts'
 import { slots } from '../core/model.ts'
 import { capacity, newProfile } from '../core/profile.ts'
@@ -24,7 +24,7 @@ const dungeon = (x: unknown) => record(x) && typeof x.id === 'string' && typeof 
   nonnegative(x.floors) && x.floors > 0 && typeof x.carry === 'boolean' &&
   typeof x.identified === 'boolean' && typeof x.boss === 'boolean'
 const actor = (x: unknown) => record(x) && point(x) && nonnegative(x.hp) && record(x.statuses) &&
-  Object.entries(x.statuses).every(([key, v]) => ['poison', 'sleep', 'confuse', 'slow', 'haste', 'regen'].includes(key) && nonnegative(v))
+  Object.entries(x.statuses).every(([key, v]) => Object.hasOwn(statusNames, key) && nonnegative(v))
 
 function equipment(raw: unknown, inventory: Item[]) {
   return record(raw) && new Set(Object.values(raw)).size === Object.keys(raw).length &&

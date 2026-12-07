@@ -43,10 +43,47 @@ let storageStatus = 'セーブを確認中'
 let flash: Action['type'] | undefined
 let playback: CombatPlayback | undefined
 let deathView: Run | undefined
+let sleepTimer: ReturnType<typeof setTimeout> | undefined
+let advancingSleep = false
+let sleepSaveFailed = false
 const shopSlots = slots.filter(slot => slot !== 'bag')
 
 // Only a committed turn can start playback. Actions arriving during it are discarded.
 const inputLocked = () => busy || playback !== undefined
+const sleepTurns = () => profile.run?.player.statuses.sleep ?? 0
+const hasStatus = (run: Run) => Object.values(run.player.statuses).some(turns => turns > 0)
+
+function canAdvanceSleep() {
+  return sleepTurns() > 0 && !sleepSaveFailed && !advancingSleep && !document.hidden && !sheet.open && !inputLocked()
+}
+
+function syncSleep() {
+  if (!canAdvanceSleep()) {
+    clearTimeout(sleepTimer)
+    sleepTimer = undefined
+  } else if (sleepTimer === undefined) {
+    sleepTimer = setTimeout(() => void advanceSleep(), 310)
+  }
+}
+
+async function advanceSleep() {
+  sleepTimer = undefined
+  if (!canAdvanceSleep()) return
+  stop()
+  const before = profile.run
+  advancingSleep = true
+  try {
+    const ok = await perform({ type: 'wait' }, true)
+    // A failed save must not spin. A conflict can still resume from the newly loaded state.
+    if (!ok && profile.run === before) {
+      sleepSaveFailed = true
+      render()
+    }
+  } finally {
+    advancingSleep = false
+    syncSleep()
+  }
+}
 
 function present(events: CombatEvent[], old: Run | undefined, newest: Run | undefined) {
   const visible = (run: Run | undefined, point: Point) => run?.floor.visible[index(run.floor, point)] === 1
@@ -84,6 +121,7 @@ function modal(name: string, content: string, kind = 'detail') {
   sheet.setAttribute('aria-labelledby', 'dialog-title')
   if (!sheet.open) sheet.showModal()
   sheet.querySelector('.sheet-body')!.scrollTop = 0
+  syncSleep()
   renderBoard()
 }
 function confirm(name: string, message: string, command: string, label: string, danger = false) {
@@ -113,6 +151,7 @@ async function loadSlot(slot: number) {
   try { localStorage.setItem('star-tide-labyrinth-slot', String(slot)) } catch { /* IndexedDB remains active. */ }
   selected = undefined
   aim = undefined
+  sleepSaveFailed = false
   notice = ''
   storageStatus = snapshot.recovered ? '直前のセーブから復旧' : 'オートセーブ'
 }
@@ -167,12 +206,12 @@ async function commit(
   }
 }
 function perform(action: Action, quiet = false) {
-  if (inputLocked()) return Promise.resolve(false)
+  if (inputLocked() || (sleepTurns() > 0 && action.type !== 'wait')) return Promise.resolve(false)
   const combat: CombatEvent[] = []
   const cue = action.type === 'move' ? 'move' : action.type === 'attack' || action.type === 'shot' || action.type === 'throw'
     ? 'attack' : action.type === 'wait' ? undefined : 'item'
   return commit(next => applyAction(next, action, combat), cue, action.type, combat).then(ok => {
-    if (!ok && !quiet && !notice && !busy) toast(profile.run?.player.statuses.sleep ? 'ミオは眠っている。足踏みで目を覚ます。' : 'その操作はできません。')
+    if (!ok && !quiet && !notice && !busy) toast('その操作はできません。')
     return ok
   })
 }
@@ -198,7 +237,7 @@ function renderHome() {
         ${button('星門をくぐる <span aria-hidden="true">›</span>', 'depart', 'enter primary', busy)}
         <div class="hub-actions">${button(icon('facilities', 1) + '手荷物', 'bag')}${button(icon('facilities', 0) + '倉庫', 'warehouse')}${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.2.1</span><span data-save role="status"></span></footer>
+      <footer><span>v0.2.2</span><span data-save role="status"></span></footer>
     </div>
   </section>`
   statusLine()
@@ -220,7 +259,7 @@ function mountRun() {
   </section>`
   app.querySelector('.map-frame')!.append(boardHost)
   if (!updateBoard) updateBoard = createBoard(boardHost, point => void mapPoint(point), () => { stop(); renderBoard() },
-    () => inputLocked() || sheet.open)
+    () => inputLocked() || sheet.open || sleepTurns() > 0)
 }
 function renderBoard() {
   const run = profile.run ?? deathView
@@ -243,7 +282,10 @@ function updateRun(run: Run) {
   const target = floor.enemies.find(enemy => enemy.uid === selected && floor.visible[index(floor, enemy)])
   if (!target) selected = undefined
   const attack = meleeTarget(run, selected)
-  const status = Object.keys(p.statuses).map(key => statusNames[key as keyof typeof statusNames]).join('・')
+  const status = Object.entries(p.statuses).filter(([, turns]) => turns > 0)
+    .map(([key, turns]) => `${statusNames[key as keyof typeof statusNames]} ${turns}`).join('・')
+  const sleep = p.statuses.sleep ?? 0
+  const sleeping = sleep > 0
   const context = app.querySelector('#context')!
   const here = floor.ground.filter(pile => same(pile, p))
   const loot = here.find(pile => pile.item)?.item
@@ -253,7 +295,10 @@ function updateRun(run: Run) {
   const gate = floor.gate && same(floor.gate, p)
   const passage = exit ? button(final ? '踏破する' : '階段を降りる', 'stairs', 'context-button passage-button')
     : gate ? button('帰還する', 'gate', 'context-button passage-button') : ''
-  if (aim) {
+  if (sleeping) {
+    context.innerHTML = `<div class="sleep-count" role="status"><span>ミオは睡眠中</span><strong>残り ${sleep} ターン</strong></div>
+      ${sleepSaveFailed ? button('再試行', 'sleep-retry', 'context-button') : ''}`
+  } else if (aim) {
     context.innerHTML = `<span>${aim.type === 'shot' ? '星弾' : '投擲'}の方向を選ぶ</span>${button('取消', 'cancel-aim', 'context-button')}`
   } else if (loot || gold) {
     const def = loot && items[loot.id]
@@ -273,13 +318,13 @@ function updateRun(run: Run) {
   app.querySelector('#latest')!.textContent = run.log.at(-1) ?? ''
   app.querySelector('#turn')!.textContent = `${run.turn}ターン · 星貨 ${p.gold}`
   const pad = app.querySelector('#pad')!
-  pad.innerHTML = (aim || profile.settings.pad) ? `<div class="pad" aria-label="方向">${asciiPad.map(n => n === -1
+  pad.innerHTML = !sleeping && (aim || profile.settings.pad) ? `<div class="pad" aria-label="方向">${asciiPad.map(n => n === -1
     ? button('·', 'wait', '', !!aim)
     : `<button data-cmd="dir:${n}" aria-label="${labels[n]}">${arrows[n]}</button>`).join('')}</div>` : ''
   app.querySelector('#commands')!.innerHTML =
-    button(`${icon('loot', 20)}<span>道具</span>`, 'bag') + button(`${icon('tiles', 0)}<span>足踏み</span>`, 'wait') +
-    button(`${icon('supplies', 12)}<span>星弾</span>`, 'shots') +
-    button(`${icon('loot', 0)}<span>${attack ? '攻撃' : '素振り'}</span>`, 'attack', 'attack')
+    button(`${icon('loot', 20)}<span>道具</span>`, 'bag', '', sleeping) + button(`${icon('tiles', 0)}<span>足踏み</span>`, 'wait', '', sleeping) +
+    button(`${icon('supplies', 12)}<span>星弾</span>`, 'shots', '', sleeping) +
+    button(`${icon('loot', 0)}<span>${attack ? '攻撃' : '素振り'}</span>`, 'attack', 'attack', sleeping)
   renderBoard()
 }
 function render() {
@@ -291,12 +336,13 @@ function render() {
   } else renderHome()
   lastMode = mode
   statusLine()
+  syncSleep()
 }
 
 async function march() {
   timer = undefined
   const before = profile.run
-  if (!before || sheet.open || inputLocked() || document.hidden || !travel.length) {
+  if (!before || sleepTurns() > 0 || sheet.open || inputLocked() || document.hidden || !travel.length) {
     stop()
     render()
     return
@@ -306,7 +352,7 @@ async function march() {
   const ok = await perform({ type: 'move', to }, true)
   const after = profile.run
   if (!ok || !after || playback || !same(to, after.player) || after.player.hp < before.player.hp ||
-    Object.keys(after.player.statuses).length > 0 || pressure(after).some(key => !known.has(key)) ||
+    hasStatus(after) || pressure(after).some(key => !known.has(key)) ||
     after.player.hp * 3 <= after.player.maxHp || after.player.stars <= 15 ||
     standingOnLoot(after) || same(after.player, after.floor.exit) ||
     after.floor.traps.some(trap => trap.shown && same(trap, after.player)) ||
@@ -320,7 +366,7 @@ async function march() {
 
 async function mapPoint(point: Point) {
   if (travel.length || timer !== undefined) { stop(); render(); return }
-  if (inputLocked() || sheet.open || !profile.run) return
+  if (inputLocked() || sleepTurns() > 0 || sheet.open || !profile.run) return
   const run = profile.run
   const { player: p, floor } = run
   if (aim) {
@@ -347,14 +393,14 @@ async function mapPoint(point: Point) {
     await perform({ type: 'move', to: point })
     return
   }
-  if (!profile.settings.pad && distance(p, point) > 1 && !Object.keys(p.statuses).length &&
+  if (!profile.settings.pad && distance(p, point) > 1 && !hasStatus(run) &&
     p.hp * 3 > p.maxHp && p.stars > 15 && !floor.enemies.some(value => value.awake && floor.visible[index(floor, value)])) {
     travel = safePath(floor, p, point)
     if (travel.length) { renderBoard(); await march() }
   }
 }
 async function direction(to: Point) {
-  if (inputLocked() || !profile.run) return
+  if (inputLocked() || sleepTurns() > 0 || !profile.run) return
   if (aim) {
     const pending = aim
     aim = undefined
@@ -521,6 +567,7 @@ async function command(raw: string) {
   stop()
   switch (cmd) {
     case 'close': closeSheet(); render(); return
+    case 'sleep-retry': sleepSaveFailed = false; render(); return
     case 'depart': {
       closeSheet()
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]
@@ -695,14 +742,20 @@ document.addEventListener('change', async event => {
     }
   }
 })
-sheet.addEventListener('close', () => { if (!sheet.open) sheetKind = '' })
-document.addEventListener('visibilitychange', () => { if (document.hidden) { stop(); renderBoard() } })
+sheet.addEventListener('close', () => {
+  if (!sheet.open) sheetKind = ''
+  syncSleep()
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { stop(); renderBoard() }
+  syncSleep()
+})
 const keys: Record<string, number> = {
   ArrowDown: 0, ArrowRight: 2, ArrowUp: 4, ArrowLeft: 6,
   Numpad2: 0, Numpad3: 1, Numpad6: 2, Numpad9: 3, Numpad8: 4, Numpad7: 5, Numpad4: 6, Numpad1: 7,
 }
 window.addEventListener('keydown', event => {
-  if (event.repeat || inputLocked() || !profile.run || sheet.open || event.ctrlKey || event.altKey || event.metaKey) return
+  if (event.repeat || inputLocked() || sleepTurns() > 0 || !profile.run || sheet.open || event.ctrlKey || event.altKey || event.metaKey) return
   const dir = Object.hasOwn(keys, event.code) ? keys[event.code] : undefined
   if (dir !== undefined) {
     event.preventDefault()

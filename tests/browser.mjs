@@ -178,7 +178,7 @@ try {
   }
   {
     const { page, context } = await open(390, 844)
-    await page.getByText('v0.2.1', { exact: true }).waitFor()
+    await page.getByText('v0.2.2', { exact: true }).waitFor()
     await page.getByRole('button', { name: '星門をくぐる' }).tap()
     await turn(page, 0)
     const row = await read(page)
@@ -211,8 +211,68 @@ try {
     await tapBoard(page, 8, 5)
     await turn(page, 4)
     assert.deepEqual(await page.evaluate(() => window.qaPositions), [1, 2, 3, 4].map(step => [step, x + step, y]))
-    await context.close()
     console.log('390×844 4マス先をタップすると全ターンで水平に直進')
+
+    row.current.run.rng = 17
+    floor.traps = [{ x: x + 2, y, id: 'lull', shown: false }]
+    await replaceSave(page, row)
+    await tapBoard(page, 8, 5)
+    await turn(page, 2)
+    await page.getByText('残り 4 ターン').waitFor()
+    assert.equal(await page.getByRole('button', { name: '足踏み' }).isEnabled(), false)
+    await layout(page, 390, 844)
+    await page.getByRole('button', { name: '履歴' }).tap()
+    await page.waitForTimeout(420)
+    assert.equal((await read(page)).current.run.turn, 2)
+    await page.getByRole('button', { name: '×' }).tap()
+    await page.waitForFunction(() => document.querySelector('.sleep-count strong')?.textContent === '残り 3 ターン')
+    const resume = await read(page)
+    assert.deepEqual([resume.current.run.player.x, resume.current.run.player.y, resume.current.run.player.statuses.sleep], [x + 2, y, 3])
+    await page.reload()
+    await readyBoard(page)
+    await turn(page, 6)
+    await page.getByText('ミオは睡眠中').waitFor({ state: 'hidden' })
+    assert.deepEqual(await page.evaluate(() => window.qaPositions), [4, 5, 6].map(step => [step, x + 2, y]))
+    assert.equal(await page.getByRole('button', { name: '足踏み' }).isEnabled(), true)
+    await tapBoard(page, 6, 5)
+    await turn(page, 8)
+    assert.deepEqual((await read(page)).current.run.player.x, x + 4)
+    console.log('390×844 自動移動中の睡眠罠・中断・再読込後の自動起床・再タップで到着')
+
+    player.statuses = { sleep: 2 }
+    player.hp = 1
+    floor.enemies = [{ id: 'slime', uid: ++row.current.run.serial, x: x + 1, y, hp: 9, awake: true, statuses: {}, stolen: 0 }]
+    await replaceSave(page, row)
+    await page.getByText('残り 2 ターン').waitFor()
+    await page.locator('.result').getByText('探索は途絶えた', { exact: true }).waitFor()
+    const fatal = await read(page)
+    assert.equal(fatal.current.run, undefined)
+    assert.equal(fatal.current.home.last.outcome, 'death')
+    assert.equal(fatal.current.home.last.turn, 1)
+
+    player.hp = 32
+    floor.enemies = []
+    await page.addInitScript(() => {
+      const put = IDBObjectStore.prototype.put
+      window.qaSleepWrites = 0
+      IDBObjectStore.prototype.put = function (row, ...args) {
+        if (this.name === 'slots' && row?.current?.run?.turn === 1 && ++window.qaSleepWrites === 1) {
+          throw new DOMException('Intentional test failure', 'QuotaExceededError')
+        }
+        return put.call(this, row, ...args)
+      }
+    })
+    await replaceSave(page, row)
+    const retry = page.getByRole('button', { name: '再試行', exact: true })
+    await retry.waitFor()
+    await page.waitForTimeout(420)
+    assert.equal(await page.evaluate(() => window.qaSleepWrites), 1)
+    assert.equal((await read(page)).current.run.turn, 0)
+    await retry.tap()
+    await turn(page, 2)
+    assert.equal((await read(page)).current.run.player.statuses.sleep, undefined)
+    await context.close()
+    console.log('390×844 睡眠中の死亡、保存できない間の自動処理の停止、再試行で復帰')
   }
   {
     const { page, context } = await open(320, 640)
@@ -278,7 +338,7 @@ try {
   }
   {
     const { page, context } = await open(320, 640)
-    await page.getByText('v0.2.1', { exact: true }).waitFor()
+    await page.getByText('v0.2.2', { exact: true }).waitFor()
     await page.getByRole('button', { name: '星門をくぐる' }).tap()
     await turn(page, 0)
     const row = await read(page)

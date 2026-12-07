@@ -248,6 +248,91 @@ test('自然回復と星力減少、睡眠、星力0でHP減少', () => {
   assert.equal(p.hp, 10)
 })
 
+test('睡眠罠の付与から解除までミオは行動せず、敵と状態異常のターンは進む', () => {
+  const { profile, run, f, p, foe } = skirmish()
+  const to = { x: p.x + 1, y: p.y }
+  foe(2, 0)
+  f.traps.push({ ...to, id: 'lull', shown: false })
+  assert.ok(applyAction(profile, { type: 'move', to }))
+  assert.equal(p.statuses.sleep, 4)
+  p.statuses.haste = 2
+  p.statuses.slow = 2
+  for (let left = 4; left > 0; left--) {
+    assert.equal(applyAction(profile, { type: 'attack' }), false)
+    const combat: CombatEvent[] = []
+    assert.ok(applyAction(profile, { type: 'wait' }, combat))
+    assert.equal(combat.filter(event => event.target.kind === 'mio').length, 1)
+    assert.equal(p.statuses.sleep, left > 1 ? left - 1 : undefined)
+    assert.ok(same(p, to))
+  }
+  assert.equal(p.statuses.haste, undefined)
+  assert.equal(p.statuses.slow, undefined)
+  assert.equal(run.turn, 5)
+  assert.equal(run.log.at(-1), 'ミオは目を覚ました。')
+  assert.ok(applyAction(profile, { type: 'move', to: { x: to.x, y: to.y + 1 } }))
+})
+
+test('同じ残りターン数で睡眠をかけ直されても他の状態は減り、被弾死も確定する', () => {
+  const { profile, run, p, foe, f } = skirmish()
+  Object.assign(foe(1, 0), { id: 'spore' })
+  run.rng = 1
+  p.statuses = { sleep: 3, confuse: 2 }
+  assert.ok(applyAction(profile, { type: 'wait' }))
+  assert.equal(p.statuses.sleep, 3)
+  assert.equal(p.statuses.confuse, 1)
+  p.hp = 1
+  assert.ok(applyAction(profile, { type: 'wait' }))
+  assert.equal(profile.run, undefined)
+  assert.equal(profile.home.last?.outcome, 'death')
+  assert.equal(profile.home.last?.turn, 2)
+  assert.equal(f.enemies.length, 1)
+})
+
+test('毒罠・再生の星薬・倍速遺物による状態がターン経過で解除される', () => {
+  const { profile, run, f, p } = skirmish()
+  f.traps.push({ x: p.x + 1, y: p.y, id: 'venom', shown: false })
+  assert.ok(applyAction(profile, { type: 'move', to: f.traps[0] }))
+  assert.equal(p.statuses.poison, 5)
+  const dew = item(++run.serial, 'dew')
+  const watch = item(++run.serial, 'watch', 1)
+  p.inventory.push(dew, watch)
+  assert.ok(applyAction(profile, { type: 'use', uid: dew.uid }))
+  assert.equal(p.statuses.poison, 4)
+  assert.equal(p.statuses.regen, 8)
+  assert.ok(applyAction(profile, { type: 'use', uid: watch.uid }))
+  assert.equal(p.statuses.haste, 7)
+  for (let i = 0; i < 7; i++) assert.ok(applyAction(profile, { type: 'wait' }))
+  assert.deepEqual(p.statuses, {})
+})
+
+test('星弾で敵に付いた鈍足・混乱は経過で解除され、鈍足の敵は倍速で追撃しない', () => {
+  for (const [shot, status] of [['frost', 'slow'], ['fog', 'confuse']] as const) {
+    const { profile, run, p, foe } = skirmish()
+    const enemy = foe(1, 0, 20)
+    enemy.id = 'bat'
+    run.turn = 2
+    run.floorTurn = 1
+    const ammo = item(++run.serial, shot)
+    p.inventory.push(ammo)
+    const combat: CombatEvent[] = []
+    assert.ok(applyAction(profile, { type: 'shot', uid: ammo.uid, direction: { x: 1, y: 0 } }, combat))
+    assert.equal(enemy.statuses[status], 4)
+    if (status === 'slow') {
+      assert.equal(combat.filter(event => event.target.kind === 'mio').length, 1)
+      combat.length = 0
+      assert.ok(applyAction(profile, { type: 'wait' }, combat))
+      assert.equal(combat.filter(event => event.target.kind === 'mio').length, 0)
+      assert.equal(enemy.statuses.slow, 3)
+    }
+    while (enemy.statuses[status]) {
+      const before = enemy.statuses[status]!
+      assert.ok(applyAction(profile, { type: 'wait' }))
+      assert.equal(enemy.statuses[status] ?? 0, before - 1)
+    }
+    assert.ok(applyAction(profile, { type: 'wait' }))
+  }
+})
+
 test('帰還符は自身を消費、死亡は所持品と星貨だけを失う', () => {
   const a = fixture()
   const token = a.p.inventory.find(value => value.id === 'home')!
