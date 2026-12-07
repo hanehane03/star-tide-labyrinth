@@ -47,7 +47,9 @@ test('月影の迷宮は手ぶらで始まり、帰還しても港の装備・�
   const run = profile.run!
   assert.deepEqual([run.player.level, run.player.hp, run.player.gold, run.player.inventory, run.player.gear],
     [1, balance.baseHP, 0, [], {}])
-  assert.deepEqual(profile.home, packed)
+  const { journal, ...supplies } = profile.home
+  assert.deepEqual(supplies, packed)
+  assert.equal(journal?.dungeons[moonMaze.id].attempts, 1)
   assert.ok(run.floor.ground.some(pile => pile.item?.id === 'flint' && pile.item.unidentified))
   const reward = item(++run.serial, 'wing')
   const escape = item(++run.serial, 'home')

@@ -1,6 +1,7 @@
 import type { Ability, Dungeon, Status } from '../content/content.ts'
 import type { SpecialFloorId } from '../content/special-floors.ts'
 import type { Codex } from './codex.ts'
+import type { FallCause, Journal } from './adventure.ts'
 
 export interface Point { x: number; y: number }
 export interface Room extends Point { w: number; h: number }
@@ -41,6 +42,9 @@ export interface Run {
   dungeon: Dungeon; rng: number; depth: number; turn: number; floorTurn: number; serial: number
   floor: Floor; player: Player; log: string[]
   identification?: { aliases: string[]; known: string[] }
+  journey?: string
+  elapsed?: number
+  fall?: FallCause
 }
 export type Outcome = 'death' | 'return' | 'clear'
 export interface Report { outcome: Outcome; depth: number; turn: number; items: number; gold: number; shards: number }
@@ -51,6 +55,7 @@ export interface Home {
   exploration?: { floors: SpecialFloorId[]; secretRooms: number }
   clearedDungeons?: string[]
   codex?: Codex
+  journal?: Journal
 }
 export interface Profile {
   version: 1; counter: number; home: Home; run?: Run

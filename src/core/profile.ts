@@ -6,6 +6,7 @@ import { bound, startingIdentification } from './relic-state.ts'
 import { recordResonances } from './resonance.ts'
 import { recordSpecialFloor, type FloorPreview } from '../world/special.ts'
 import { specialFloors } from '../content/special-floors.ts'
+import { noteJourney } from './adventure.ts'
 
 export function newProfile(): Profile {
   return {
@@ -103,6 +104,7 @@ export function start(profile: Profile, seed: number, dungeon: Dungeon = corrido
   }
   arrive(run)
   profile.run = run
+  noteJourney(profile, run)
   recordSpecialFloor(profile)
   recordResonances(profile)
   return true

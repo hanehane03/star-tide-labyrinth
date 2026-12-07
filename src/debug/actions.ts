@@ -8,8 +8,9 @@ import { revealRelic, startingIdentification } from '../core/relic-state.ts'
 import { resonances } from '../content/resonances.ts'
 import { placeDungeonShop, unpaidPrice } from '../core/dungeon-shop.ts'
 import { specialFloors, specialRules } from '../content/special-floors.ts'
-import { recordSpecialFloor, type FloorPreview } from '../world/special.ts'
+import { exploration, recordSpecialFloor, type FloorPreview } from '../world/special.ts'
 import { catalogueItem, codex } from '../core/codex.ts'
+import { journal, journalRules, noteJourney, recordAchievements } from '../core/adventure.ts'
 
 export const debugDungeons: readonly Dungeon[] = [
   ...dungeons,
@@ -26,6 +27,7 @@ export type DebugAction =
   | { type: 'harbor-shop-kit' }
   | { type: 'dungeon-shop-kit' }
   | { type: 'codex-sample' }
+  | { type: 'achievement-sample' }
   | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
       erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
   | { type: 'mio'; stats: MiaStats }
@@ -118,6 +120,25 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       profile.home.resonances = [...new Set([...(profile.home.resonances ?? []), resonances[0].id])]
       return
     }
+    case 'achievement-sample': {
+      const book = journal(profile.home)
+      book.outcomes.return = Math.max(book.outcomes.return, 1)
+      book.outcomes.death = Math.max(book.outcomes.death, 1)
+      if (!book.history.length) {
+        book.history = [
+          { dungeon: dungeons[0].id, outcome: 'return', depth: 6, turn: 130, items: 4, gold: 22, shards: 0, milliseconds: 260_000 },
+          { dungeon: dungeons[0].id, outcome: 'death', depth: 4, turn: 93, items: 0, gold: 0, shards: 0, milliseconds: 120_000, cause: 'hunger' },
+        ]
+        book.milliseconds = Math.max(book.milliseconds, 380_000)
+        book.dungeons[dungeons[0].id] = { ...book.dungeons[dungeons[0].id], attempts: Math.max(2, book.dungeons[dungeons[0].id]?.attempts ?? 0),
+          depth: Math.max(6, book.dungeons[dungeons[0].id]?.depth ?? 0) }
+      }
+      const bookOfEnemies = codex(profile.home).enemies
+      bookOfEnemies.wisp = Math.max(journalRules.kills, bookOfEnemies.wisp ?? 0)
+      exploration(profile).secretRooms = Math.max(1, exploration(profile).secretRooms)
+      recordAchievements(profile.home)
+      return
+    }
     case 'relic': {
       const value = debugItems(profile).find(entry => entry.uid === action.uid)
       const def = value && items[value.id]
@@ -199,6 +220,7 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
         }
         Object.assign(run, { dungeon, depth: action.depth, rng: action.seed })
         enterFloor(run, preview)
+        noteJourney(profile, run)
         recordSpecialFloor(profile)
       } else {
         if (run?.dungeon.carry) {

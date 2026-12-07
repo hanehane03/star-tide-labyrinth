@@ -236,6 +236,10 @@ footer span:last-child { text-align: right; }
 .archive-entry[open] summary::before { transform: rotate(90deg); }
 .archive-entry summary small { display: block; color: #c6b7de; margin-block-start: 2px; }
 .archive-entry-body { padding: 1px 12px 8px; }
+.adventure-row { padding: 8px 10px; }
+.adventure-row small { display: block; margin-top: 2px; color: #c6b7de; }
+.adventure-row .stat-row > div { flex: 1; }
+.achievement-icon { width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated; }
 .run-log {
   min-height: 31px; display: flex; align-items: center; padding: 4px 8px; margin-bottom: 6px;
   border-left: 2px solid #9d7fd5; background: #1d213a; border-radius: 0 5px 5px 0;

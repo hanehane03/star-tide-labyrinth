@@ -5,6 +5,7 @@ import { capacity, newProfile } from '../core/profile.ts'
 import { isUnknown } from '../core/relic-state.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { terrain } from '../core/codex.ts'
+import { achievements, journalRules } from '../core/adventure.ts'
 
 const DB = 'star-tide-labyrinth'
 const DEBUG_DB = 'star-tide-labyrinth-debug'
@@ -45,7 +46,12 @@ function validCodex(value: unknown) {
 }
 const list = (x: unknown): x is Item[] => Array.isArray(x) && x.length <= 2200 && x.every(isItem)
 const outcome = (x: unknown) => x === 'death' || x === 'clear' || x === 'return'
-const dungeon = (x: unknown) => record(x) && typeof x.id === 'string' && typeof x.name === 'string' &&
+const namedId = (x: unknown) => typeof x === 'string' && /^[a-z][a-z0-9-]*$/.test(x)
+const report = (x: unknown) => record(x) && outcome(x.outcome) &&
+  [x.depth, x.turn, x.items, x.gold, x.shards].every(nonnegative)
+const validCause = (x: unknown) => x === undefined || x === 'poison' || x === 'hunger' ||
+  (typeof x === 'string' && x.startsWith('enemy:') && Object.hasOwn(enemies, x.slice(6)))
+const dungeon = (x: unknown) => record(x) && namedId(x.id) && typeof x.name === 'string' &&
   nonnegative(x.floors) && x.floors > 0 && typeof x.carry === 'boolean' &&
   typeof x.identified === 'boolean' && typeof x.boss === 'boolean' &&
   (x.identification === undefined || x.identification === 'all' || x.identification === 'partial' || x.identification === 'none') &&
@@ -54,6 +60,18 @@ const dungeon = (x: unknown) => record(x) && typeof x.id === 'string' && typeof 
   (x.reward === undefined || (record(x.reward) && nonnegative(x.reward.clear) && nonnegative(x.reward.first)))
 const specialId = (value: unknown) => typeof value === 'string' && Object.hasOwn(specialFloors, value)
 const specials = (value: unknown) => textList(value) && new Set(value).size === value.length && value.every(specialId)
+const knownAchievement = (value: unknown) => achievements.some(entry => entry.id === value)
+function validJournal(value: unknown) {
+  return record(value) && record(value.outcomes) && [value.outcomes.clear, value.outcomes.return, value.outcomes.death].every(nonnegative) &&
+    record(value.dungeons) && Object.keys(value.dungeons).length <= 128 &&
+    Object.entries(value.dungeons).every(([id, stat]) => namedId(id) && record(stat) && nonnegative(stat.attempts) &&
+      nonnegative(stat.depth) && (stat.bestTurns === undefined || nonnegative(stat.bestTurns))) &&
+    nonnegative(value.milliseconds) && nonnegative(value.shards) &&
+    (value.title === undefined || knownAchievement(value.title)) &&
+    (value.earned === undefined || (textList(value.earned) && new Set(value.earned).size === value.earned.length && value.earned.every(knownAchievement))) &&
+    Array.isArray(value.history) && value.history.length <= journalRules.history &&
+    value.history.every(entry => record(entry) && report(entry) && namedId(entry.dungeon) && nonnegative(entry.milliseconds) && validCause(entry.cause))
+}
 function validIdentification(value: unknown) {
   if (!record(value) || !textList(value.aliases) || !textList(value.known)) return false
   const marked = new Set(value.aliases)
@@ -76,7 +94,9 @@ function validRun(raw: unknown, debug: boolean) {
   if (!record(raw) || !dungeon(raw.dungeon) || !record(raw.dungeon) ||
     !nonnegative(raw.depth) || raw.depth < 1 || raw.depth > Number(raw.dungeon.floors) ||
     ![raw.rng, raw.turn, raw.floorTurn, raw.serial].every(nonnegative) || !textList(raw.log) ||
-    (raw.identification !== undefined && !validIdentification(raw.identification))) return false
+    (raw.identification !== undefined && !validIdentification(raw.identification)) ||
+    (raw.elapsed !== undefined && !nonnegative(raw.elapsed)) || (raw.journey !== undefined && !namedId(raw.journey)) ||
+    !validCause(raw.fall)) return false
   const p = raw.player
   const f = raw.floor
   if (!record(p) || !actor(p) || !list(p.inventory) || !equipment(p.gear, p.inventory) ||
@@ -136,14 +156,14 @@ export function decode(value: unknown, debug = false): Profile {
     (home.resonances !== undefined && (!textList(home.resonances) || home.resonances.length > 4096 ||
       new Set(home.resonances).size !== home.resonances.length ||
       !home.resonances.every(id => /^[a-z][a-z0-9-]*$/.test(id)))) ||
-    (home.last !== undefined && (!record(home.last) || !outcome(home.last.outcome) ||
-      ![home.last.depth, home.last.turn, home.last.items, home.last.gold, home.last.shards].every(nonnegative))) ||
+    (home.last !== undefined && !report(home.last)) ||
     (home.exploration !== undefined && (!record(home.exploration) || !specials(home.exploration.floors) ||
       !nonnegative(home.exploration.secretRooms))) ||
     (home.clearedDungeons !== undefined && (!textList(home.clearedDungeons) || home.clearedDungeons.length > 128 ||
       new Set(home.clearedDungeons).size !== home.clearedDungeons.length ||
       !home.clearedDungeons.every(id => /^[a-z][a-z0-9-]*$/.test(id)))) ||
     (home.codex !== undefined && !validCodex(home.codex)) ||
+    (home.journal !== undefined && !validJournal(home.journal)) ||
     typeof settings.sound !== 'boolean' || typeof settings.pad !== 'boolean' ||
     ![settings.music, settings.effects].every(level => nonnegative(level) && level <= 100) ||
     (value.run !== undefined && !validRun(value.run, allowDebug))) {

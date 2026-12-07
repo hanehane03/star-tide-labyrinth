@@ -12,6 +12,7 @@ import { isNeutralKeeper, raiseAlarm, sellInDungeon, settleDungeonShop, shopBloc
 import { exploration, openSecret, recordSpecialFloor } from '../world/special.ts'
 import { specialRules } from '../content/special-floors.ts'
 import { catalogueFloor, catalogueItem, codex } from './codex.ts'
+import { closeJourney, noteJourney } from './adventure.ts'
 
 interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
 
@@ -79,6 +80,7 @@ function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[])
     if (run.dungeon.id === corridor.id) home.cleared = true
   }
   home.last = { outcome, depth: run.depth, turn: run.turn, items: kept.length, gold, shards }
+  closeJourney(profile, run, home.last)
   delete profile.run
   recordResonances(profile)
 }
@@ -569,7 +571,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
       combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power, melee: true })
       say(run, `${def.name}から ${power} ダメージ。`)
     }
-    if (p.hp <= 0) return
+    if (p.hp <= 0) { run.fall = `enemy:${enemy.id}`; return }
     if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)), combat, { attacker: fighter(p) })
     if (enemy.hp <= 0 || roll(run, 100) >= 25) return
     switch (def.trait) {
@@ -615,6 +617,7 @@ function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, num
     turn.combat.push({ target: fighter(actor), damage: 1, defeated: actor !== run.player && actor.hp <= 0 })
   }
   if (actor === run.player && previous.regen && actor.statuses.regen) heal(run, 2)
+  if (actor === run.player && actor.hp <= 0 && previous.poison) run.fall = 'poison'
   for (const [key, duration] of Object.entries(previous) as [Status, number][]) {
     if (actor.statuses[key] !== duration || turn.refreshed.get(actor)?.has(key)) continue
     if (duration <= 1) delete actor.statuses[key]
@@ -634,6 +637,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const turn: TurnEffects = { combat, refreshed: new Map(), invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
   if (sleeping && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
+  if (profile.run) noteJourney(profile, profile.run)
   const checkTheft = () => {
     if (!shopInside(run) && shopDebt(run) && raiseAlarm(run)) say(run, '未払いで店を出た。追徴の衛兵が現れた。')
   }
@@ -685,7 +689,10 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   if (run.turn % (flags.has('ration') ? balance.hungerEvery * 2 : balance.hungerEvery) === 0) p.stars = Math.max(0, p.stars - 1)
   if (p.hp > 0) {
     if (!p.stars) {
-      if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) p.hp--
+      if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
+        p.hp--
+        if (p.hp <= 0) run.fall = 'hunger'
+      }
     }
     else {
       if (action.type === 'wait' && !sleeping) for (const { effect } of active) {

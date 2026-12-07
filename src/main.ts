@@ -24,6 +24,8 @@ import { HarborWalk } from './ui/harbor-walk.ts'
 import { archiveTabs, archiveView, type ArchiveTab } from './ui/archive.ts'
 import { catalogueItem } from './core/codex.ts'
 import { describeEffect } from './ui/effects.ts'
+import { chooseTitle, currentTitle, journalRules, recordAchievements } from './core/adventure.ts'
+import { monumentTabs, monumentView, type MonumentTab } from './ui/monument.ts'
 import thirdParty from './assets/third-party.txt?raw'
 import type { DebugAction } from './debug/actions.ts'
 import type { Panel } from './debug/panel.ts'
@@ -74,6 +76,7 @@ let sleepTimer: ReturnType<typeof setTimeout> | undefined
 let advancingSleep = false
 let discoveryBanner: HTMLElement | undefined
 let sleepSaveFailed = false
+let activeRunTime: number | undefined
 const shopSlots = slots.filter(slot => slot !== 'bag')
 const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'harbor' : 'title'
 const syncMusic = () => sound.sync(screen(), profile.settings)
@@ -205,6 +208,7 @@ async function loadWithResonance(db: IDBDatabase, slot: number) {
 
 function readSnapshot(snapshot: Snapshot, slot: number, remember = true) {
   profile = snapshot.profile
+  activeRunTime = profile.run && !document.hidden ? performance.now() : undefined
   revision = snapshot.revision
   currentSlot = slot
   if (!debugMode) {
@@ -231,8 +235,14 @@ async function commit(
   if (inputLocked()) return false
   const next = structuredClone(profile)
   const resolvedRun = next.run
+  const now = performance.now()
+  if (resolvedRun && activeRunTime !== undefined && !document.hidden) {
+    resolvedRun.elapsed = (resolvedRun.elapsed ?? 0) + Math.floor(Math.min(journalRules.idleMilliseconds, now - activeRunTime))
+  }
+  recordAchievements(next.home)
   if (!edit(next)) return false
   recordResonances(next)
+  recordAchievements(next.home)
   const known = new Set(profile.home.resonances)
   const first = resonances.filter(entry => next.home.resonances?.includes(entry.id) && !known.has(entry.id))
   const old = profile.run
@@ -241,6 +251,7 @@ async function commit(
     next.counter++
     if (db) revision = await save(db, currentSlot, next, revision)
     profile = next
+    activeRunTime = profile.run && !document.hidden ? now : undefined
     notice = ''
     if (action) flash = action
     if (db) storageStatus = 'オートセーブ'
@@ -308,7 +319,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.6.1</span><span data-save role="status"></span></footer>
+      <footer><span>v0.6.2</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -574,9 +585,11 @@ function showStatus() {
     const equipped = held.find(item => item.uid === worn[slot])
     return `<div class="stat-row"><span>${slotNames[slot]}</span><strong>${equipped ? relicName(profile.run, equipped) : '–'}${equipped && bound(worn, equipped) ? ' · 侵蝕' : ''}</strong></div>`
   }).join('')
+  const title = currentTitle(profile.home)
   modal('ミオ', `${p && s ? `<div class="character-head"><i class="mio-portrait" style="--portrait:url('${art.portrait}')" aria-hidden="true"></i>
     <div><strong>Lv.${p.level}</strong><p>経験値 ${p.xp} / ${s.needXp}</p></div></div>
-    <div class="stat-grid"><div>攻撃 <strong>${s.attack}</strong></div><div>防御 <strong>${s.defense}</strong></div></div>` : ''}${gear}
+    <div class="stat-grid"><div>攻撃 <strong>${s.attack}</strong></div><div>防御 <strong>${s.defense}</strong></div></div>` : ''}
+    ${title ? `<div class="stat-row"><span>称号</span><strong>${title}</strong></div>` : ''}${gear}
     ${s ? [...s.passives].map(flag => `<p class="muted">${abilityNames[flag]}</p>`).join('') : ''}${resonanceList()}`)
 }
 function upgradeLabel(value: number) {
@@ -686,6 +699,12 @@ function showWorkshop() {
 function showArchive(tab: ArchiveTab = 'relic') {
   if (!profile.run && facility?.id === 'archive' && atStation(facility)) {
     modal('星の書庫の図鑑', archiveView(profile.home, tab), 'archive')
+  }
+}
+
+function showMonument(tab: MonumentTab = 'records') {
+  if (!profile.run && facility?.id === 'monument' && atStation(facility)) {
+    modal('記憶の碑', monumentView(profile.home, tab), 'monument')
   }
 }
 
@@ -1107,6 +1126,7 @@ async function command(raw: string) {
         if (site.id === 'forge') showWorkshop()
         if (site.id === 'shop') showHarborShop()
         if (site.id === 'archive') showArchive()
+        if (site.id === 'monument') showMonument()
       })
       return
     }
@@ -1130,6 +1150,13 @@ async function command(raw: string) {
     }
     case 'forge': showWorkshop(); return
     case 'archive': showArchive(Object.hasOwn(archiveTabs, arg) ? arg as ArchiveTab : 'relic'); return
+    case 'monument': showMonument(Object.hasOwn(monumentTabs, arg) ? arg as MonumentTab : 'records'); return
+    case 'set-title':
+      if (!profile.run && facility?.id === 'monument' && atStation(facility) && sheetKind === 'monument') {
+        await commit(next => chooseTitle(next.home, arg || ''))
+        showMonument('titles')
+      }
+      return
     case 'harbor-shop': showHarborShop(arg === 'sell'); return
     case 'shop-quote':
       if (arg === 'buy' || arg === 'sell') quoteHarborShop(arg, extra)
@@ -1439,6 +1466,7 @@ sheet.addEventListener('close', () => {
   syncSleep()
 })
 document.addEventListener('visibilitychange', () => {
+  activeRunTime = profile.run && !document.hidden ? performance.now() : undefined
   if (document.hidden) { stop(); harborWalk.cancel(); renderBoard() }
   syncSleep()
 })

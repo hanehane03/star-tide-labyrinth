@@ -73,7 +73,9 @@ export function facilityView(facility: Facility, arrival: boolean) {
           ? '<button type="button" class="primary" data-cmd="harbor-shop">取引する</button>'
           : facility.id === 'archive'
             ? '<button type="button" class="primary" data-cmd="archive">図鑑を読む</button>'
-            : `<p class="room-planned"><span>${facility.planned}</span><strong>準備中</strong></p>`
+            : facility.id === 'monument'
+              ? '<button type="button" class="primary" data-cmd="monument">冒険記録を見る</button>'
+              : `<p class="room-planned"><span>${facility.planned}</span><strong>準備中</strong></p>`
   return `<section class="facility-room${arrival ? ' arrival' : ''}" aria-labelledby="facility-title">
     <header class="facility-header">
       <button type="button" class="utility" data-cmd="harbor-map"><span aria-hidden="true">‹</span> 広場へ</button>

@@ -127,7 +127,8 @@ export function debugView(profile: Profile, panel: Panel, message = '', selected
         form('resonance-kit', '検証用の遺物を入手', `<h3>${entry.name}</h3>
           <span>${entry.relics.map(id => items[id].name).join(' ＋ ')}</span>
           <p>${describeResonance(entry)}</p><input type="hidden" name="id" value="${entry.id}">`)).join('')}` :
-      panel === 'records' ? form('codex-sample', '図鑑の見本を記録', '<small>遺物・道具・敵・罠・共鳴・地形の閲覧を試せます。</small>') :
+      panel === 'records' ? form('codex-sample', '図鑑の見本を記録', '<small>遺物・道具・敵・罠・共鳴・地形の閲覧を試せます。</small>') +
+        form('achievement-sample', '実績と冒険記録の見本を作る', '<small>途中帰還・死亡の履歴と称号を確認できます。</small>') :
       `<p>この枠はデバッグ専用です。</p><div class="debug-stack">${button('通常プレイに戻る', 'debug-exit', 'primary')}
       ${button('デバッグセーブを初期化', 'debug-reset', 'danger')}</div>`
   return `<nav class="debug-tabs" aria-label="デバッグ項目">${Object.entries(panels).map(([id, label]) =>
@@ -149,6 +150,7 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'resonance-kit': return { type, id }
     case 'harbor-shop-kit':
     case 'codex-sample':
+    case 'achievement-sample':
     case 'dungeon-shop-kit': return { type }
     case 'relic': return { type, uid: num('uid'), upgrade: num('upgrade'), socketBonus: num('socketBonus'),
       inherited: values.getAll('inherit') as (keyof typeof abilityNames)[],
