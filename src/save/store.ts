@@ -3,6 +3,7 @@ import type { Item, Profile } from '../core/model.ts'
 import { slots } from '../core/model.ts'
 import { capacity, newProfile } from '../core/profile.ts'
 import { isUnknown } from '../core/relic-state.ts'
+import { specialFloors } from '../content/special-floors.ts'
 
 const DB = 'star-tide-labyrinth'
 const DEBUG_DB = 'star-tide-labyrinth-debug'
@@ -36,7 +37,10 @@ const outcome = (x: unknown) => x === 'death' || x === 'clear' || x === 'return'
 const dungeon = (x: unknown) => record(x) && typeof x.id === 'string' && typeof x.name === 'string' &&
   nonnegative(x.floors) && x.floors > 0 && typeof x.carry === 'boolean' &&
   typeof x.identified === 'boolean' && typeof x.boss === 'boolean' &&
-  (x.identification === undefined || x.identification === 'all' || x.identification === 'partial' || x.identification === 'none')
+  (x.identification === undefined || x.identification === 'all' || x.identification === 'partial' || x.identification === 'none') &&
+  (x.specialFloors === undefined || specials(x.specialFloors))
+const specialId = (value: unknown) => typeof value === 'string' && Object.hasOwn(specialFloors, value)
+const specials = (value: unknown) => textList(value) && new Set(value).size === value.length && value.every(specialId)
 function validIdentification(value: unknown) {
   if (!record(value) || !textList(value.aliases) || !textList(value.known)) return false
   const marked = new Set(value.aliases)
@@ -82,6 +86,10 @@ function validRun(raw: unknown, debug: boolean) {
     !shop.stock.every(entry => record(entry) && nonnegative(entry.uid) && entry.uid > 0 &&
       entry.uid <= Number(raw.serial) && nonnegative(entry.price) && entry.price > 0) ||
     new Set(shop.stock.map(entry => entry.uid)).size !== shop.stock.length)) return false
+  if (f.special !== undefined && (!record(f.special) || !specialId(f.special.id) ||
+    (f.special.spent !== undefined && f.special.spent !== true))) return false
+  if (f.secret !== undefined && (!record(f.secret) || !within(f.secret.entrance) || !roomInside(f.secret.room) ||
+    (f.secret.opened !== undefined && f.secret.opened !== true))) return false
   return within(p) && within(f.start) && within(f.exit) &&
     (f.gate === undefined || (within(f.gate) && nonnegative(f.returnLimit))) &&
     [f.tiles, f.known, f.visible].every(array => Array.isArray(array) && array.length === cells &&
@@ -117,6 +125,8 @@ export function decode(value: unknown, debug = false): Profile {
       !home.resonances.every(id => /^[a-z][a-z0-9-]*$/.test(id)))) ||
     (home.last !== undefined && (!record(home.last) || !outcome(home.last.outcome) ||
       ![home.last.depth, home.last.turn, home.last.items, home.last.gold, home.last.shards].every(nonnegative))) ||
+    (home.exploration !== undefined && (!record(home.exploration) || !specials(home.exploration.floors) ||
+      !nonnegative(home.exploration.secretRooms))) ||
     typeof settings.sound !== 'boolean' || typeof settings.pad !== 'boolean' ||
     ![settings.music, settings.effects].every(level => nonnegative(level) && level <= 100) ||
     (value.run !== undefined && !validRun(value.run, allowDebug))) {

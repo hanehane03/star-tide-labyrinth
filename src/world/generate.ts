@@ -3,6 +3,7 @@ import type { Enemy, Floor, Item, Point, Room, Run } from '../core/model.ts'
 import { choose, roll, weighted } from '../core/random.ts'
 import { markFoundRelic } from '../core/relic-state.ts'
 import { placeDungeonShop } from '../core/dungeon-shop.ts'
+import { placeSpecial, type FloorPreview } from './special.ts'
 import { closedChest, distance, inRoom, index, occupied, same, walkable } from './grid.ts'
 
 export function item(uid: number, id: string, upgrade = 0): Item {
@@ -23,7 +24,7 @@ export function vacant(floor: Floor, point: Point): boolean {
     !same(floor.exit, point) && (!floor.gate || !same(floor.gate, point))
 }
 
-export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dungeon' | 'identification'>): Floor {
+export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dungeon' | 'identification'>, preview?: FloorPreview): Floor {
   const width = 29
   const height = 23
   const cells = width * height
@@ -101,5 +102,6 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
     floor.chests.push({ ...next(), item: drop(weighted(run, treasure).id) })
   }
   placeDungeonShop(run, floor)
+  placeSpecial(run, floor, preview)
   return floor
 }

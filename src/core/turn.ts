@@ -3,12 +3,14 @@ import { type Action, type Actor, type Enemy, type Item, type Outcome, type Poin
 import { capacity, changeGear, enterFloor, removeGear } from './profile.ts'
 import { choose, roll } from './random.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
-import { add, canStep, closedChest, directions, distance, index, occupied, offset, route, same, sight } from '../world/grid.ts'
+import { add, canStep, closedChest, directions, distance, index, occupied, offset, route, same, sight, walkable } from '../world/grid.ts'
 import { fighter, type CombatEvent } from './combat.ts'
 import { abilities, applyForge } from './forge.ts'
 import { bound, isUnknown, knownErosion, markFoundRelic, relicName, revealRelic } from './relic-state.ts'
 import { equippedResonances, recordResonances } from './resonance.ts'
 import { isNeutralKeeper, raiseAlarm, sellInDungeon, settleDungeonShop, shopBlocksReturn, shopDebt, shopInside, shopWanted, unpaidPrice } from './dungeon-shop.ts'
+import { exploration, openSecret, recordSpecialFloor } from '../world/special.ts'
+import { specialRules } from '../content/special-floors.ts'
 
 interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
 
@@ -164,6 +166,10 @@ function trigger(run: Run, actor: Actor, turn: TurnEffects) {
 
 function reveal(run: Run, all: boolean, radius = 1): void {
   if (all) run.floor.known.fill(1)
+  if (openSecret(run.floor, run.player, all ? 100 : radius === 1 ? 1 : Math.min(radius, 2))) {
+    say(run, '星の刻印が輝き、隠し部屋が開いた。')
+    sight(run.floor, run.player)
+  }
   for (const trap of run.floor.traps) {
     if (!trap.shown && (all || distance(trap, run.player) <= radius)) {
       trap.shown = true
@@ -273,6 +279,19 @@ function takeAway(run: Run, uid: number) {
 function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects): boolean {
   const { player: p, floor } = run
   const { combat } = turn
+  if (action.type === 'attune') {
+    const special = floor.special
+    if (!special || special.spent || !same(p, floor.start)) return false
+    if (special.id === 'spring' && p.stars < p.maxStars) {
+      p.stars = Math.min(p.maxStars, p.stars + specialRules.starRecovery)
+      say(run, '星力の泉で星力を補った。')
+    } else if (special.id === 'rest' && p.hp < p.maxHp) {
+      heal(run, specialRules.restRecovery)
+      say(run, '凪の光で傷が癒えた。')
+    } else return false
+    special.spent = true
+    return true
+  }
   if (action.type === 'shop-pay' || action.type === 'shop-sell') {
     const before = p.gold
     if (!(action.type === 'shop-pay' ? settleDungeonShop(run) : sellInDungeon(run, action.uid))) return false
@@ -342,6 +361,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       run.depth++
       run.turn++
       enterFloor(run)
+      recordSpecialFloor(profile)
       if (escaped) say(run, '下の階へ逃げ切った。')
     }
     return true
@@ -591,6 +611,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const before = { ...p.statuses }
   const depth = run.depth
   const sleeping = (before.sleep ?? 0) > 0
+  const secretWasOpen = run.floor.secret?.opened
   const turn: TurnEffects = { combat, refreshed: new Map(), invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
   if (sleeping && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
@@ -607,6 +628,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   if (flags.has('scout')) reveal(run, false, 2)
   const active = equippedResonances(p.inventory, p.gear, run)
   for (const { effect } of active) if (effect.kind === 'scout') reveal(run, false, effect.radius)
+  if (!secretWasOpen && run.floor.secret?.opened) exploration(profile).secretRooms++
   const extra = !sleeping && ((before.haste && run.turn % 2 === 0) || (flags.has('haste') && run.turn % 5 === 0))
     && !before.slow
   for (const enemy of [...run.floor.enemies]) {
@@ -661,7 +683,7 @@ export function pressure(run: Run): string[] {
     ...floor.enemies.filter(e => seen(run, e) && !isNeutralKeeper(run, e)).map(e => `enemy-${e.uid}`),
     ...floor.ground.filter(p => seen(run, p)).map(p => `ground-${p.x}-${p.y}`),
     ...floor.traps.filter(p => p.shown && seen(run, p)).map(p => `trap-${p.x}-${p.y}`),
-    ...floor.chests.filter(p => seen(run, p)).map(p => `chest-${p.x}-${p.y}`),
+    ...floor.chests.filter(p => walkable(floor, p) && seen(run, p)).map(p => `chest-${p.x}-${p.y}`),
     ...(seen(run, floor.exit) ? ['exit'] : []),
     ...(floor.gate && seen(run, floor.gate) ? ['gate'] : []),
     ...(player.hp * 3 <= player.maxHp ? ['low-hp'] : []),

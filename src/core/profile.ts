@@ -4,6 +4,8 @@ import { generateFloor, item } from '../world/generate.ts'
 import { sight } from '../world/grid.ts'
 import { bound, startingIdentification } from './relic-state.ts'
 import { recordResonances } from './resonance.ts'
+import { recordSpecialFloor, type FloorPreview } from '../world/special.ts'
+import { specialFloors } from '../content/special-floors.ts'
 
 export function newProfile(): Profile {
   return {
@@ -67,7 +69,7 @@ export function canAccess(profile: Profile, kind: 'dungeon' | 'facility', entry:
     ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.unlocked.includes(`${kind}:${entry.id}`) === true)
 }
 
-export function start(profile: Profile, seed: number, dungeon: Dungeon = corridor, depth = 1): boolean {
+export function start(profile: Profile, seed: number, dungeon: Dungeon = corridor, depth = 1, preview?: FloorPreview): boolean {
   if (profile.run || !Number.isInteger(depth) || depth < 1 || depth > dungeon.floors) return false
   const { home } = profile
   const player: Player = {
@@ -84,23 +86,24 @@ export function start(profile: Profile, seed: number, dungeon: Dungeon = corrido
   const generation = { dungeon, rng: seed >>> 0, depth, serial }
   const identification = startingIdentification(dungeon, seed)
   const state = identification ? { ...generation, identification } : generation
-  const floor = generateFloor(state)
+  const floor = generateFloor(state, preview)
   const run: Run = {
     ...state, turn: 0, floorTurn: 0, player, floor, log: [],
   }
   arrive(run)
   profile.run = run
+  recordSpecialFloor(profile)
   recordResonances(profile)
   return true
 }
 
-export function enterFloor(run: Run): void {
+export function enterFloor(run: Run, preview?: FloorPreview): void {
   run.floorTurn = 0
   if (!run.identification) {
     const state = startingIdentification(run.dungeon, run.rng)
     if (state) run.identification = state
   }
-  run.floor = generateFloor(run)
+  run.floor = generateFloor(run, preview)
   arrive(run)
 }
 
@@ -109,4 +112,5 @@ function arrive(run: Run): void {
   sight(run.floor, run.player)
   run.log = [run.depth === 1 ? '足元から星灯がともる。' : run.depth === run.dungeon.floors
     ? '最深部。星門へ辿り着けば踏破。' : `${run.depth}F に降りた。`]
+  if (run.floor.special) run.log.push(specialFloors[run.floor.special.id].hint)
 }

@@ -1,11 +1,12 @@
 import Phaser from 'phaser'
 import { enemies, traps } from '../content/content.ts'
 import type { Action, Point, Run } from '../core/model.ts'
-import { distance, index, inside, same } from '../world/grid.ts'
+import { distance, index, inside, same, walkable } from '../world/grid.ts'
 import { art, itemFrame, type Atlas } from './art.ts'
 import type { CombatPlayback } from './combat-playback.ts'
 import { CombatScene } from './combat-scene.ts'
 import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
+import { specialFloors } from '../content/special-floors.ts'
 
 const TILE = 32
 const COLS = 9
@@ -30,7 +31,7 @@ class DungeonScene extends Phaser.Scene {
   constructor(private readonly select: Input, private readonly stops: () => void, private readonly locked: () => boolean) { super('dungeon') }
 
   preload() {
-    for (const key of ['walk', 'actions', 'foes', 'shopFoes', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
+    for (const key of ['walk', 'actions', 'foes', 'shopFoes', 'special', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
   }
@@ -94,6 +95,7 @@ class DungeonScene extends Phaser.Scene {
       return sprite
     }
     const overlay = this.add.graphics()
+    const specialTint = floor.special && specialFloors[floor.special.id].tint
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
         const p = { x: x + this.origin.x, y: y + this.origin.y }
@@ -103,15 +105,20 @@ class DungeonScene extends Phaser.Scene {
         const bright = floor.visible[k]
         const pattern = Math.abs((p.x * 17 + p.y * 11) % 7)
         const frame = !floor.tiles[k] ? 1 : run.depth >= 6 ? (pattern === 0 ? 2 : 3) : pattern < 2 ? 2 : 0
-        paint(p, 'tiles', frame, bright ? shopInside(run, p) ? (shopWanted(run) ? 0xc87d80 : 0xe5c79e) : undefined : 0x4b5569)
+        const tint = shopInside(run, p) ? (shopWanted(run) ? 0xc87d80 : 0xe5c79e) : specialTint
+        paint(p, 'tiles', frame, bright ? tint : 0x4b5569)
       }
     }
     const visible = (p: Point) => floor.visible[index(floor, p)] === 1
     const known = (p: Point) => floor.known[index(floor, p)] === 1
     if (known(floor.exit)) paint(floor.exit, 'tiles', run.depth === run.dungeon.floors ? 5 : 4, visible(floor.exit) ? undefined : 0x686287)
     if (floor.gate && known(floor.gate)) paint(floor.gate, 'tiles', 7, visible(floor.gate) ? undefined : 0x686287)
+    if (floor.secret && !floor.secret.opened && visible(floor.secret.entrance)) paint(floor.secret.entrance, 'special', 0)
+    if (floor.special && !floor.special.spent && (floor.special.id === 'spring' || floor.special.id === 'rest') && known(floor.start)) {
+      paint(floor.start, 'tiles', 7, specialTint).setAlpha(visible(floor.start) ? 0.65 : 0.3)
+    }
     for (const trap of floor.traps) if (trap.shown && known(trap)) paint(trap, 'tiles', traps[trap.id].art, visible(trap) ? undefined : 0x686287)
-    for (const chest of floor.chests) if (visible(chest)) paint(chest, 'tiles', 6)
+    for (const chest of floor.chests) if (walkable(floor, chest) && visible(chest)) paint(chest, 'tiles', 6)
     const drawn = new Set<number>()
     const priorities = [...floor.ground].sort((a, b) => Number(!!b.item) - Number(!!a.item))
     for (const pile of priorities) {

@@ -4,6 +4,7 @@ import type { Item, Profile } from '../core/model.ts'
 import { facilitySites } from '../world/harbor.ts'
 import { debugDungeons, debugItems, debugLimit, type DebugAction } from './actions.ts'
 import { describeResonance, resonances } from '../content/resonances.ts'
+import { specialFloors, type SpecialFloorId } from '../content/special-floors.ts'
 
 export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', resonance: '共鳴', save: 'セーブ' } as const
 export type Panel = keyof typeof panels
@@ -104,7 +105,9 @@ function world(profile: Profile) {
   const dungeon = debugDungeons.find(entry => entry.id === run?.dungeon.id) ?? debugDungeons[0]
   const move = form('floor', '指定階層へ移動', `<div class="debug-grid">
     ${select('移動先のダンジョン', 'id', options(debugDungeons.map(entry => [entry.id, entry.name]), dungeon.id))}
-    ${number('階層', 'depth', run?.depth ?? 1, 1, dungeon.floors)}</div>`, 'primary')
+    ${number('階層', 'depth', run?.depth ?? 1, 1, dungeon.floors)}</div>
+    ${select('特殊フロア', 'special', options([['', '通常抽選'], ...Object.entries(specialFloors).map(([id, value]) => [id, value.name] as const)]))}
+    <label><input type="checkbox" name="secret"> 隠し部屋の入口へ</label>`, 'primary')
   const coordinates = run ? `<div class="debug-grid">${number('X座標', 'x', undefined, 0, run.floor.width - 1, true)}
     ${number('Y座標', 'y', undefined, 0, run.floor.height - 1, true)}</div>` : ''
   const unlock = (kind: 'dungeon' | 'facility', entries: readonly { id: string; name: string }[], label: string) =>
@@ -155,7 +158,8 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'heal':
     case 'clear-status': return { type }
     case 'status': return { type, id: id as keyof typeof statusNames, turns: num('turns') }
-    case 'floor': return { type, id, depth: num('depth'), seed: crypto.getRandomValues(new Uint32Array(1))[0] }
+    case 'floor': return { type, id, depth: num('depth'), seed: crypto.getRandomValues(new Uint32Array(1))[0],
+      special: (text('special') || undefined) as SpecialFloorId | undefined, secret: values.has('secret') }
     case 'spawn':
     case 'trap': return { type, id, point: text('x') || text('y') ? { x: num('x'), y: num('y') } : undefined }
     case 'unlock': return { type, kind: text('kind') === 'facility' ? 'facility' : 'dungeon', id }

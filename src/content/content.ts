@@ -1,3 +1,5 @@
+import type { SpecialFloorId } from './special-floors.ts'
+
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
 export const statusNames: Record<Status, string> = {
   poison: '毒', sleep: '睡眠', confuse: '混乱', slow: '鈍足', haste: '倍速', regen: '再生',
@@ -22,7 +24,7 @@ export const abilityNames: Record<Ability, string> = {
 type Loot = { id: string; name: string; art: number; min: number; weight: number }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
-  sockets: number; atlas?: 'forge'
+  sockets: number; atlas?: 'forge' | 'special'
 }
 export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' }
 export type Bag = Loot & { kind: 'bag'; capacity: number }
@@ -56,6 +58,7 @@ export const relics = [
   relic('void', '終端の硝子', 18, 8, 3, [4, 4], 'leech', '水に沈めるとどこまでも暗い。', { type: 'drain', power: 21 }, 3),
   relic('aurora', '原初のプリズム', 19, 10, 5, [3, 3], 'trapward', '一番星の光から削り出された。', { type: 'sweep', power: 28 }, 1, 3),
   { ...relic('dream-beacon', '夢潮の珊瑚灯', 2, 1, 2, [3, 2], 'lucid', '眠りのレンズを珊瑚灯に収めた、夢を照らす灯。', { type: 'status', status: 'sleep', power: 5, target: 'area' }, 0, 3), atlas: 'forge' },
+  { ...relic('astrolabe', '星潮の天測盤', 1, 3, 5, [3, 3], 'ration', '潮に沈んだ空から、一番星の軌跡を拾う。', { type: 'reveal' }, 0, 3), atlas: 'special' },
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -140,6 +143,7 @@ export interface Dungeon {
   id: string; name: string; floors: number; carry: boolean; identified: boolean; boss: boolean
   requiresClear?: boolean
   identification?: IdentificationMode
+  specialFloors?: readonly SpecialFloorId[]
 }
 export const corridor: Dungeon = {
   id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, identification: 'all', boss: false,

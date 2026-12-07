@@ -7,6 +7,8 @@ import { facilitySites } from '../world/harbor.ts'
 import { revealRelic, startingIdentification } from '../core/relic-state.ts'
 import { resonances } from '../content/resonances.ts'
 import { placeDungeonShop, unpaidPrice } from '../core/dungeon-shop.ts'
+import { specialFloors, specialRules } from '../content/special-floors.ts'
+import { recordSpecialFloor, type FloorPreview } from '../world/special.ts'
 
 export const debugDungeons: readonly Dungeon[] = [
   ...dungeons,
@@ -29,7 +31,7 @@ export type DebugAction =
   | { type: 'heal' }
   | { type: 'status'; id: Status; turns: number }
   | { type: 'clear-status' }
-  | { type: 'floor'; id: string; depth: number; seed: number }
+  | ({ type: 'floor'; id: string; depth: number; seed: number } & FloorPreview)
   | { type: 'spawn' | 'trap'; id: string; point?: Point }
   | { type: 'unlock'; kind: 'dungeon' | 'facility'; id: string }
 
@@ -172,7 +174,9 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       return
     case 'floor': {
       const dungeon = debugDungeons.find(entry => entry.id === action.id)
-      if (!dungeon || !within(action.depth, 1, dungeon.floors) || !within(action.seed, 0, 0xffffffff)) return 'ダンジョンと階層を確認してください。'
+      if (!dungeon || !within(action.depth, 1, dungeon.floors) || !within(action.seed, 0, 0xffffffff) ||
+        (action.special && !Object.hasOwn(specialFloors, action.special))) return 'ダンジョン・階層・特殊フロアを確認してください。'
+      const preview = { special: action.special, secret: action.secret }
       if (run) {
         if (run.dungeon.id !== dungeon.id) {
           for (const held of run.player.inventory) delete held.unidentified
@@ -181,8 +185,20 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
           else delete run.identification
         }
         Object.assign(run, { dungeon, depth: action.depth, rng: action.seed })
-        enterFloor(run)
-      } else if (!start(profile, action.seed, dungeon, action.depth)) return '探索を開始できませんでした。'
+        enterFloor(run, preview)
+        recordSpecialFloor(profile)
+      } else if (!start(profile, action.seed, dungeon, action.depth, preview)) return '探索を開始できませんでした。'
+      const moved = profile.run!
+      const entrance = moved.floor.secret?.entrance
+      if (action.secret && entrance) {
+        const beside = directions.filter(dir => !dir.x || !dir.y).map(dir => add(entrance, dir)).find(at => vacant(moved.floor, at))
+        if (beside) {
+          Object.assign(moved.player, beside)
+          sight(moved.floor, moved.player)
+        }
+      }
+      if (action.special === 'rest') moved.player.hp = Math.max(1, moved.player.maxHp - specialRules.restRecovery)
+      if (action.special === 'spring') moved.player.stars = Math.max(0, moved.player.maxStars - specialRules.starRecovery)
       return
     }
     case 'spawn':

@@ -1,4 +1,5 @@
 import type { Ability, Dungeon, Status } from '../content/content.ts'
+import type { SpecialFloorId } from '../content/special-floors.ts'
 
 export interface Point { x: number; y: number }
 export interface Room extends Point { w: number; h: number }
@@ -31,6 +32,8 @@ export interface Floor {
   enemies: Enemy[]; ground: Ground[]; traps: Trap[]; chests: Chest[]
   known: number[]; visible: number[]; gate?: Point; returnLimit?: number
   shop?: DungeonShop
+  special?: { id: SpecialFloorId; spent?: true }
+  secret?: { entrance: Point; room: Room; opened?: true }
 }
 export interface Run {
   dungeon: Dungeon; rng: number; depth: number; turn: number; floorTurn: number; serial: number
@@ -43,6 +46,7 @@ export interface Home {
   carry: Item[]; warehouse: Item[]; gear: Player['gear']; gold: number; bank: number
   shards: number; cleared: boolean; last?: Report
   resonances?: string[]
+  exploration?: { floors: SpecialFloorId[]; secretRooms: number }
 }
 export interface Profile {
   version: 1; counter: number; home: Home; run?: Run
@@ -57,7 +61,7 @@ export type ForgeRequest =
 export type Action =
   | { type: 'move'; to: Point }
   | { type: 'attack'; target?: number }
-  | { type: 'wait' | 'pick' | 'descend' }
+  | { type: 'wait' | 'pick' | 'descend' | 'attune' }
   | { type: 'open'; at: Point }
   | { type: 'equip'; uid: number; slot: Slot }
   | { type: 'unequip'; slot: Slot }

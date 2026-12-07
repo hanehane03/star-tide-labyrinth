@@ -9,6 +9,7 @@ import { bound, isUnknown, knownErosion, relicName, revealRelic } from './core/r
 import { activeResonances, recordResonances } from './core/resonance.ts'
 import { harborPurchase, harborSale, harborStock, salePrice, shopSale } from './core/shop.ts'
 import { isNeutralKeeper, leavingWithDebt, shopBlocksReturn, shopDebt, shopOpen, shopWanted, unpaidPrice } from './core/dungeon-shop.ts'
+import { specialFloors } from './content/special-floors.ts'
 import { describeResonance, resonances, type Resonance } from './content/resonances.ts'
 import resonanceArt from './assets/resonance.webp?url'
 import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
@@ -304,7 +305,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.5.1</span><span data-save role="status"></span></footer>
+      <footer><span>v0.5.2</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -337,8 +338,11 @@ function renderBoard() {
   if (mini) miniMap(mini, run)
 }
 function updateRun(run: Run) {
-  app.querySelector('.dungeon-name')!.textContent = run.dungeon.name
   const { player: p, floor } = run
+  const special = floor.special && specialFloors[floor.special.id]
+  const title = app.querySelector('.dungeon-name')!
+  title.textContent = special?.name ?? run.dungeon.name
+  title.setAttribute('title', special?.hint ?? run.dungeon.name)
   const health = Math.max(0, p.hp)
   const hp = Math.ceil(health / p.maxHp * 100)
   const stars = Math.ceil(p.stars / p.maxStars * 100)
@@ -362,6 +366,9 @@ function updateRun(run: Run) {
   const gate = floor.gate && same(floor.gate, p)
   const price = loot && unpaidPrice(run, loot.uid)
   const shop = shopOpen(run) ? button(shopDebt(run) ? `店 · 未払い ${shopDebt(run)}` : '道具屋', 'dungeon-shop', 'context-button') : ''
+  const restore = !floor.special?.spent && same(floor.start, p) && (floor.special?.id === 'spring' || floor.special?.id === 'rest')
+    ? button(floor.special.id === 'spring' ? '星力を補う' : '休息する', 'attune', 'context-button',
+      floor.special.id === 'spring' ? p.stars >= p.maxStars : p.hp >= p.maxHp) : ''
   const passage = exit ? button(final ? '踏破する' : '階段を降りる', 'stairs', 'context-button passage-button')
     : gate ? button('帰還する', 'gate', 'context-button passage-button') : ''
   if (sleeping) {
@@ -380,6 +387,8 @@ function updateRun(run: Run) {
     context.innerHTML = `<span>${enemyIcon(def)}${target.awake ? def.name : '宝箱'} ${target.awake ? `<small>HP ${target.hp}/${def.hp}</small>` : ''}</span><div class="context-actions">${button('詳細', 'enemy', 'context-button')}${shop}</div>`
   } else if (shop) {
     context.innerHTML = `<span>${status || '灯商いの店'}</span>${shop}`
+  } else if (restore) {
+    context.innerHTML = `<span>${special?.name}</span>${restore}`
   } else if (status) {
     context.innerHTML = `<span class="ailment">${status}</span>`
   } else {
@@ -470,6 +479,10 @@ async function mapPoint(point: Point) {
     return
   }
   if (same(p, point)) { showStatus(); return }
+  if (floor.secret && !floor.secret.opened && same(floor.secret.entrance, point) && floor.visible[index(floor, point)]) {
+    toast('壁に星の刻印がある。近くで素振りすると調べられる。')
+    return
+  }
   if (!inspectable(run, point) || !walkable(floor, point)) return
   const enemy = floor.enemies.find(value => same(value, point) && floor.visible[index(floor, point)])
   if (enemy) {
@@ -1220,6 +1233,7 @@ async function command(raw: string) {
       return
     }
     case 'wait': closeSheet(); await perform({ type: 'wait' }); return
+    case 'attune': closeSheet(); await perform({ type: 'attune' }); return
     case 'dungeon-shop': showDungeonShop(arg === 'sell'); return
     case 'dungeon-pay':
       if (sheetKind !== 'dungeon-shop') return

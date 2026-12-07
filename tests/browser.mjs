@@ -1090,6 +1090,51 @@ try {
     await context.close()
     console.log('320×640 迷宮の道具屋の未払い表示・精算・売却・保存再開・通常セーブの分離')
   }
+  {
+    const { page, context } = await open(390, 844)
+    const normal = await read(page)
+    const dialog = page.getByRole('dialog')
+    const press = (name, scope = dialog) => scope.getByRole('button', { name, exact: true }).tap()
+    const debugRun = async () => (await read(page, 'star-tide-labyrinth-debug')).current
+    const tools = async (tab) => {
+      await press('設定', page)
+      await press('デバッグモード')
+      await press(tab)
+    }
+    await enterHarbor(page)
+    await press('設定', page)
+    await press('デバッグモード')
+    await press('デバッグ用セーブを開く')
+    await press('場所')
+    await dialog.getByLabel('階層', { exact: true }).fill('3')
+    await dialog.getByLabel('特殊フロア', { exact: true }).selectOption('spring')
+    await press('指定階層へ移動')
+    await readyBoard(page)
+    await page.getByText('星力の泉', { exact: true }).first().waitFor()
+    await press('星力を補う', page)
+    await page.getByText('星力の泉で星力を補った。', { exact: true }).waitFor()
+    assert.ok((await debugRun()).run.floor.special.spent)
+    await tools('場所')
+    await dialog.getByLabel('隠し部屋の入口へ').check()
+    await press('指定階層へ移動')
+    await readyBoard(page)
+    const { floor, player, turn: t } = (await debugRun()).run
+    assert.ok(floor.secret && !floor.secret.opened)
+    const at = floor.secret.entrance
+    await tapBoard(page, at.x - player.x + 4, at.y - player.y + 5)
+    await page.getByText(/近くで素振り/).waitFor()
+    await layout(page, 390, 844)
+    await page.screenshot({ path: '.qa/secret-wall-390.png' })
+    await page.locator('#commands [data-cmd="attack"]').tap()
+    await turn(page, t + 1)
+    assert.ok((await debugRun()).run.floor.secret.opened)
+    await page.reload()
+    await readyBoard(page)
+    assert.equal((await debugRun()).home.exploration.secretRooms, 1)
+    assert.deepEqual(await read(page), normal)
+    await context.close()
+    console.log('390×844 星力の泉の一度きりの回復・壁の刻印・隠し部屋の開放と保存再開')
+  }
   if (process.env.LABYRINTH_LEGACY_SAVE) {
     const { page, context } = await open(390, 844)
     const legacy = JSON.parse(readFileSync(process.env.LABYRINTH_LEGACY_SAVE, 'utf8'))
