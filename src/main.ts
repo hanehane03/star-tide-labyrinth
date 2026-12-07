@@ -1,0 +1,679 @@
+import './ui/style.css'
+import { abilityNames, balance, corridor, enemies, items, rarities, statusNames, type Effect } from './content/content.ts'
+import { slots, slotNames, type Action, type Item, type Point, type Profile, type Run, type Slot } from './core/model.ts'
+import { capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
+import { applyAction, pressure, stats } from './core/turn.ts'
+import { Conflict, decode, load, openStore, save, slotCount } from './save/store.ts'
+import { add, canStep, directions, distance, index, offset, safePath, same, walkable } from './world/grid.ts'
+import { Soundtrack } from './audio/music.ts'
+import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
+import { art, icon, itemIcon } from './ui/art.ts'
+import thirdParty from './assets/third-party.txt?raw'
+
+const app = document.querySelector<HTMLElement>('#app')!
+document.body.style.setProperty('--nebula', `url('${art.nebula}')`)
+const sheet = document.querySelector<HTMLDialogElement>('#sheet')!
+const sound = new Soundtrack()
+const boardHost = document.createElement('div')
+boardHost.className = 'board-host'
+const arrows = ['↓', '↘', '→', '↗', '↑', '↖', '←', '↙']
+const labels = ['南', '南東', '東', '北東', '北', '北西', '西', '南西']
+const asciiPad = [5, 4, 3, 6, -1, 2, 7, 0, 1]
+const esc = (value: string) => value.replace(/[&<>"']/g, char =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
+const button = (name: string, command: string, classes = '', disabled = false) =>
+  `<button type="button" data-cmd="${command}" class="${classes}" ${disabled ? 'disabled' : ''}>${name}</button>`
+
+let profile = newProfile()
+let db: IDBDatabase | undefined
+let revision = 0
+let currentSlot = 1
+let busy = true
+let selected: number | undefined
+let lastMode = ''
+let updateBoard: ReturnType<typeof createBoard> | undefined
+let travel: Point[] = []
+let timer: ReturnType<typeof setTimeout> | undefined
+let aim: { uid: number; type: 'throw' | 'shot' } | undefined
+let sheetKind = ''
+let notice = ''
+let storageStatus = 'セーブを確認中'
+let flash: { action: Action['type']; hurt: boolean } | undefined
+const shopSlots = slots.filter(slot => slot !== 'bag')
+
+function stop() {
+  clearTimeout(timer)
+  timer = undefined
+  travel = []
+}
+function closeSheet() {
+  if (sheet.open) sheet.close()
+  sheetKind = ''
+}
+function modal(name: string, content: string, kind = 'detail') {
+  stop()
+  sheetKind = kind
+  sheet.innerHTML = `<header><h2 id="dialog-title">${name}</h2>${button('×', 'close', 'close')}</header><div class="sheet-body">${content}</div>`
+  sheet.setAttribute('aria-labelledby', 'dialog-title')
+  if (!sheet.open) sheet.showModal()
+  sheet.querySelector('.sheet-body')!.scrollTop = 0
+  renderBoard()
+}
+function confirm(name: string, message: string, command: string, label: string, danger = false) {
+  modal(name, `<p>${message}</p><div class="button-row">${button('取消', 'close')}${button(label, command, danger ? 'danger' : 'primary')}</div>`)
+}
+function toast(message: string) {
+  notice = message
+  render()
+}
+function statusLine() {
+  const line = app.querySelector<HTMLElement>('[data-save]')
+  if (line) line.textContent = notice || storageStatus
+}
+function loadSlotNumber() {
+  try {
+    const n = Number(localStorage.getItem('star-tide-labyrinth-slot'))
+    return n >= 1 && n <= slotCount ? n : 1
+  } catch { return 1 }
+}
+
+async function loadSlot(slot: number) {
+  if (!db) return
+  const snapshot = await load(db, slot)
+  profile = snapshot.profile
+  revision = snapshot.revision
+  currentSlot = slot
+  try { localStorage.setItem('star-tide-labyrinth-slot', String(slot)) } catch { /* IndexedDB remains active. */ }
+  selected = undefined
+  aim = undefined
+  notice = ''
+  storageStatus = snapshot.recovered ? '直前のセーブから復旧' : 'オートセーブ'
+}
+async function commit(
+  edit: (candidate: Profile) => boolean,
+  cue?: Parameters<Soundtrack['play']>[0],
+  action?: Action['type'],
+) {
+  if (busy) return false
+  const next = structuredClone(profile)
+  if (!edit(next)) return false
+  const old = profile.run
+  busy = true
+  try {
+    next.counter++
+    if (db) revision = await save(db, currentSlot, next, revision)
+    profile = next
+    notice = ''
+    if (action) flash = { action, hurt: !!(old && next.run && next.run.player.hp < old.player.hp) }
+    if (db) storageStatus = 'オートセーブ'
+    if (selected !== undefined && !profile.run?.floor.enemies.some(enemy => enemy.uid === selected)) selected = undefined
+    sound.sync(!!profile.run, profile.settings)
+    if (!profile.run && old && profile.home.last) sound.play(profile.home.last.outcome)
+    else if (old && next.run && old.depth !== next.run.depth) sound.play('floor')
+    else if (old && next.run && old.player.level < next.run.player.level) sound.play('level')
+    else if (cue) sound.play(cue)
+    if (!profile.run || !old || old.depth !== profile.run.depth) {
+      stop()
+      selected = undefined
+      aim = undefined
+    }
+    return true
+  } catch (error) {
+    stop()
+    try {
+      if (error instanceof Conflict) {
+        closeSheet()
+        await loadSlot(currentSlot)
+        notice = '別タブの最新セーブに切り替えました。'
+      } else notice = '保存できませんでした。操作は確定していません。'
+    } catch { notice = 'セーブを読み込めませんでした。' }
+    return false
+  } finally {
+    busy = false
+    render()
+  }
+}
+function perform(action: Action, quiet = false) {
+  const cue = action.type === 'move' ? 'move' : action.type === 'attack' || action.type === 'shot' || action.type === 'throw'
+    ? 'attack' : action.type === 'wait' ? undefined : 'item'
+  return commit(next => applyAction(next, action), cue, action.type).then(ok => {
+    if (!ok && !quiet && !notice && !busy) toast(profile.run?.player.statuses.sleep ? 'ミオは眠っている。足踏みで目を覚ます。' : 'その操作はできません。')
+    return ok
+  })
+}
+
+function renderHome() {
+  const { home, settings } = profile
+  const report = home.last
+  const result = report && {
+    clear: ['回廊を踏破', `星片 ＋${report.shards} ・ 持ち帰り ${report.items}点`],
+    return: ['星門へ帰還', `持ち帰り ${report.items}点 ・ 星貨 ＋${report.gold}`],
+    death: ['探索は途絶えた', `${report.depth}F ・ 所持品と星貨を失った`],
+  }[report.outcome]
+  app.innerHTML = `<section class="hub" style="--gate:url('${art.gate}');--portrait:url('${art.portrait}')">
+    <header class="hub-bar"><span class="save-slot">セーブ ${currentSlot}</span>${button(icon('facilities', 2) + '設定', 'settings', 'utility')}</header>
+    <div class="hub-title"><div class="logo-text">星潮迷宮</div><img src="${art.logo}" alt="" class="title-logo"></div>
+    <div class="hub-bottom">
+      ${result ? `<aside class="result ${report!.outcome}"><strong>${result[0]}</strong><span>${result[1]}</span></aside>` : ''}
+      <section class="hub-card">
+        <div class="hub-info"><i class="mio-portrait" aria-hidden="true"></i>
+          <div><h1>${corridor.name}</h1><p>全10階層 <span>·</span> 持込可</p></div>
+          <div class="currencies"><span><i class="shard"></i>${home.shards} <small>星片</small></span><span>${icon('supplies', 15)}${home.gold} <small>星貨</small></span></div>
+        </div>
+        ${button('星門をくぐる <span aria-hidden="true">›</span>', 'depart', 'enter primary', busy)}
+        <div class="hub-actions">${button(icon('facilities', 1) + '手荷物', 'bag')}${button(icon('facilities', 0) + '倉庫', 'warehouse')}${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
+      </section>
+      <footer><span>v0.1.0</span><span data-save role="status"></span></footer>
+    </div>
+  </section>`
+  statusLine()
+}
+
+function mountRun() {
+  app.innerHTML = `<section class="expedition">
+    <header class="run-header"><div class="dungeon-name">${corridor.name}</div><div class="run-tools">${button('履歴', 'log', 'utility')}${button('設定', 'settings', 'utility')}</div></header>
+    <div class="stats-bar" id="hud"></div>
+    <section class="play-window" aria-label="探索">
+      <div class="map-frame"></div>
+      <button class="mini" data-cmd="map" aria-label="地図を拡大"><canvas width="87" height="69" aria-hidden="true"></canvas></button>
+    </section>
+    <div class="map-context" id="context"></div>
+    <p class="run-log" id="latest" role="status"></p>
+    <div id="pad"></div>
+    <nav class="command-bar" id="commands" aria-label="行動"></nav>
+    <footer><span id="turn"></span><span data-save role="status"></span></footer>
+  </section>`
+  app.querySelector('.map-frame')!.append(boardHost)
+  if (!updateBoard) updateBoard = createBoard(boardHost, point => void mapPoint(point), () => { stop(); renderBoard() })
+}
+function renderBoard() {
+  if (!profile.run || !updateBoard) return
+  updateBoard({ run: profile.run, route: travel, selected, action: flash?.action, hurt: flash?.hurt })
+  flash = undefined
+  const mini = app.querySelector<HTMLCanvasElement>('.mini canvas')
+  if (mini) miniMap(mini, profile.run)
+}
+function updateRun(run: Run) {
+  const { player: p, floor } = run
+  const hp = Math.ceil(p.hp / p.maxHp * 100)
+  const stars = Math.ceil(p.stars / p.maxStars * 100)
+  const hud = app.querySelector('#hud')!
+  hud.innerHTML = `<button class="metric floor" data-cmd="status"><strong>${run.depth}<small>F</small></strong><span>Lv.${p.level} ミオ</span></button>
+  <div class="metric meter"><div><span>HP</span><strong>${p.hp}<small> / ${p.maxHp}</small></strong></div><i><b class="${hp <= 33 ? 'low' : ''}" style="width:${hp}%"></b></i></div>
+  <div class="metric meter star"><div><span>星力</span><strong>${p.stars}<small> / ${p.maxStars}</small></strong></div><i><b class="${stars <= 15 ? 'low' : ''}" style="width:${stars}%"></b></i></div>`
+  const target = floor.enemies.find(enemy => enemy.uid === selected && floor.visible[index(floor, enemy)])
+  if (!target) selected = undefined
+  const status = Object.keys(p.statuses).map(key => statusNames[key as keyof typeof statusNames]).join('・')
+  const context = app.querySelector('#context')!
+  const here = floor.ground.find(pile => same(pile, p))
+  if (aim) {
+    context.innerHTML = `<span>${aim.type === 'shot' ? '星弾' : '投擲'}の方向を選ぶ</span>${button('取消', 'cancel-aim', 'context-button')}`
+  } else if (same(floor.exit, p)) {
+    context.innerHTML = `<span>${run.depth === run.dungeon.floors ? '最深部の星門' : '下り階段'}</span>${button(run.depth === run.dungeon.floors ? '踏破する' : '降りる', 'stairs', 'context-button')}`
+  } else if (floor.gate && same(floor.gate, p)) {
+    context.innerHTML = `<span>帰還星門</span>${button('持ち帰る品を選ぶ', 'gate', 'context-button')}`
+  } else if (standingOnLoot(run)) {
+    const def = here?.item && items[here.item.id]
+    const swap = !!def && p.inventory.length >= capacity(p.inventory, p.gear) &&
+      !floor.ground.some(pile => pile.gold && same(pile, p))
+    context.innerHTML = `<span>${def ? itemIcon(def) + def.name : '星貨'}</span>${button(swap ? '交換' : '拾う', swap ? 'bag' : 'pick', 'context-button')}`
+  } else if (target) {
+    const def = enemies[target.id]
+    context.innerHTML = `<span>${icon('foes', def.art)}${target.awake ? def.name : '宝箱'} ${target.awake ? `<small>HP ${target.hp}/${def.hp}</small>` : ''}</span>${button('詳細', 'enemy', 'context-button')}`
+  } else if (status) {
+    context.innerHTML = `<span class="ailment">${status}</span>`
+  } else {
+    context.innerHTML = `<span>${travel.length ? '移動中' : '床をタップして移動'}</span>`
+  }
+  app.querySelector('#latest')!.textContent = run.log.at(-1) ?? ''
+  app.querySelector('#turn')!.textContent = `${run.turn}ターン · 星貨 ${p.gold}`
+  const pad = app.querySelector('#pad')!
+  pad.innerHTML = (aim || profile.settings.pad) ? `<div class="pad" aria-label="方向">${asciiPad.map(n => n === -1
+    ? button('·', 'wait', '', !!aim)
+    : `<button data-cmd="dir:${n}" aria-label="${labels[n]}">${arrows[n]}</button>`).join('')}</div>` : ''
+  app.querySelector('#commands')!.innerHTML =
+    button(`${icon('loot', 20)}<span>道具</span>`, 'bag') + button(`${icon('tiles', 0)}<span>足踏み</span>`, 'wait') +
+    button(`${icon('supplies', 12)}<span>星弾</span>`, 'shots') +
+    button(`${icon('loot', 0)}<span>${target ? '攻撃' : '素振り'}</span>`, 'attack', 'attack', !!target && !canStep(floor, p, target))
+  renderBoard()
+}
+function render() {
+  const mode = profile.run ? 'run' : 'home'
+  if (profile.run) {
+    if (lastMode !== mode) mountRun()
+    updateRun(profile.run)
+  } else renderHome()
+  lastMode = mode
+  statusLine()
+}
+
+async function march() {
+  timer = undefined
+  const before = profile.run
+  if (!before || sheet.open || busy || document.hidden || !travel.length) {
+    stop()
+    render()
+    return
+  }
+  const to = travel.shift()!
+  const known = new Set(pressure(before))
+  const ok = await perform({ type: 'move', to }, true)
+  const after = profile.run
+  if (!ok || !after || !same(to, after.player) || after.player.hp < before.player.hp ||
+    Object.keys(after.player.statuses).length > 0 || pressure(after).some(key => !known.has(key)) ||
+    after.player.hp * 3 <= after.player.maxHp || after.player.stars <= 15 ||
+    standingOnLoot(after) || same(after.player, after.floor.exit) ||
+    after.floor.traps.some(trap => trap.shown && same(trap, after.player)) ||
+    (after.floor.gate && same(after.player, after.floor.gate)) || !travel.length) {
+    stop()
+    render()
+    return
+  }
+  timer = setTimeout(() => void march(), 155)
+}
+
+async function mapPoint(point: Point) {
+  if (travel.length || timer !== undefined) { stop(); render(); return }
+  if (busy || sheet.open || !profile.run) return
+  const run = profile.run
+  const { player: p, floor } = run
+  if (aim) {
+    const d = distance(p, point)
+    if (d && (p.x === point.x || p.y === point.y || Math.abs(p.x - point.x) === Math.abs(p.y - point.y))) {
+      await direction(offset(p, point))
+    }
+    return
+  }
+  if (same(p, point)) { showStatus(); return }
+  if (!inspectable(run, point) || !walkable(floor, point)) return
+  const enemy = floor.enemies.find(value => same(value, point) && floor.visible[index(floor, point)])
+  if (enemy) {
+    selected = enemy.uid
+    render()
+    return
+  }
+  const chest = floor.chests.find(value => same(value, point) && floor.visible[index(floor, point)])
+  if (chest && canStep(floor, p, chest)) {
+    confirm('宝箱', '宝箱を開けますか？', `open:${chest.x}:${chest.y}`, '開ける')
+    return
+  }
+  if (canStep(floor, p, point)) {
+    await perform({ type: 'move', to: point })
+    return
+  }
+  if (!profile.settings.pad && distance(p, point) > 1 && !Object.keys(p.statuses).length &&
+    p.hp * 3 > p.maxHp && p.stars > 15 && !floor.enemies.some(value => value.awake && floor.visible[index(floor, value)])) {
+    travel = safePath(floor, p, point)
+    if (travel.length) { renderBoard(); await march() }
+  }
+}
+async function direction(to: Point) {
+  if (busy || !profile.run) return
+  if (aim) {
+    const pending = aim
+    aim = undefined
+    await perform({ type: pending.type, uid: pending.uid, direction: to })
+    render()
+  } else {
+    await perform({ type: 'move', to: add(profile.run.player, to) }, true)
+  }
+}
+function showStatus() {
+  if (!profile.run) return
+  const p = profile.run.player
+  const s = stats(p)
+  const gear = slots.map(slot => {
+    const equipped = p.inventory.find(item => item.uid === p.gear[slot])
+    return `<div class="stat-row"><span>${slotNames[slot]}</span><strong>${equipped ? items[equipped.id].name : '–'}</strong></div>`
+  }).join('')
+  modal('ミオ', `<div class="character-head"><i class="mio-portrait" style="--portrait:url('${art.portrait}')" aria-hidden="true"></i>
+    <div><strong>Lv.${p.level}</strong><p>経験値 ${p.xp} / ${s.needXp}</p></div></div>
+    <div class="stat-grid"><div>攻撃 <strong>${s.attack}</strong></div><div>防御 <strong>${s.defense}</strong></div></div>${gear}
+    ${Array.from(s.passives).map(flag => `<p class="muted">${abilityNames[flag]}</p>`).join('')}`)
+}
+function itemName(value: Item) {
+  const def = items[value.id]
+  if (def.kind === 'relic') return def.name + (value.upgrade >= 0 ? ' ＋' : ' −') + Math.abs(value.upgrade)
+  if (def.kind === 'supply' && def.charges) return def.name + ' ×' + value.charges
+  return def.name
+}
+function inventory() { return profile.run?.player.inventory ?? profile.home.carry }
+function currentGear() { return profile.run?.player.gear ?? profile.home.gear }
+function itemRow(value: Item, command: string, extra = '') {
+  const def = items[value.id]
+  return button(`${itemIcon(def)}<span class="row-name">${itemName(value)}</span>${extra}`, command, 'item-row')
+}
+function showBag(shot = false) {
+  const gear = currentGear()
+  const owned = inventory()
+  const shown = shot ? owned.filter(value => {
+    const def = items[value.id]
+    return def.kind === 'supply' && def.effect.type === 'shot'
+  }) : owned
+  modal(shot ? '星弾' : '道具', `<div class="sheet-summary"><span>${owned.length} / ${capacity(owned, gear)} 枠</span>
+    ${shot ? button('道具一覧', 'bag', 'utility') : ''}</div>
+    <div class="item-list">${shown.map(value => {
+      const slot = slots.find(key => gear[key] === value.uid)
+      return itemRow(value, shot ? `aim:shot:${value.uid}` : `item:${value.uid}`, slot ? `<small>${slotNames[slot]}</small>` : '')
+    }).join('') || `<p class="muted">${shot ? '星弾を持っていません。' : '道具はありません。'}</p>`}</div>`)
+}
+function describe(effect: Effect): string {
+  switch (effect.type) {
+    case 'strike': return `隣接する敵1体に ${effect.power} ダメージ。`
+    case 'sweep': return `隣接する敵すべてに ${effect.power} ダメージ。`
+    case 'heal': return `HPを ${effect.power} 回復。`
+    case 'drain': return `敵に ${effect.power} ダメージを与えて自身のHPを回復。`
+    case 'food': return `星力を ${effect.power} 回復。`
+    case 'guard': return `短時間、防御が ${effect.power} 上がる。`
+    case 'warp': return '離れた部屋へ転移する。'
+    case 'reveal': return 'この階の地形と罠を発見する。'
+    case 'cure': return '状態異常を解除する。'
+    case 'status': return `${{ self: 'ミオ', enemy: '隣接する敵', area: '周囲の敵' }[effect.target]}に${effect.power}ターンの${statusNames[effect.status]}。`
+    default: return ''
+  }
+}
+function showItem(uid: number) {
+  const value = inventory().find(entry => entry.uid === uid)
+  if (!value) return
+  const def = items[value.id]
+  const gear = currentGear()
+  const slot = slots.find(key => gear[key] === uid)
+  const powers = def.kind === 'relic'
+    ? `<p>${rarities[def.rarity]} · ${def.lore}</p><div class="stat-grid"><div>攻撃 <strong>${def.attack + value.upgrade}</strong></div><div>防御 <strong>${def.defense + value.upgrade}</strong></div></div>
+    <dl><dt>装備効果</dt><dd>${abilityNames[def.passive]}</dd><dt>発動</dt><dd>${describe(def.effect)} ${value.upgrade === 0 ? '発動すると消滅します。' : value.upgrade < 0 ? '強化値が負のため発動できません。' : '強化値を1消費。'}</dd></dl>`
+    : def.kind === 'supply' ? `<p>${def.label}</p>` : `<p>所持上限を ${def.capacity} 枠に拡張。</p>`
+  const equip = (def.kind === 'relic' ? shopSlots : def.kind === 'bag' ? ['bag'] as const : []).map(key => {
+    const previous = inventory().find(entry => entry.uid === gear[key])
+    const oldDef = previous && items[previous.id]
+    const delta = def.kind === 'relic' && (key === 'attack' || key === 'defense')
+      ? def[key] + value.upgrade - (oldDef?.kind === 'relic' ? oldDef[key] + previous!.upgrade : 0) : undefined
+    const note = delta ? ` ${delta > 0 ? '+' : '−'}${Math.abs(delta)}` : ''
+    return slot === key ? button(slotNames[key] + 'を外す', `unequip:${key}`)
+      : button(slotNames[key] + 'に装備' + note, `equip:${uid}:${key}`)
+  }).join('')
+  const carried = profile.run
+  const use = carried && def.kind !== 'bag' ? (
+    def.effect.type === 'shot' ? button('星弾を構える', `aim:shot:${uid}`, 'primary') :
+    button(def.kind === 'relic' ? '発動' : '使う', `use-menu:${uid}`, 'primary', def.kind === 'relic' && value.upgrade < 0)
+  ) : ''
+  modal(itemName(value), `<div class="item-detail">${itemIcon(def)}<div>${powers}</div></div>
+    ${equip ? `<div class="button-row">${equip}</div>` : ''}
+    <div class="button-row">${use}${carried ? button('投げる', `throw-confirm:${uid}`) + button('置く', `drop-confirm:${uid}`) +
+    (standingOnLoot(carried) && carried.floor.ground.some(value => value.item && same(value, carried.player)) ? button('足元と交換', `swap-confirm:${uid}`) : '') : ''}
+    ${button('一覧へ', 'bag')}</div>`)
+}
+function showWarehouse(deposit = true) {
+  const { home } = profile
+  const values = deposit ? home.carry : home.warehouse
+  modal('倉庫', `<div class="sheet-summary"><span>保管 ${home.warehouse.length} / ${balance.warehouseCapacity}</span><span>預金 ${home.bank} 星貨</span></div>
+    <div class="button-row tab-row">${button('預ける', 'warehouse', deposit ? 'primary' : '')}${button('取り出す', 'withdraw-list', deposit ? '' : 'primary')}
+    ${button('星貨', 'bank')}</div><div class="item-list">${values.map(value =>
+      itemRow(value, `transfer:${value.uid}:${deposit ? 1 : 0}`, `<small>${deposit ? '預ける' : '取り出す'}</small>`)).join('') ||
+      '<p class="muted">品はありません。</p>'}</div>`, 'warehouse')
+}
+function showMap() {
+  if (!profile.run) return
+  modal('地図', `<canvas class="map-large" role="img" aria-label="発見済みのマス" width="200"></canvas>
+   <div class="legend"><span style="--dot:#e8fcf7">ミオ</span><span style="--dot:#e4bd70">道具</span>
+   <span style="--dot:#ec7a91">敵</span><span style="--dot:#aff39f">階段</span><span style="--dot:#b98acd">罠</span></div>`)
+  miniMap(sheet.querySelector('canvas')!, profile.run)
+}
+function showSettings() {
+  const { settings } = profile
+  modal('設定', `<div class="stat-row"><span>BGM・効果音</span>${button(settings.sound ? 'オン' : 'オフ', 'sound')}</div>
+    <label class="stat-row">BGM音量 <input type="range" min="0" max="100" value="${settings.music}" data-volume="music"></label>
+    <label class="stat-row">効果音量 <input type="range" min="0" max="100" value="${settings.effects}" data-volume="effects"></label>
+    <div class="stat-row"><span>移動操作</span>${button(settings.pad ? 'テンキー表示' : 'タップ移動', 'toggle-pad')}</div>
+    <p class="muted">敵をタップして選択し、攻撃で一手進みます。地図はスワイプで見渡せます。</p>
+    ${profile.run ? '' : `<div class="button-row">${Array.from({ length: slotCount }, (_, i) => button(`セーブ ${i + 1}`, `slot:${i + 1}`, i + 1 === currentSlot ? 'primary' : '', !db)).join('')}</div>
+    <div class="button-row">${button('バックアップ出力', 'export')}${button('復元', 'import', '', !db)}<input type="file" accept=".json,application/json" id="import-file" hidden></div>`}
+    <div class="stat-row"><span class="muted">${esc(storageStatus)}</span>${button('ライセンス', 'licenses', 'utility')}</div>`, 'settings')
+}
+function showGate() {
+  const run = profile.run
+  if (!run || !run.floor.gate || !same(run.floor.gate, run.player)) return
+  modal('帰還星門', `<p>最大 ${run.floor.returnLimit} 点を選べます。選ばない品は迷宮に残ります。</p>
+    <div class="item-list">${inventory().map(value => `<label class="item-row">${itemIcon(items[value.id])}<span class="row-name">${itemName(value)}</span><input type="checkbox" value="${value.uid}" aria-label="${itemName(value)}"></label>`).join('')}</div>
+    <div class="button-row">${button('取消', 'close')}${button('選んだ品で帰還', 'return-gate', 'primary')}</div>`)
+}
+function showUse(uid: number) {
+  const value = inventory().find(entry => entry.uid === uid)
+  if (!value) return
+  const def = items[value.id]
+  if (def.kind === 'bag') return
+  const effect = def.effect
+  if (effect.type === 'upgrade') {
+    const gear = currentGear()
+    modal('どの装備を強化する？', `<div class="item-list">${shopSlots.map(key => {
+      const worn = inventory().find(entry => entry.uid === gear[key])
+      return worn ? itemRow(worn, `use:${uid}:${key}`, `<small>${slotNames[key]}</small>`) : ''
+    }).join('') || '<p class="muted">先に遺物を装備してください。</p>'}</div>`)
+  } else if (effect.type === 'return') {
+    confirm('星門へ帰還', '残りの道具と星貨をすべて持ち帰ります。', `use:${uid}`, '帰還')
+  } else if (def.kind === 'relic' && value.upgrade === 0) {
+    confirm('遺物を発動', `${def.name}は発動すると消滅します。`, `use:${uid}`, '発動', true)
+  } else {
+    closeSheet()
+    void perform({ type: 'use', uid, target: selected })
+  }
+}
+function download() {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(profile, null, 2)], { type: 'application/json' }))
+  link.download = `star-tide-labyrinth-${currentSlot}.json`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1500)
+}
+
+async function command(raw: string) {
+  sound.unlock()
+  sound.sync(!!profile.run, profile.settings)
+  if (busy) return
+  const [cmd, arg, extra] = raw.split(':')
+  const uid = Number(arg)
+  const wasSettings = sheetKind === 'settings'
+  stop()
+  switch (cmd) {
+    case 'close': closeSheet(); render(); return
+    case 'depart': {
+      closeSheet()
+      const seed = crypto.getRandomValues(new Uint32Array(1))[0]
+      await commit(next => start(next, seed), 'floor')
+      return
+    }
+    case 'bag': aim = undefined; showBag(); return
+    case 'shots': showBag(true); return
+    case 'map': showMap(); return
+    case 'status': showStatus(); return
+    case 'settings': showSettings(); return
+    case 'licenses': modal('ライセンス', `<pre class="notices">${esc(thirdParty)}</pre>`); return
+    case 'item': showItem(uid); return
+    case 'warehouse': showWarehouse(); return
+    case 'withdraw-list': showWarehouse(false); return
+    case 'bank':
+      modal('星貨の預金', `<div class="stat-row">手持ち <strong>${profile.home.gold}</strong></div><div class="stat-row">預金 <strong>${profile.home.bank}</strong></div>
+        <div class="button-row">${button('全額預ける', 'bank-deposit', 'primary', !profile.home.gold)}${button('全額引き出す', 'bank-out', '', !profile.home.bank)}</div>`)
+      return
+    case 'bank-deposit':
+    case 'bank-out':
+      await commit(next => {
+        if (next.run) return false
+        if (cmd === 'bank-deposit') { next.home.bank += next.home.gold; next.home.gold = 0 }
+        else { next.home.gold += next.home.bank; next.home.bank = 0 }
+        return true
+      })
+      showWarehouse()
+      return
+    case 'transfer': {
+      if (!await commit(next => !next.run && transfer(next.home, uid, extra === '1'))) toast('空き枠を確認してください。')
+      showWarehouse(extra === '1')
+      return
+    }
+    case 'log':
+      if (profile.run) modal('行動履歴', `<ol class="history">${profile.run.log.map(line => `<li>${esc(line)}</li>`).join('')}</ol>`)
+      return
+    case 'enemy': {
+      const enemy = profile.run?.floor.enemies.find(value => value.uid === selected)
+      if (!enemy) return
+      const def = enemies[enemy.id]
+      modal(enemy.awake ? def.name : '宝箱', enemy.awake
+        ? `<div class="item-detail">${icon('foes', def.art)}<p>${def.hint} HP ${enemy.hp} / ${def.hp}</p></div>`
+        : '<p>ふたの金具が微かに動いた。</p>')
+      return
+    }
+    case 'wait': closeSheet(); await perform({ type: 'wait' }); return
+    case 'pick': closeSheet(); await perform({ type: 'pick' }); return
+    case 'dir': await direction(directions[uid]); return
+    case 'attack': closeSheet(); await perform({ type: 'attack', target: selected }); return
+    case 'open': closeSheet(); await perform({ type: 'open', at: { x: uid, y: Number(extra) } }); return
+    case 'stairs': {
+      const clear = profile.run?.depth === profile.run?.dungeon.floors
+      confirm(clear ? '最深部の星門' : '下り階段',
+        clear ? '星門を通ると探索を踏破し、星片を獲得します。' : '次の階から、この階には戻れません。',
+        'descend', clear ? '踏破する' : '降りる')
+      return
+    }
+    case 'descend': closeSheet(); await perform({ type: 'descend' }); return
+    case 'gate': showGate(); return
+    case 'return-gate': {
+      const chosen = [...sheet.querySelectorAll<HTMLInputElement>('input:checked')].map(input => Number(input.value))
+      if (chosen.length > (profile.run?.floor.returnLimit ?? 0)) {
+        sheet.querySelector('p')!.textContent = '選択数が上限を超えています。'
+        return
+      }
+      closeSheet()
+      await perform({ type: 'gate', chosen })
+      return
+    }
+    case 'equip':
+    case 'unequip': {
+      const slot = (cmd === 'equip' ? extra : arg) as Slot
+      const action: Action = cmd === 'equip' ? { type: 'equip', uid, slot } : { type: 'unequip', slot }
+      if (profile.run) {
+        closeSheet()
+        await perform(action)
+      } else {
+        const ok = await commit(next => {
+          const gear = changeGear(next.home.carry, next.home.gear, cmd === 'equip' ? uid : undefined, slot)
+          if (!gear) return false
+          next.home.gear = gear
+          return true
+        })
+        if (!ok) toast('装備変更後の空き枠を確認してください。')
+        showBag()
+      }
+      return
+    }
+    case 'use-menu': showUse(uid); return
+    case 'use':
+      closeSheet()
+      await perform({ type: 'use', uid, target: selected, upgradeSlot: extra as Slot | undefined })
+      return
+    case 'drop-confirm':
+      confirm('道具を置く', '足元の床に残します。階層を移動すると回収できません。', `drop:${uid}`, '置く')
+      return
+    case 'swap-confirm':
+      confirm('足元の道具と交換', 'この道具を足元の道具と入れ替えます。', `swap:${uid}`, '交換')
+      return
+    case 'throw-confirm':
+      confirm('投擲', '命中した道具は消滅します。', `aim:throw:${uid}`, '方向を選ぶ')
+      return
+    case 'drop':
+    case 'swap':
+      closeSheet()
+      await perform({ type: cmd, uid })
+      return
+    case 'aim':
+      if (!profile.run) return
+      aim = { uid: Number(extra), type: arg === 'shot' ? 'shot' : 'throw' }
+      closeSheet(); render()
+      return
+    case 'cancel-aim': aim = undefined; render(); return
+    case 'sound':
+    case 'toggle-pad':
+      await commit(next => {
+        if (cmd === 'sound') next.settings.sound = !next.settings.sound
+        else next.settings.pad = !next.settings.pad
+        return true
+      })
+      if (wasSettings) showSettings()
+      return
+    case 'slot':
+      if (!db || profile.run) return
+      busy = true
+      try { await loadSlot(uid); closeSheet(); render(); showSettings() }
+      catch { toast('セーブを開けませんでした。') }
+      finally { busy = false; sound.sync(!!profile.run, profile.settings); render() }
+      return
+    case 'export': if (!profile.run) download(); return
+    case 'import': sheet.querySelector<HTMLInputElement>('#import-file')?.click(); return
+  }
+}
+let pendingImport: Profile | undefined
+document.addEventListener('click', event => {
+  if (!(event.target instanceof Element)) return
+  const cmd = event.target.closest<HTMLButtonElement>('button[data-cmd]')?.dataset.cmd
+  if (cmd === 'restore' && pendingImport && !profile.run) {
+    const recovery = pendingImport
+    closeSheet()
+    pendingImport = undefined
+    void commit(next => { Object.assign(next, recovery); return true })
+  } else if (cmd) void command(cmd)
+})
+document.addEventListener('pointerdown', () => {
+  sound.unlock()
+  sound.sync(!!profile.run, profile.settings)
+}, { once: true })
+document.addEventListener('change', async event => {
+  const source = event.target
+  if (!(source instanceof HTMLInputElement)) return
+  const name = source.dataset.volume
+  if (name === 'music' || name === 'effects') {
+    const value = Number(source.value)
+    await commit(next => { next.settings[name] = value; return true })
+  }
+  if (source.id === 'import-file' && source.files?.[0] && !profile.run) {
+    try {
+      const file = source.files[0]
+      if (file.size > 2_000_000) throw new Error('ファイルが大きすぎます。')
+      pendingImport = decode(JSON.parse(await file.text()))
+      if (pendingImport.run) throw new Error('拠点で書き出したセーブを選んでください。')
+      confirm('バックアップの復元', `セーブ ${currentSlot} を選択したファイルに置き換えます。`, 'restore', '復元', true)
+    } catch (error) {
+      modal('復元できません', `<p>${esc(error instanceof Error ? error.message : 'ファイルを確認してください。')}</p>`)
+    }
+  }
+})
+sheet.addEventListener('close', () => { if (!sheet.open) sheetKind = '' })
+document.addEventListener('visibilitychange', () => { if (document.hidden) { stop(); renderBoard() } })
+const keys: Record<string, number> = {
+  ArrowDown: 0, ArrowRight: 2, ArrowUp: 4, ArrowLeft: 6,
+  Numpad2: 0, Numpad3: 1, Numpad6: 2, Numpad9: 3, Numpad8: 4, Numpad7: 5, Numpad4: 6, Numpad1: 7,
+}
+window.addEventListener('keydown', event => {
+  if (event.repeat || !profile.run || sheet.open || event.ctrlKey || event.altKey || event.metaKey) return
+  const dir = Object.hasOwn(keys, event.code) ? keys[event.code] : undefined
+  if (dir !== undefined) {
+    event.preventDefault()
+    stop()
+    void direction(directions[dir])
+  } else if (event.code === 'Numpad5') {
+    stop()
+    void perform({ type: 'wait' })
+  }
+})
+
+render()
+try {
+  db = await openStore()
+  await loadSlot(loadSlotNumber())
+} catch {
+  if (db) {
+    notice = 'セーブを読み込めません。設定から別の枠に切り替えられます。'
+    storageStatus = 'セーブの読み込みに失敗'
+    revision = -1
+  } else storageStatus = 'セーブを利用できません'
+} finally {
+  busy = false
+  render()
+}

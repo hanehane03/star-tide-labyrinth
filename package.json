@@ -1,0 +1,26 @@
+{
+  "name": "star-tide-labyrinth",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite --configLoader native --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build --configLoader native && vite build --configLoader native --mode offline",
+    "preview": "vite preview --configLoader native --host 127.0.0.1",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.ts",
+    "test:browser": "node tests/browser.mjs"
+  },
+  "dependencies": {
+    "phaser": "3.90.0"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "^6.2.4",
+    "playwright-core": "^1.58.2",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

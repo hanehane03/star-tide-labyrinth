@@ -1,0 +1,181 @@
+import Phaser from 'phaser'
+import { enemies, items, traps } from '../content/content.ts'
+import type { Action, Point, Run } from '../core/model.ts'
+import { distance, index, inside, same } from '../world/grid.ts'
+import { art, type Atlas } from './art.ts'
+
+const TILE = 32
+const COLS = 9
+const ROWS = 11
+const WIDTH = COLS * TILE
+const HEIGHT = ROWS * TILE
+
+type BoardState = { run: Run; selected?: number; route: Point[]; action?: Action['type']; hurt?: boolean }
+type Input = (point: Point) => void
+
+class DungeonScene extends Phaser.Scene {
+  private layer!: Phaser.GameObjects.Container
+  private cursor?: BoardState
+  private origin: Point = { x: 0, y: 0 }
+  private pan: Point = { x: 0, y: 0 }
+  private ready = false
+  private down?: Point
+  private motion?: Phaser.Time.TimerEvent
+  private playerSprite?: Phaser.GameObjects.Image
+
+  constructor(private readonly select: Input, private readonly stops: () => void) { super('dungeon') }
+
+  preload() {
+    for (const key of ['walk', 'actions', 'foes', 'loot', 'supplies', 'tiles'] as const) {
+      this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
+    }
+  }
+
+  create() {
+    this.layer = this.add.container()
+    this.ready = true
+    this.game.canvas.dataset.ready = 'true'
+    this.game.canvas.setAttribute('aria-label', 'ダンジョン探索マップ')
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      this.down = { x: pointer.x, y: pointer.y }
+    })
+    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      const down = this.down
+      this.down = undefined
+      if (!down || !this.cursor) return
+      const dx = pointer.x - down.x
+      const dy = pointer.y - down.y
+      if (Math.max(Math.abs(dx), Math.abs(dy)) >= 15) {
+        this.stops()
+        this.pan.x = Phaser.Math.Clamp(this.pan.x - Math.round(dx / TILE), -12, 12)
+        this.pan.y = Phaser.Math.Clamp(this.pan.y - Math.round(dy / TILE), -11, 11)
+        this.draw()
+      } else if (pointer.x >= 0 && pointer.y >= 0 && pointer.x < WIDTH && pointer.y < HEIGHT) {
+        this.select({ x: Math.floor(pointer.x / TILE) + this.origin.x, y: Math.floor(pointer.y / TILE) + this.origin.y })
+      }
+    })
+    this.input.on('pointerupoutside', () => { this.down = undefined })
+    this.draw()
+  }
+
+  updateBoard(state: BoardState) {
+    if (this.cursor?.run.depth !== state.run.depth || state.action) this.pan = { x: 0, y: 0 }
+    this.cursor = state
+    if (this.ready) this.draw()
+  }
+
+  private draw() {
+    if (!this.cursor) return
+    const { run, route, selected, action, hurt } = this.cursor
+    const { floor, player } = run
+    this.motion?.remove()
+    this.layer.removeAll(true)
+    this.playerSprite = undefined
+    this.origin = { x: player.x - 4 + this.pan.x, y: player.y - 5 + this.pan.y }
+    const xAt = (p: Point) => (p.x - this.origin.x) * TILE + TILE / 2
+    const yAt = (p: Point) => (p.y - this.origin.y) * TILE + TILE / 2
+    const paint = (p: Point, atlas: Atlas, frame: number, tint?: number) => {
+      const sprite = this.add.image(xAt(p), yAt(p), atlas, frame)
+      if (tint !== undefined) sprite.setTint(tint)
+      this.layer.add(sprite)
+      return sprite
+    }
+    const overlay = this.add.graphics()
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const p = { x: x + this.origin.x, y: y + this.origin.y }
+        const k = index(floor, p)
+        const known = inside(floor, p) && floor.known[k]
+        if (!known) continue
+        const bright = floor.visible[k]
+        const pattern = Math.abs((p.x * 17 + p.y * 11) % 7)
+        const frame = !floor.tiles[k] ? 1 : run.depth >= 6 ? (pattern === 0 ? 2 : 3) : pattern < 2 ? 2 : 0
+        paint(p, 'tiles', frame, bright ? undefined : 0x4b5569)
+      }
+    }
+    const visible = (p: Point) => floor.visible[index(floor, p)] === 1
+    const known = (p: Point) => floor.known[index(floor, p)] === 1
+    if (known(floor.exit)) paint(floor.exit, 'tiles', run.depth === run.dungeon.floors ? 5 : 4, visible(floor.exit) ? undefined : 0x686287)
+    if (floor.gate && known(floor.gate)) paint(floor.gate, 'tiles', 7, visible(floor.gate) ? undefined : 0x686287)
+    for (const trap of floor.traps) if (trap.shown && known(trap)) paint(trap, 'tiles', traps[trap.id].art, visible(trap) ? undefined : 0x686287)
+    for (const chest of floor.chests) if (visible(chest)) paint(chest, 'tiles', 6)
+    const drawn = new Set<number>()
+    const priorities = [...floor.ground].sort((a, b) => Number(!!b.item) - Number(!!a.item))
+    for (const pile of priorities) {
+      const k = index(floor, pile)
+      if (!visible(pile) || drawn.has(k)) continue
+      drawn.add(k)
+      const def = pile.item && items[pile.item.id]
+      const image = def ? paint(pile, def.kind === 'supply' ? 'supplies' : 'loot', def.art) : paint(pile, 'supplies', 15)
+      image.setScale(0.78)
+    }
+    for (const point of route) overlay.fillStyle(0xaadfd6, 0.62).fillCircle(xAt(point), yAt(point), 1.7)
+    for (const enemy of floor.enemies) {
+      if (!visible(enemy)) continue
+      const def = enemies[enemy.id]
+      if (!enemy.awake) paint(enemy, 'tiles', 6)
+      else paint(enemy, 'foes', def.art).setAlpha(enemy.statuses.sleep ? 0.8 : 1)
+      if (enemy.uid === selected) {
+        overlay.lineStyle(1, 0xf5d290, 1).strokeRoundedRect(xAt(enemy) - 15, yAt(enemy) - 15, 30, 30, 4)
+      }
+      if (enemy.awake && enemy.hp < def.hp) {
+        overlay.fillStyle(0x182132).fillRect(xAt(enemy) - 10, yAt(enemy) + 13, 20, 2)
+        overlay.fillStyle(0xc76982).fillRect(xAt(enemy) - 10, yAt(enemy) + 13, Math.max(1, enemy.hp / def.hp * 20), 2)
+      }
+    }
+    const lamp = this.add.graphics()
+    lamp.fillStyle(0x5ce7d4, 0.22).fillEllipse(xAt(player), yAt(player) + 12, 25, 8)
+    lamp.lineStyle(1, 0x71dbc9, 0.65).strokeEllipse(xAt(player), yAt(player) + 12, 25, 8)
+    this.layer.add(lamp)
+    const frame = player.facing * 2
+    const pose = player.statuses.sleep ? 4 : hurt ? 1 : action === 'attack' || action === 'shot' || action === 'throw' ? 0
+      : action === 'use' ? 2 : action === 'pick' || action === 'open' ? 3 : undefined
+    const step = action === 'move' && pose === undefined
+    this.playerSprite = pose !== undefined ? paint(player, 'actions', pose) : paint(player, 'walk', step ? frame + 1 : frame)
+    this.layer.add(overlay)
+    if (!player.statuses.sleep && (step || pose !== undefined)) {
+      this.motion = this.time.delayedCall(155, () => this.playerSprite?.setTexture('walk', frame))
+    }
+  }
+}
+
+export function createBoard(parent: HTMLElement, select: Input, stops: () => void) {
+  const scene = new DungeonScene(select, stops)
+  new Phaser.Game({
+    type: Phaser.CANVAS, parent, width: WIDTH, height: HEIGHT, scene, backgroundColor: '#080c19',
+    pixelArt: true, antialias: false, roundPixels: true, banner: false, audio: { noAudio: true },
+    input: { keyboard: false, touch: { capture: true } },
+    fps: { target: 30 },
+  })
+  return (state: BoardState) => scene.updateBoard(state)
+}
+
+export function miniMap(canvas: HTMLCanvasElement, run: Run) {
+  const factor = canvas.width > 100 ? 8 : 3
+  const { floor, player } = run
+  canvas.width = floor.width * factor
+  canvas.height = floor.height * factor
+  const ctx = canvas.getContext('2d')!
+  const dot = (p: Point, color: string) => {
+    ctx.fillStyle = color
+    ctx.fillRect(p.x * factor, p.y * factor, factor, factor)
+  }
+  floor.tiles.forEach((cell, k) => {
+    if (floor.known[k]) dot({ x: k % floor.width, y: Math.floor(k / floor.width) }, cell ? '#537285' : '#25324a')
+  })
+  const isVisible = (p: Point) => floor.visible[index(floor, p)] === 1
+  for (const p of floor.ground) if (isVisible(p)) dot(p, '#e4bd70')
+  for (const p of floor.traps) if (p.shown && floor.known[index(floor, p)]) dot(p, '#b98acd')
+  for (const p of floor.enemies) if (isVisible(p)) dot(p, p.awake ? '#ec7a91' : '#e4bd70')
+  if (floor.known[index(floor, floor.exit)]) dot(floor.exit, '#aff39f')
+  if (floor.gate && floor.known[index(floor, floor.gate)]) dot(floor.gate, '#6cacff')
+  dot(player, '#e8fcf7')
+}
+
+export function inspectable(run: Run, point: Point) {
+  return inside(run.floor, point) && (run.floor.known[index(run.floor, point)] === 1 || distance(run.player, point) === 1)
+}
+
+export function standingOnLoot(run: Run) {
+  return run.floor.ground.some(pile => same(pile, run.player))
+}

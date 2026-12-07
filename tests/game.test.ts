@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { bags, balance, corridor, enemies, enemyList, items, relics, supplies, trapList } from '../src/content/content.ts'
+import type { Enemy, Point } from '../src/core/model.ts'
+import { capacity, changeGear, enterFloor, newProfile, start, transfer } from '../src/core/profile.ts'
+import { applyAction, pressure, stats } from '../src/core/turn.ts'
+import { item } from '../src/world/generate.ts'
+import { canStep, directions, index, route, safePath, same, sight, walkable } from '../src/world/grid.ts'
+
+function fixture(seed = 17) {
+  const profile = newProfile()
+  start(profile, seed)
+  const run = profile.run!
+  run.floor.enemies = []
+  run.floor.chests = []
+  run.floor.traps = []
+  return { profile, run, p: run.player, f: run.floor }
+}
+const neighbor = ({ p, f }: ReturnType<typeof fixture>): Point =>
+  directions.map(dir => ({ x: p.x + dir.x, y: p.y + dir.y })).find(to => canStep(f, p, to))!
+
+test('全定義の個数・IDと敵ドロップが一致', () => {
+  assert.deepEqual([relics.length, supplies.length, enemyList.length, trapList.length, bags.length], [20, 15, 10, 5, 3])
+  assert.equal(Object.keys(items).length, 38)
+  for (const enemy of enemyList) assert.ok(items[enemy.drop], enemy.id)
+  assert.equal(new Set([...relics, ...supplies, ...bags, ...enemyList, ...trapList].map(def => def.id)).size, 53)
+})
+
+test('固定seed96通り・960階層で全最終出口へ到達できる', () => {
+  for (let seed = 1; seed <= 96; seed++) {
+    const profile = newProfile()
+    start(profile, seed)
+    const run = profile.run!
+    for (let floor = 1; floor <= 10; floor++) {
+      if (floor > 1) {
+        run.depth = floor
+        enterFloor(run)
+      }
+      const f = run.floor
+      assert.ok(route(f, f.start, f.exit, () => true).length, `seed=${seed} floor=${floor}`)
+      assert.equal(f.gate, undefined)
+      assert.ok(f.enemies.every(e => e.id in enemies && walkable(f, e)))
+      assert.ok(f.ground.every(g => walkable(f, g)))
+      assert.ok(f.traps.every(t => walkable(f, t) && !t.shown))
+    }
+  }
+})
+
+test('同じseedと入力は全状態を再現し、無効移動は乱数もターンも進めない', () => {
+  const { profile, p, f } = fixture()
+  const saved = structuredClone(profile)
+  assert.equal(applyAction(profile, { type: 'move', to: { x: -1, y: p.y } }), false)
+  assert.deepEqual(profile, saved)
+  const to = neighbor({ profile, run: profile.run!, p, f })
+  assert.ok(applyAction(profile, { type: 'move', to }))
+  assert.ok(applyAction(saved, { type: 'move', to }))
+  assert.deepEqual(profile, saved)
+})
+
+test('斜めの壁角禁止、既知の罠を通らず、発見は自動移動の停止条件になる', () => {
+  const { profile, run, p, f } = fixture()
+  const side = { x: p.x + 1, y: p.y }
+  const diag = { x: p.x + 1, y: p.y + 1 }
+  f.tiles[index(f, diag)] = 1
+  f.tiles[index(f, side)] = 0
+  assert.equal(canStep(f, p, diag), false)
+  f.tiles[index(f, side)] = 1
+  f.traps.push({ ...side, id: 'spike', shown: false })
+  assert.ok(!pressure(run).some(value => value.startsWith('trap-')))
+  assert.ok(applyAction(profile, { type: 'attack' }))
+  assert.equal(f.traps[0].shown, true)
+  assert.ok(pressure(run).some(value => value.startsWith('trap-')))
+  assert.deepEqual(safePath(f, p, side), [])
+})
+
+test('装備・発動・強化と容量を反映、0で発動した遺物は装備枠からも消える', () => {
+  const { profile, run, p } = fixture()
+  const [flint, bag, symbol] = [item(++run.serial, 'flint', 1), item(++run.serial, 'satchel'), item(++run.serial, 'upgrade')]
+  p.inventory.push(flint, bag, symbol)
+  assert.ok(applyAction(profile, { type: 'equip', uid: flint.uid, slot: 'attack' }))
+  assert.equal(stats(p).attack, balance.baseAttack + 4)
+  assert.ok(applyAction(profile, { type: 'use', uid: symbol.uid, upgradeSlot: 'attack' }))
+  assert.equal(flint.upgrade, 2)
+  const lens = item(++run.serial, 'lens', 1)
+  p.inventory.push(lens)
+  assert.ok(applyAction(profile, { type: 'equip', uid: lens.uid, slot: 'ability' }))
+  assert.ok(applyAction(profile, { type: 'use', uid: lens.uid }))
+  assert.equal(lens.upgrade, 0)
+  assert.ok(applyAction(profile, { type: 'use', uid: lens.uid }))
+  assert.ok(!p.inventory.includes(lens))
+  assert.equal(p.gear.ability, undefined)
+  assert.ok(applyAction(profile, { type: 'equip', uid: bag.uid, slot: 'bag' }))
+  assert.equal(capacity(p.inventory, p.gear), 23)
+  while (p.inventory.length < 22) p.inventory.push(item(++run.serial, 'salve'))
+  assert.equal(changeGear(p.inventory, p.gear, undefined, 'bag'), undefined)
+  assert.equal(applyAction(profile, { type: 'drop', uid: bag.uid }), false)
+  assert.equal(changeGear(p.inventory, p.gear, flint.uid, 'bag'), undefined)
+})
+
+test('投げた薬が霊火を倒して経験値が入る。普通の敵に当たれば回復', () => {
+  for (const id of ['wisp', 'slime']) {
+    const state = fixture()
+    const { profile, f, p, run } = state
+    const to = neighbor(state)
+    const foe: Enemy = { ...to, id, uid: ++run.serial, hp: 6, awake: true, statuses: {}, stolen: 0 }
+    f.enemies.push(foe)
+    sight(f, p)
+    run.rng = 17
+    const salve = p.inventory.find(value => value.id === 'salve')!
+    assert.ok(applyAction(profile, { type: 'throw', uid: salve.uid, direction: { x: to.x - p.x, y: to.y - p.y } }))
+    assert.ok(!p.inventory.includes(salve))
+    if (id === 'wisp') {
+      assert.ok(!f.enemies.includes(foe))
+      assert.equal(p.level, 2)
+    } else assert.equal(foe.hp, enemies.slime.hp)
+  }
+})
+
+test('満杯時は取得を保留し、足元と交換できる', () => {
+  const { profile, run, f, p } = fixture()
+  while (p.inventory.length < balance.bagCapacity) p.inventory.push(item(++run.serial, 'salve'))
+  const pickup = item(++run.serial, 'flint')
+  f.ground = [{ x: p.x, y: p.y, item: pickup }]
+  assert.equal(applyAction(profile, { type: 'pick' }), false)
+  const old = p.inventory[0]
+  assert.ok(applyAction(profile, { type: 'swap', uid: old.uid }))
+  assert.ok(p.inventory.includes(pickup))
+  assert.equal(f.ground[0].item, old)
+})
+
+test('自然回復と星力減少、睡眠、星力0でHP減少', () => {
+  const { profile, run, p } = fixture()
+  p.hp = 10
+  p.statuses.sleep = 2
+  assert.equal(applyAction(profile, { type: 'attack' }), false)
+  for (let i = 0; i < 10; i++) assert.ok(applyAction(profile, { type: 'wait' }))
+  assert.equal(run.turn, 10)
+  assert.equal(p.statuses.sleep, undefined)
+  assert.equal(p.hp, 11)
+  assert.equal(p.stars, 99)
+  p.stars = 0
+  assert.ok(applyAction(profile, { type: 'wait' }))
+  assert.equal(p.hp, 10)
+})
+
+test('帰還符は自身を消費、死亡は所持品と星貨だけを失う', () => {
+  const a = fixture()
+  const token = a.p.inventory.find(value => value.id === 'home')!
+  a.p.gold = 19
+  assert.ok(applyAction(a.profile, { type: 'use', uid: token.uid }))
+  assert.equal(a.profile.home.gold, 19)
+  assert.equal(a.profile.home.last?.outcome, 'return')
+  assert.ok(!a.profile.home.carry.includes(token))
+  assert.equal(a.profile.home.shards, 0)
+  const b = fixture()
+  b.profile.home.shards = 8
+  b.profile.home.warehouse.push(item(++b.run.serial, 'flint'))
+  b.p.hp = 1
+  b.p.stars = 0
+  b.p.gold = 27
+  assert.ok(applyAction(b.profile, { type: 'wait' }))
+  assert.equal(b.profile.run, undefined)
+  assert.deepEqual([b.profile.home.last?.outcome, b.profile.home.carry.length, b.profile.home.gold, b.profile.home.warehouse.length, b.profile.home.shards],
+    ['death', 0, 0, 1, 8])
+})
+
+test('10Fはクリア優先、初回報酬は一度、11Fテストマップでは選択帰還', () => {
+  const a = fixture()
+  a.run.depth = 10
+  enterFloor(a.run)
+  assert.ok(!a.run.floor.gate)
+  Object.assign(a.p, a.run.floor.exit)
+  assert.ok(applyAction(a.profile, { type: 'descend' }))
+  assert.equal(a.profile.home.shards, balance.reward + balance.firstClear)
+  assert.equal(applyAction(a.profile, { type: 'descend' }), false)
+  assert.ok(start(a.profile, 31))
+  const next = a.profile.run!
+  next.depth = 10
+  enterFloor(next)
+  Object.assign(next.player, next.floor.exit)
+  assert.ok(applyAction(a.profile, { type: 'descend' }))
+  assert.equal(a.profile.home.shards, balance.reward * 2 + balance.firstClear)
+
+  const b = fixture()
+  b.run.dungeon = { ...corridor, floors: 11 }
+  b.run.depth = 10
+  enterFloor(b.run)
+  assert.ok(b.run.floor.gate)
+  const gateLimit = b.run.floor.returnLimit!
+  assert.ok(gateLimit >= 5 && gateLimit <= 10)
+  assert.ok(route(b.run.floor, b.p, b.run.floor.gate!, () => true).length)
+  Object.assign(b.p, b.run.floor.gate)
+  while (b.p.inventory.length < 12) b.p.inventory.push(item(++b.run.serial, 'salve'))
+  const uid = b.p.inventory[0].uid
+  b.p.gold = 27
+  assert.equal(applyAction(b.profile, { type: 'gate', chosen: b.p.inventory.map(value => value.uid) }), false)
+  assert.ok(applyAction(b.profile, { type: 'gate', chosen: [uid] }))
+  assert.deepEqual(b.profile.home.carry.map(value => value.uid), [uid])
+  assert.equal(b.profile.home.gold, 27)
+  assert.equal(b.profile.home.shards, 0)
+})
+
+test('倉庫は初期品を保護し、持ち込み禁止で拠点の品や通貨を消費しない', () => {
+  const profile = newProfile()
+  const home = profile.home
+  const uid = home.carry[0].uid
+  assert.ok(transfer(home, uid, true))
+  assert.ok(transfer(home, uid, false))
+  assert.equal(home.carry.length, balance.starter.length)
+  assert.equal(home.warehouse.length, 0)
+  home.gold = 20
+  start(profile, 3, { ...corridor, carry: false })
+  assert.equal(profile.run?.player.inventory.length, 0)
+  assert.equal(profile.run?.player.gold, 0)
+  assert.equal(home.gold, 20)
+  assert.ok(!same(profile.run!.floor.start, profile.run!.floor.exit))
+})

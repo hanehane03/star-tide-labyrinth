@@ -1,0 +1,23 @@
+import walk from '../assets/mio-walk.webp?url'
+import actions from '../assets/mio-actions.webp?url'
+import foes from '../assets/enemies.webp?url'
+import loot from '../assets/loot.webp?url'
+import supplies from '../assets/supplies.webp?url'
+import tiles from '../assets/tiles.webp?url'
+import facilities from '../assets/facilities.webp?url'
+import logo from '../assets/title-logo.webp?url'
+import gate from '../assets/star-gate.webp?url'
+import portrait from '../assets/mio.webp?url'
+import nebula from '../assets/nebula.webp?url'
+import type { ItemDef } from '../content/content.ts'
+
+export const art = { walk, actions, foes, loot, supplies, tiles, facilities, logo, gate, portrait, nebula }
+export const atlasSizes = { walk: [4, 4], actions: [4, 2], foes: [5, 2], loot: [8, 3], supplies: [4, 4], tiles: [4, 4], facilities: [3, 1] } as const
+export type Atlas = keyof typeof atlasSizes
+export function icon(atlas: Atlas, frame: number) {
+  const [cols, rows] = atlasSizes[atlas]
+  const x = (frame % cols) / (cols - 1) * 100
+  const y = rows > 1 ? Math.floor(frame / cols) / (rows - 1) * 100 : 0
+  return `<i aria-hidden="true" class="sprite-icon" style="background-image:url('${art[atlas]}');background-size:${cols * 100}% ${rows * 100}%;background-position:${x}% ${y}%"></i>`
+}
+export function itemIcon(def: ItemDef) { return icon(def.kind === 'supply' ? 'supplies' : 'loot', def.art) }

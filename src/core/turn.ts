@@ -1,0 +1,529 @@
+import { balance, enemies, items, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
+import { type Action, type Actor, type Enemy, type Item, type Outcome, type Point, type Profile, type Run, type Slot, slots } from './model.ts'
+import { capacity, changeGear, enterFloor, removeGear } from './profile.ts'
+import { choose, roll } from './random.ts'
+import { item, spawnEnemy, vacant } from '../world/generate.ts'
+import { add, canStep, closedChest, directions, distance, index, occupied, offset, route, same, sight } from '../world/grid.ts'
+
+export interface PlayerStats { attack: number; defense: number; passives: Set<Ability>; needXp: number }
+export function stats(player: Run['player']): PlayerStats {
+  const worn = (slot: Slot) => player.inventory.find(value => value.uid === player.gear[slot])
+  const attack = worn('attack')
+  const defense = worn('defense')
+  const ability = worn('ability')
+  const a = attack && items[attack.id]
+  const d = defense && items[defense.id]
+  const skill = ability && items[ability.id]
+  const passives = new Set<Ability>()
+  if (skill?.kind === 'relic') passives.add(skill.passive)
+  if (a?.kind === 'relic' && a.passive === 'keen') passives.add(a.passive)
+  if (d?.kind === 'relic' && (d.passive === 'shell' || d.passive === 'reflect')) passives.add(d.passive)
+  return {
+    attack: balance.baseAttack + (player.level - 1) * balance.attackGrowth + (a?.kind === 'relic' ? a.attack + attack!.upgrade : 0)
+      + (player.hp === player.maxHp && passives.has('first') ? 3 : 0),
+    defense: balance.baseDefense + (player.level - 1) * balance.defenseGrowth + player.guard
+      + (d?.kind === 'relic' ? d.defense + defense!.upgrade : 0),
+    passives, needXp: balance.xpBase + (player.level - 1) * balance.xpGrowth,
+  }
+}
+
+function say(run: Run, message: string): void {
+  run.log = [...run.log.slice(-11), message]
+}
+
+function heal(run: Run, amount: number) {
+  const p = run.player
+  p.hp = Math.min(p.maxHp, p.hp + amount)
+}
+
+function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[]): void {
+  const { player } = run
+  const kept = outcome === 'death' ? [] : chosen ? player.inventory.filter(value => chosen.includes(value.uid)) : player.inventory
+  const gold = outcome === 'death' ? 0 : player.gold
+  const home = profile.home
+  const shards = outcome === 'clear' ? balance.reward + (home.cleared ? 0 : balance.firstClear) : 0
+  home.carry.push(...kept)
+  if (run.dungeon.carry) {
+    for (const slot of slots) {
+      const uid = player.gear[slot]
+      if (kept.some(entry => entry.uid === uid)) home.gear[slot] = uid
+    }
+  }
+  home.gold += gold
+  home.shards += shards
+  home.cleared ||= outcome === 'clear'
+  home.last = { outcome, depth: run.depth, turn: run.turn, items: kept.length, gold, shards }
+  delete profile.run
+}
+
+function kill(run: Run, enemy: Enemy): void {
+  if (!run.floor.enemies.includes(enemy)) return
+  const def = enemies[enemy.id]
+  run.floor.enemies = run.floor.enemies.filter(value => value !== enemy)
+  say(run, def.name + 'を倒した。')
+  const p = run.player
+  p.xp += def.xp
+  while (p.level < 99 && p.xp >= stats(p).needXp) {
+    p.xp -= stats(p).needXp
+    p.level++
+    p.maxHp += balance.hpGrowth
+    p.hp += balance.hpGrowth
+    say(run, `ミオは Lv.${p.level} になった！`)
+  }
+  const passives = stats(p).passives
+  if (passives.has('leech')) heal(run, 3)
+  if (enemy.stolen || roll(run, 100) < 34) {
+    run.floor.ground.push({ x: enemy.x, y: enemy.y, gold: enemy.stolen + 2 + roll(run, 5) })
+  }
+  if (roll(run, 100) < (passives.has('loot') ? 52 : 26)) {
+    run.floor.ground.push({ x: enemy.x, y: enemy.y, item: item(++run.serial, def.drop) })
+  }
+}
+
+function hurtEnemy(run: Run, enemy: Enemy, power: number) {
+  enemy.hp -= power
+  enemy.awake = true
+  say(run, `${enemies[enemy.id].name}に ${power} ダメージ。`)
+  if (enemy.hp <= 0) kill(run, enemy)
+}
+
+function grant(run: Run, actor: Actor, status: Status, turns: number): void {
+  if (actor === run.player) {
+    const passive = stats(run.player).passives
+    if ((status === 'sleep' && passive.has('lucid')) || (status === 'poison' && passive.has('antidote'))) {
+      say(run, statusNames[status] + 'を防いだ。')
+      return
+    }
+  }
+  actor.statuses[status] = Math.max(actor.statuses[status] ?? 0, turns)
+  say(run, `${actor === run.player ? 'ミオ' : enemies[(actor as Enemy).id].name}に${statusNames[status]}。`)
+}
+
+function warp(run: Run, actor: Actor) {
+  const floor = run.floor
+  const spots = floor.rooms.flatMap(({ x, y, w, h }) => Array.from({ length: w * h }, (_, n) =>
+    ({ x: x + n % w, y: y + Math.floor(n / w) })))
+    .filter(p => vacant(floor, p) && !same(p, run.player) && distance(p, actor) > 3 &&
+      !floor.traps.some(trap => same(trap, p)))
+  if (spots.length) Object.assign(actor, choose(run, spots))
+}
+
+function trigger(run: Run, actor: Actor) {
+  const trap = run.floor.traps.find(value => same(value, actor))
+  if (!trap) return
+  const p = run.player
+  const ward = actor === p && stats(p).passives.has('trapward')
+  if (roll(run, 100) >= (ward ? Math.floor(balance.trapChance / 2) : balance.trapChance)) return
+  if (actor === p || run.floor.visible[index(run.floor, actor)]) {
+    trap.shown = true
+    say(run, traps[trap.id].name + 'が作動した。')
+  }
+  const def = traps[trap.id]
+  switch (def.effect) {
+    case 'damage':
+      if (actor === p) actor.hp = Math.max(1, actor.hp - def.power)
+      else hurtEnemy(run, actor as Enemy, def.power)
+      break
+    case 'sleep':
+    case 'poison': grant(run, actor, def.effect, def.power); break
+    case 'warp': warp(run, actor); break
+    case 'drain':
+      if (actor === p) p.stars = Math.max(0, p.stars - def.power)
+      else grant(run, actor, 'slow', 4)
+  }
+}
+
+function reveal(run: Run, all: boolean, radius = 1): void {
+  if (all) run.floor.known.fill(1)
+  for (const trap of run.floor.traps) {
+    if (!trap.shown && (all || distance(trap, run.player) <= radius)) {
+      trap.shown = true
+      say(run, traps[trap.id].name + 'を見つけた。')
+    }
+  }
+}
+
+function face(run: Run, direction: Point) {
+  const n = directions.findIndex(dir => same(dir, direction))
+  if (n >= 0) run.player.facing = n
+}
+
+const seen = (run: Run, p: Point) => run.floor.visible[index(run.floor, p)] === 1
+function targetEnemy(run: Run, uid: number | undefined) {
+  return run.floor.enemies.find(enemy => enemy.uid === uid && seen(run, enemy))
+}
+
+function ray(run: Run, dir: Point, reach: number) {
+  let point: Point = run.player
+  for (let step = 0; step < reach; step++) {
+    const to = add(point, dir)
+    if (!canStep(run.floor, point, to) || closedChest(run.floor, to)) break
+    point = to
+    const enemy = run.floor.enemies.find(value => same(value, to))
+    if (enemy) return { point, enemy }
+  }
+  return { point, enemy: undefined }
+}
+
+function special(run: Run, effect: Effect, uid?: number, upgradeSlot?: Slot): boolean {
+  const p = run.player
+  switch (effect.type) {
+    case 'heal': heal(run, effect.power); return true
+    case 'food': p.stars = Math.min(p.maxStars, p.stars + effect.power); return true
+    case 'feast': p.maxStars += 10; p.stars = Math.min(p.maxStars, p.stars + effect.power); return true
+    case 'cure': p.statuses = {}; return true
+    case 'warp': warp(run, p); return true
+    case 'guard': p.guard = effect.power; return true
+    case 'reveal': reveal(run, true); return true
+    case 'upgrade': {
+      const wielded = upgradeSlot ? p.inventory.find(value => value.uid === p.gear[upgradeSlot]) : undefined
+      if (!wielded || items[wielded.id].kind !== 'relic' || wielded.upgrade >= 99) return false
+      wielded.upgrade++
+      return true
+    }
+    case 'status': {
+      if (effect.target === 'self') grant(run, p, effect.status, effect.power)
+      else if (effect.target === 'area') {
+        for (const enemy of run.floor.enemies) if (seen(run, enemy) && distance(p, enemy) <= 3) grant(run, enemy, effect.status, effect.power)
+      } else {
+        const enemy = targetEnemy(run, uid)
+        if (!enemy || !canStep(run.floor, p, enemy)) return false
+        face(run, offset(p, enemy))
+        grant(run, enemy, effect.status, effect.power)
+      }
+      return true
+    }
+    case 'sweep':
+      for (const enemy of [...run.floor.enemies]) if (canStep(run.floor, p, enemy)) hurtEnemy(run, enemy, effect.power)
+      return true
+    case 'strike':
+    case 'drain': {
+      const enemy = targetEnemy(run, uid)
+      if (!enemy || !canStep(run.floor, p, enemy)) return false
+      face(run, offset(p, enemy))
+      hurtEnemy(run, enemy, effect.power)
+      if (effect.type === 'drain') heal(run, Math.ceil(effect.power / 2))
+      return true
+    }
+    default: return false
+  }
+}
+
+function canRemove(run: Run, uid: number, replacement?: Item) {
+  const inventory = run.player.inventory.filter(value => value.uid !== uid)
+  if (replacement) inventory.push(replacement)
+  const gear = { ...run.player.gear }
+  removeGear({ gear }, uid)
+  return inventory.length <= capacity(inventory, gear)
+}
+
+function takeAway(run: Run, uid: number) {
+  run.player.inventory = run.player.inventory.filter(value => value.uid !== uid)
+  removeGear(run.player, uid)
+}
+
+function playerAct(profile: Profile, run: Run, action: Action): boolean {
+  const { player: p, floor } = run
+  if (action.type === 'move') {
+    if (!canStep(floor, p, action.to) || occupied(floor, action.to) || closedChest(floor, action.to)) return false
+    let to = action.to
+    if (p.statuses.confuse) {
+      const options = directions.map(dir => add(p, dir)).filter(point => canStep(floor, p, point) &&
+        !occupied(floor, point) && !closedChest(floor, point))
+      if (!options.length) return false
+      to = choose(run, options)
+    }
+    face(run, offset(p, to))
+    Object.assign(p, to)
+    trigger(run, p)
+    return true
+  }
+  if (action.type === 'attack') {
+    const enemy = targetEnemy(run, action.target)
+    if (action.target !== undefined && (!enemy || !canStep(floor, p, enemy))) return false
+    reveal(run, false)
+    if (!enemy) {
+      say(run, 'ミオは素振りした。')
+      return true
+    }
+    face(run, offset(p, enemy))
+    const { attack, passives } = stats(p)
+    const def = enemies[enemy.id]
+    if (roll(run, 100) < balance.accuracy) {
+      const critical = roll(run, 100) < balance.critical + (passives.has('keen') ? 15 : 0)
+      if (critical) say(run, '会心の一撃！')
+      hurtEnemy(run, enemy, Math.max(1, attack - def.defense + roll(run, 3) - 1) * (critical ? 2 : 1))
+    } else say(run, '攻撃は外れた。')
+    return true
+  }
+  if (action.type === 'wait') return true
+  if (action.type === 'descend') {
+    if (!same(p, floor.exit)) return false
+    if (run.depth === run.dungeon.floors) {
+      run.turn++
+      finish(profile, run, 'clear')
+    } else {
+      run.depth++
+      run.turn++
+      enterFloor(run)
+    }
+    return true
+  }
+  if (action.type === 'gate') {
+    if (!floor.gate || !same(p, floor.gate) || floor.returnLimit === undefined ||
+      action.chosen.length > floor.returnLimit || new Set(action.chosen).size !== action.chosen.length ||
+      action.chosen.some(uid => !p.inventory.some(value => value.uid === uid))) return false
+    run.turn++
+    finish(profile, run, 'return', action.chosen)
+    return true
+  }
+  if (action.type === 'open') {
+    const chest = floor.chests.find(value => same(value, action.at))
+    if (!chest || !canStep(floor, p, chest)) return false
+    floor.chests = floor.chests.filter(value => value !== chest)
+    floor.ground.push({ x: chest.x, y: chest.y, item: chest.item })
+    say(run, `宝箱に ${items[chest.item.id].name} が入っていた。`)
+    return true
+  }
+  const onGround = floor.ground.find(value => same(value, p) && value.item)
+  const gold = floor.ground.filter(value => same(value, p) && value.gold)
+  if (action.type === 'pick') {
+    if (!onGround && !gold.length) return false
+    if (onGround && p.inventory.length >= capacity(p.inventory, p.gear) && !gold.length) return false
+    if (onGround && p.inventory.length < capacity(p.inventory, p.gear)) {
+      p.inventory.push(onGround.item!)
+      floor.ground = floor.ground.filter(value => value !== onGround)
+      say(run, items[onGround.item!.id].name + 'を拾った。')
+    }
+    if (gold.length) {
+      const total = gold.reduce((sum, value) => sum + value.gold!, 0)
+      p.gold += total
+      floor.ground = floor.ground.filter(value => !gold.includes(value))
+      say(run, `星貨を ${total} 拾った。`)
+    }
+    return true
+  }
+  if (action.type === 'unequip' || action.type === 'equip') {
+    const gear = changeGear(p.inventory, p.gear, action.type === 'equip' ? action.uid : undefined, action.slot)
+    if (!gear || gear[action.slot] === p.gear[action.slot]) return false
+    p.gear = gear
+    say(run, action.type === 'equip' ? '装備を替えた。' : '装備を外した。')
+    return true
+  }
+  if (!('uid' in action)) return false
+  const held = p.inventory.find(value => value.uid === action.uid)
+  if (!held) return false
+  const def = items[held.id]
+  if (action.type === 'drop' || action.type === 'swap') {
+    if ((action.type === 'swap' && !onGround) || !canRemove(run, held.uid, action.type === 'swap' ? onGround?.item : undefined)) return false
+    takeAway(run, held.uid)
+    if (action.type === 'swap') {
+      p.inventory.push(onGround!.item!)
+      onGround!.item = held
+    } else {
+      floor.ground.push({ x: p.x, y: p.y, item: held })
+    }
+    say(run, action.type === 'swap' ? '足元の品と交換した。' : def.name + 'を置いた。')
+    return true
+  }
+  if (action.type === 'use') {
+    if (def.kind === 'bag' || def.effect.type === 'shot' || (def.kind === 'relic' && held.upgrade < 0)) return false
+    if (def.effect.type === 'return') {
+      takeAway(run, held.uid)
+      run.turn++
+      finish(profile, run, 'return')
+      return true
+    }
+    if (!special(run, def.effect, action.target, action.upgradeSlot)) return false
+    say(run, def.name + (def.kind === 'relic' ? 'を発動した。' : 'を使った。'))
+    if (def.kind === 'relic' && held.upgrade > 0) held.upgrade--
+    else {
+      takeAway(run, held.uid)
+      if (def.kind === 'relic') say(run, def.name + 'は星屑になった。')
+    }
+    return true
+  }
+  if (action.type === 'throw' || action.type === 'shot') {
+    if (!directions.some(value => same(value, action.direction))) return false
+    if (action.type === 'throw' && !canRemove(run, held.uid)) return false
+    if (action.type === 'shot' && (def.kind !== 'supply' || def.effect.type !== 'shot' || held.charges < 1)) return false
+    face(run, action.direction)
+    const { point, enemy } = ray(run, action.direction, 8)
+    if (action.type === 'shot' && def.kind === 'supply' && def.effect.type === 'shot') {
+      held.charges--
+      if (!held.charges) takeAway(run, held.uid)
+      if (enemy) {
+        hurtEnemy(run, enemy, def.effect.power + (stats(p).passives.has('focus') ? 4 : 0))
+        if (def.effect.status && enemy.hp > 0) grant(run, enemy, def.effect.status, 5)
+      } else say(run, '星弾は闇に消えた。')
+    } else {
+      takeAway(run, held.uid)
+      if (!enemy || roll(run, 100) >= 92) {
+        floor.ground.push({ ...point, item: held })
+        say(run, def.name + 'が床に落ちた。')
+      } else if (def.kind === 'supply' && def.effect.type === 'heal') {
+        if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, def.effect.power)
+        else {
+          enemy.hp = Math.min(enemies[enemy.id].hp, enemy.hp + def.effect.power)
+          say(run, enemies[enemy.id].name + 'のHPが回復した。')
+        }
+      } else if (def.kind === 'supply' && [7, 8, 9, 10, 11].includes(def.art)) {
+        say(run, '星符は光になって消えた。')
+      } else {
+        hurtEnemy(run, enemy, (def.kind === 'relic' ? def.attack + 4 : 3) + (stats(p).passives.has('hurl') ? 6 : 0))
+      }
+    }
+    return true
+  }
+  return false
+}
+
+function enemyTurn(run: Run, enemy: Enemy, still: boolean) {
+  const { floor, player: p } = run
+  const def = enemies[enemy.id]
+  if (enemy.statuses.sleep || (enemy.statuses.slow && run.floorTurn % 2)) return
+  const close = canStep(floor, enemy, p)
+  if (!enemy.awake) {
+    if (!close) return
+    enemy.awake = true
+    say(run, '宝箱が動いた！')
+    return
+  }
+  if (enemy.statuses.confuse) {
+    const to = add(enemy, choose(run, directions))
+    if (!canStep(floor, enemy, to) || same(to, p) || closedChest(floor, to)) return
+    const other = floor.enemies.find(value => same(value, to))
+    if (other) hurtEnemy(run, other, Math.max(1, def.attack - enemies[other.id].defense))
+    else {
+      Object.assign(enemy, to)
+      trigger(run, enemy)
+    }
+    return
+  }
+  if (enemy.stolen > 0) {
+    const retreat = directions.map(dir => add(enemy, dir)).filter(to => canStep(floor, enemy, to) &&
+      vacant(floor, to) && !same(to, p)).sort((a, b) => distance(b, p) - distance(a, p))[0]
+    if (retreat) {
+      Object.assign(enemy, retreat)
+      trigger(run, enemy)
+    }
+    return
+  }
+  if (close) {
+    const { defense, passives } = stats(p)
+    const power = Math.max(1, def.attack - defense - (still && passives.has('shell') ? 2 : 0) + roll(run, 3) - 1)
+    p.hp -= power
+    say(run, `${def.name}から ${power} ダメージ。`)
+    if (p.hp <= 0) return
+    if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)))
+    if (enemy.hp <= 0 || roll(run, 100) >= 25) return
+    switch (def.trait) {
+      case 'sleep': grant(run, p, 'sleep', 3); break
+      case 'drain': p.stars = Math.max(0, p.stars - 9); say(run, '星力を吸われた。'); break
+      case 'degrade': {
+        const relics = p.inventory.filter(held => Object.values(p.gear).includes(held.uid) && items[held.id].kind === 'relic')
+        if (relics.length) {
+          const relic = choose(run, relics)
+          relic.upgrade = Math.max(-9, relic.upgrade - 1)
+          say(run, items[relic.id].name + 'が劣化した。')
+        }
+        break
+      }
+      case 'steal':
+        enemy.stolen = Math.min(p.gold, 12)
+        p.gold -= enemy.stolen
+        if (enemy.stolen) say(run, '影拾いが星貨を盗んだ。')
+        break
+      case 'knock': {
+        const to = add(p, offset(enemy, p))
+        if (canStep(floor, p, to) && !occupied(floor, to) && !closedChest(floor, to)) {
+          Object.assign(p, to)
+          trigger(run, p)
+        }
+        break
+      }
+    }
+    return
+  }
+  if (distance(enemy, p) <= 6 && (seen(run, enemy) || distance(enemy, p) <= 3)) {
+    const next = route(floor, enemy, p, to => same(to, p) || (!occupied(floor, to) && !closedChest(floor, to)))[0]
+    if (next && !same(next, p)) {
+      Object.assign(enemy, next)
+      trigger(run, enemy)
+    }
+  }
+}
+
+function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, number>>) {
+  if (previous.poison && actor.statuses.poison) actor.hp -= 1
+  if (actor === run.player && previous.regen && actor.statuses.regen) heal(run, 2)
+  for (const [key, duration] of Object.entries(previous) as [Status, number][]) {
+    if (actor.statuses[key] !== duration) continue
+    if (duration <= 1) delete actor.statuses[key]
+    else actor.statuses[key] = duration - 1
+  }
+}
+
+export function applyAction(profile: Profile, action: Action): boolean {
+  const run = profile.run
+  if (!run) return false
+  const p = run.player
+  const before = { ...p.statuses }
+  const depth = run.depth
+  if (p.statuses.sleep && action.type !== 'wait') return false
+  if (!playerAct(profile, run, action)) return false
+  if (!profile.run || run.depth !== depth) return true
+  run.turn++
+  run.floorTurn++
+  sight(run.floor, p)
+  const flags = stats(p).passives
+  if (flags.has('scout')) reveal(run, false, 2)
+  const extra = ((before.haste && run.turn % 2 === 0) || (flags.has('haste') && run.turn % 5 === 0))
+    && !before.slow
+  for (const enemy of [...run.floor.enemies]) {
+    if (!run.floor.enemies.includes(enemy) || p.hp <= 0) continue
+    const previous = { ...enemy.statuses }
+    if (!extra) {
+      enemyTurn(run, enemy, action.type !== 'move')
+      if (enemy.hp > 0 && p.hp > 0 && (enemy.statuses.haste || (enemies[enemy.id].trait === 'fast' && run.turn % 3 === 0))) {
+        enemyTurn(run, enemy, action.type !== 'move')
+      }
+      if (before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move')
+    }
+    tickStatus(run, enemy, previous)
+    if (enemy.hp <= 0) kill(run, enemy)
+  }
+  if (p.hp > 0) tickStatus(run, p, before)
+  if (run.turn % (flags.has('ration') ? balance.hungerEvery * 2 : balance.hungerEvery) === 0) p.stars = Math.max(0, p.stars - 1)
+  if (p.hp > 0) {
+    if (!p.stars) p.hp--
+    else if (run.turn % balance.hpEvery === 0) heal(run, 1 + Math.floor(p.level / 4) + (flags.has('mender') ? 2 : 0))
+  }
+  if (p.hp <= 0) {
+    finish(profile, run, 'death')
+    return true
+  }
+  if (p.guard > 0) p.guard--
+  if (run.floorTurn % balance.spawnEvery === 0) {
+    const points = run.floor.rooms.flatMap(({ x, y, w, h }) => Array.from({ length: w * h }, (_, n) =>
+      ({ x: x + n % w, y: y + Math.floor(n / w) })))
+      .filter(point => distance(p, point) > 5 && vacant(run.floor, point) && !seen(run, point))
+    if (points.length) run.floor.enemies.push(spawnEnemy(run, choose(run, points)))
+  }
+  sight(run.floor, p)
+  return true
+}
+
+export function pressure(run: Run): string[] {
+  const { floor, player } = run
+  return [
+    ...floor.enemies.filter(e => seen(run, e)).map(e => `enemy-${e.uid}`),
+    ...floor.ground.filter(p => seen(run, p)).map(p => `ground-${p.x}-${p.y}`),
+    ...floor.traps.filter(p => p.shown && seen(run, p)).map(p => `trap-${p.x}-${p.y}`),
+    ...floor.chests.filter(p => seen(run, p)).map(p => `chest-${p.x}-${p.y}`),
+    ...(seen(run, floor.exit) ? ['exit'] : []),
+    ...(floor.gate && seen(run, floor.gate) ? ['gate'] : []),
+    ...(player.hp * 3 <= player.maxHp ? ['low-hp'] : []),
+    ...(player.stars <= 15 ? ['low-stars'] : []),
+  ]
+}

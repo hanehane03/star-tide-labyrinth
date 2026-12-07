@@ -1,0 +1,58 @@
+from pathlib import Path
+from PIL import Image, ImageOps
+
+ROOT = Path(__file__).resolve().parent.parent
+ORIGINALS = ROOT / "art" / "originals"
+ASSETS = ROOT / "src" / "assets"
+
+
+def load(name):
+    return Image.open(ORIGINALS / f"{name}.png").convert("RGBA")
+
+
+def split(image, cols, rows):
+    for y in range(rows):
+        for x in range(cols):
+            yield image.crop((
+                round(x * image.width / cols), round(y * image.height / rows),
+                round((x + 1) * image.width / cols), round((y + 1) * image.height / rows),
+            ))
+
+
+def sprite(tile, extent=28, baseline=30, opacity_cutoff=105):
+    alpha = tile.getchannel("A").point(lambda value: 255 if value >= opacity_cutoff else 0)
+    tile.putalpha(alpha)
+    box = alpha.getbbox()
+    if not box:
+        raise ValueError("空のスプライト")
+    tile = ImageOps.contain(tile.crop(box), (extent, extent), Image.Resampling.NEAREST)
+    frame = Image.new("RGBA", (32, 32))
+    frame.paste(tile, ((32 - tile.width) // 2, baseline - tile.height))
+    return frame
+
+
+def sheet(name, frames, cols):
+    atlas = Image.new("RGBA", (32 * cols, 32 * ((len(frames) + cols - 1) // cols)))
+    for i, tile in enumerate(frames):
+        atlas.paste(tile, ((i % cols) * 32, (i // cols) * 32))
+    atlas.save(ASSETS / f"{name}.webp", lossless=True)
+
+
+sheet("mio-walk", [sprite(tile, 30, 31) for tile in split(load("mio"), 4, 4)], 4)
+sheet("mio-actions", [sprite(tile, 30, 31) for tile in split(load("actions"), 4, 2)], 4)
+sheet("enemies", [sprite(tile, 29, 30) for tile in split(load("enemies"), 5, 2)], 5)
+extra = list(split(load("extras"), 4, 1))
+relic = list(split(load("items"), 5, 4))
+sheet("loot", [sprite(tile, 26, 29) for tile in relic[:18] + extra[:2] + relic[18:] + extra[2:3]], 8)
+sheet("supplies", [sprite(tile, 25, 28) for tile in split(load("supplies"), 4, 4)], 4)
+# This sheet has a partly opaque background below the foreground's alpha range.
+sheet("facilities", [sprite(tile, 28, 29, 225) for tile in split(load("facilities"), 3, 1)], 3)
+tiles = list(split(load("tiles"), 4, 3))
+sheet("tiles", [tile.resize((32, 32), Image.Resampling.NEAREST) for tile in tiles[:4]] +
+      [sprite(tile, 30, 31) for tile in tiles[4:] + extra[3:]], 4)
+title = load("title").convert("RGB")
+title.resize((768, 1152), Image.Resampling.LANCZOS).save(ASSETS / "star-gate.webp", quality=88)
+logo = load("logo")
+logo = logo.crop(logo.getchannel("A").getbbox())
+logo.thumbnail((640, 250), Image.Resampling.LANCZOS)
+logo.save(ASSETS / "title-logo.webp", lossless=True)

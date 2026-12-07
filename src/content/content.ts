@@ -1,0 +1,125 @@
+export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
+export const statusNames: Record<Status, string> = {
+  poison: '毒', sleep: '睡眠', confuse: '混乱', slow: '鈍足', haste: '倍速', regen: '再生',
+}
+
+export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect' | 'antidote'
+  | 'lucid' | 'hurl' | 'mender' | 'haste' | 'loot' | 'focus' | 'trapward' | 'first'
+export type Effect =
+  | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard'; power: number }
+  | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
+  | { type: 'cure' | 'return' | 'upgrade' | 'reveal' }
+  | { type: 'shot'; power: number; status?: Status }
+
+export const abilityNames: Record<Ability, string> = {
+  keen: '会心率が上がる', shell: '静止時に防御上昇', scout: '近くの罠を発見', leech: '討伐でHP回復',
+  ration: '星力消費を抑える', reflect: '隣接攻撃を一部反射', antidote: '罠・敵の毒を無効化',
+  lucid: '罠・敵の睡眠を無効化', hurl: '投擲が強くなる', mender: '自然回復が増える',
+  haste: '一定ターンごとに敵の行動前に追加行動', loot: '敵が品を落としやすい',
+  focus: '星弾ダメージ増加', trapward: '罠の発動率を半減', first: 'HP満タン時に攻撃上昇',
+}
+
+type Loot = { id: string; name: string; art: number; min: number; weight: number }
+export type Relic = Loot & {
+  kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
+}
+export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number }
+export type Bag = Loot & { kind: 'bag'; capacity: number }
+export type ItemDef = Relic | Supply | Bag
+export const rarities = ['一般', '良質', '希少', '極稀', '伝説', '幻']
+
+function relic(id: string, name: string, art: number, min: number, rarity: number,
+  stats: [number, number], passive: Ability, lore: string, effect: Effect, weight: number): Relic {
+  return { id, name, art, min, rarity, attack: stats[0], defense: stats[1], passive, lore, effect, weight, kind: 'relic' }
+}
+
+export const relics = [
+  relic('flint', '星火の穂先', 0, 1, 0, [3, 1], 'keen', '灯守が最初の火を分けた穂先。', { type: 'strike', power: 12 }, 14),
+  relic('shield', '潮返しの貝殻', 1, 1, 0, [1, 3], 'shell', '浜から持ち帰った硬い貝殻。', { type: 'guard', power: 4 }, 14),
+  relic('lens', '眠りのレンズ', 2, 1, 1, [1, 1], 'lucid', '眠りから醒めた時だけ澄む硝子。', { type: 'status', status: 'sleep', power: 4, target: 'area' }, 10),
+  relic('lantern', '珊瑚灯', 3, 1, 0, [2, 1], 'scout', '火の消えない灯。床の刻印を照らす。', { type: 'reveal' }, 13),
+  relic('compass', '凪潮の羅針盤', 4, 1, 0, [1, 2], 'ration', '北の代わりに潮の凪を指す。', { type: 'warp', power: 0 }, 12),
+  relic('bell', '燈鐘', 5, 1, 1, [2, 2], 'mender', '古い礼拝堂の鐘。微かな残響が続く。', { type: 'heal', power: 21 }, 10),
+  relic('mirror', '白波鏡', 6, 2, 2, [1, 3], 'reflect', '鏡面を伝った波が、来た方へ戻る。', { type: 'status', status: 'confuse', power: 5, target: 'enemy' }, 5),
+  relic('orb', '群青の標本', 7, 2, 1, [2, 2], 'antidote', '潮草の薬効を保存した実験標本。', { type: 'cure' }, 9),
+  relic('dagger', '夜縫いの短剣', 8, 2, 1, [4, 0], 'leech', '刃が触れた星光を吸い込む。', { type: 'drain', power: 11 }, 9),
+  relic('lotus', '夢潮の蓮', 9, 3, 2, [2, 2], 'lucid', '眠りの底で開く紫の蓮。', { type: 'status', status: 'sleep', power: 7, target: 'enemy' }, 6),
+  relic('meteor', '火雨の小石', 10, 3, 1, [4, 1], 'hurl', '落ちながら燃える古い流星。', { type: 'sweep', power: 10 }, 9),
+  relic('goggles', '星測の眼鏡', 11, 3, 1, [2, 2], 'focus', 'レンズの中心に星が収束する。', { type: 'strike', power: 17 }, 8),
+  relic('watch', '早潮の懐中時計', 12, 4, 3, [2, 2], 'haste', '秒針が一拍だけ未来を刻む。', { type: 'status', status: 'haste', power: 7, target: 'self' }, 3),
+  relic('key', '離相の鍵', 13, 4, 2, [2, 2], 'trapward', '鍵穴のない扉を渡る。', { type: 'warp', power: 0 }, 6),
+  relic('fossil', '深潮の化石', 14, 4, 2, [2, 4], 'loot', '遺跡の底で何かを抱いたまま眠る。', { type: 'food', power: 28 }, 6),
+  relic('whorl', '逆潮の巻貝', 15, 5, 2, [3, 3], 'reflect', '内側の渦巻きが逆に回る。', { type: 'sweep', power: 16 }, 5),
+  relic('crown', '星冠の残光', 16, 1, 4, [3, 3], 'first', '王冠の輪から落ちなかった最後の星。', { type: 'status', status: 'regen', power: 8, target: 'self' }, 1),
+  relic('wing', '夜渡りの羽根', 17, 6, 3, [4, 2], 'scout', '光を読んで歩く鳥の羽根。', { type: 'status', status: 'confuse', power: 5, target: 'area' }, 3),
+  relic('void', '終端の硝子', 18, 8, 3, [4, 4], 'leech', '水に沈めるとどこまでも暗い。', { type: 'drain', power: 21 }, 3),
+  relic('aurora', '原初のプリズム', 19, 10, 5, [3, 3], 'trapward', '一番星の光から削り出された。', { type: 'sweep', power: 28 }, 1),
+] satisfies Relic[]
+
+function supply(id: string, name: string, art: number, min: number, weight: number,
+  label: string, effect: Effect, charges?: number): Supply {
+  return { id, name, art, min, weight, label, effect, charges, kind: 'supply' }
+}
+
+export const supplies = [
+  supply('salve', '小星薬', 0, 1, 16, 'HPを18回復。霊火に投げるとダメージ。', { type: 'heal', power: 18 }),
+  supply('tonic', '大星薬', 1, 3, 8, 'HPを35回復。霊火に投げるとダメージ。', { type: 'heal', power: 35 }),
+  supply('antidote', '澄潮薬', 2, 1, 7, '状態異常を解除する。', { type: 'cure' }),
+  supply('dew', '再生の星薬', 3, 2, 7, '8ターンの再生。', { type: 'status', status: 'regen', power: 8, target: 'self' }),
+  supply('fruit', '小星果', 4, 1, 15, '星力を30回復。', { type: 'food', power: 30 }),
+  supply('berry', '群星果', 5, 3, 8, '星力を55回復。', { type: 'food', power: 55 }),
+  supply('feast', '満星果', 6, 5, 4, '最大星力を10増やし、星力を70回復。', { type: 'feast', power: 70 }),
+  supply('home', '帰還の星符', 7, 1, 7, '残りの品と星貨を持ち帰る。', { type: 'return' }),
+  supply('upgrade', '研星の星符', 8, 1, 8, '装備した遺物一つを＋1。', { type: 'upgrade' }),
+  supply('reveal', '星図の星符', 9, 1, 7, 'この階の地形と罠を発見する。', { type: 'reveal' }),
+  supply('sleep', '静月の星符', 10, 2, 8, '周囲の敵を眠らせる。', { type: 'status', status: 'sleep', power: 6, target: 'area' }),
+  supply('warp', '渡潮の星符', 11, 1, 8, 'この階の別の部屋に転移する。', { type: 'warp', power: 0 }),
+  supply('bolt', '燐光の星弾', 12, 1, 12, '8方向へ飛ぶ攻撃。3発。', { type: 'shot', power: 10 }, 3),
+  supply('frost', '氷潮の星弾', 13, 3, 8, '命中した敵を鈍足にする。3発。', { type: 'shot', power: 7, status: 'slow' }, 3),
+  supply('fog', '夢霧の星弾', 14, 5, 6, '命中した敵を混乱させる。3発。', { type: 'shot', power: 5, status: 'confuse' }, 3),
+] satisfies Supply[]
+
+export const bags = [
+  { id: 'satchel', name: '潮帆の鞄', art: 18, min: 1, weight: 4, capacity: 23, kind: 'bag' },
+  { id: 'pack', name: '星布の背嚢', art: 19, min: 3, weight: 3, capacity: 25, kind: 'bag' },
+  { id: 'trunk', name: '月箱の背嚢', art: 20, min: 6, weight: 2, capacity: 30, kind: 'bag' },
+] satisfies Bag[]
+export const items: Record<string, ItemDef> = Object.fromEntries([...relics, ...supplies, ...bags].map(def => [def.id, def]))
+
+type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock'
+export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string }
+export const enemyList = [
+  { id: 'slime', name: '潮しずく', art: 0, min: 1, weight: 18, hp: 9, attack: 3, defense: 0, xp: 5, drop: 'fruit', hint: '遅い。星果を落とすことがある。' },
+  { id: 'crab', name: '鈴殻蟹', art: 1, min: 1, weight: 12, hp: 10, attack: 4, defense: 3, xp: 8, trait: 'guard', drop: 'shield', hint: '硬い殻。星弾や遺物の発動で崩せる。' },
+  { id: 'bat', name: '宵羽蝠', art: 2, min: 2, weight: 13, hp: 10, attack: 4, defense: 0, xp: 8, trait: 'fast', drop: 'salve', hint: '時々二回動く。鈍足の星弾が有効。' },
+  { id: 'wisp', name: '迷い灯', art: 3, min: 2, weight: 13, hp: 13, attack: 5, defense: 1, xp: 10, trait: 'undead', drop: 'bell', hint: '回復薬を投げるとダメージを受ける。' },
+  { id: 'spore', name: '夢胞子', art: 4, min: 3, weight: 12, hp: 15, attack: 5, defense: 1, xp: 12, trait: 'sleep', drop: 'sleep', hint: '胞子で眠らせる。眠りのレンズで防げる。' },
+  { id: 'tick', name: '錆歯甲虫', art: 5, min: 4, weight: 12, hp: 19, attack: 6, defense: 2, xp: 15, trait: 'degrade', drop: 'upgrade', hint: '装備した遺物の強化値を下げる。' },
+  { id: 'ink', name: '虚潮の墨鬼', art: 6, min: 5, weight: 12, hp: 22, attack: 7, defense: 1, xp: 18, trait: 'drain', drop: 'berry', hint: '星力を吸う。離れて攻撃すると安全。' },
+  { id: 'mimic', name: '宝喰い', art: 7, min: 5, weight: 4, hp: 26, attack: 8, defense: 3, xp: 23, trait: 'mimic', drop: 'meteor', hint: '宝箱に擬態し、隣で正体を見せる。' },
+  { id: 'thief', name: '影拾い', art: 8, min: 6, weight: 9, hp: 22, attack: 7, defense: 2, xp: 20, trait: 'steal', drop: 'mirror', hint: '星貨を盗むと逃走する。倒せば取り戻せる。' },
+  { id: 'armor', name: '星門衛兵', art: 9, min: 7, weight: 11, hp: 32, attack: 10, defense: 4, xp: 28, trait: 'knock', drop: 'whorl', hint: 'ミオを吹き飛ばす。背後の罠に注意。' },
+] satisfies EnemyDef[]
+export const enemies: Record<string, EnemyDef> = Object.fromEntries(enemyList.map(def => [def.id, def]))
+
+export type TrapDef = Loot & { effect: 'damage' | 'sleep' | 'poison' | 'warp' | 'drain'; power: number }
+export const trapList = [
+  { id: 'spike', name: '古びた針床', art: 8, min: 1, weight: 12, effect: 'damage', power: 7 },
+  { id: 'lull', name: 'まどろみの印', art: 9, min: 2, weight: 10, effect: 'sleep', power: 4 },
+  { id: 'venom', name: '青毒の噴気孔', art: 10, min: 2, weight: 10, effect: 'poison', power: 5 },
+  { id: 'shift', name: '転移紋', art: 11, min: 3, weight: 8, effect: 'warp', power: 0 },
+  { id: 'hunger', name: '星喰いの印', art: 12, min: 4, weight: 8, effect: 'drain', power: 16 },
+] satisfies TrapDef[]
+export const traps: Record<string, TrapDef> = Object.fromEntries(trapList.map(def => [def.id, def]))
+
+export interface Dungeon { id: string; name: string; floors: number; carry: boolean; identified: boolean; boss: boolean }
+export const corridor: Dungeon = {
+  id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, boss: false,
+}
+export const balance = {
+  baseHP: 32, baseAttack: 6, baseDefense: 1, hpGrowth: 5, attackGrowth: 1, defenseGrowth: 1, xpBase: 9, xpGrowth: 6,
+  initialStars: 100, hungerEvery: 10, hpEvery: 6, accuracy: 95, critical: 7, trapChance: 66,
+  bagCapacity: 20, warehouseCapacity: 200, reward: 3, firstClear: 4,
+  returnMin: 5, returnMax: 10, spawnEvery: 45,
+  starter: ['salve', 'salve', 'fruit', 'home', 'bolt'],
+} as const

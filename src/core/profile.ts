@@ -1,0 +1,96 @@
+import { balance, corridor, items, type Dungeon } from '../content/content.ts'
+import type { Home, Item, Player, Profile, Run, Slot } from './model.ts'
+import { generateFloor, item } from '../world/generate.ts'
+import { sight } from '../world/grid.ts'
+
+export function newProfile(): Profile {
+  return {
+    version: 1, counter: 0,
+    home: { carry: balance.starter.map((id, index) => item(index + 1, id)), warehouse: [], gear: {},
+      gold: 0, bank: 0, shards: 0, cleared: false },
+    settings: { sound: true, pad: false, music: 65, effects: 55 },
+  }
+}
+
+export function capacity(inventory: Item[], gear: Player['gear']): number {
+  const bag = inventory.find(value => value.uid === gear.bag)
+  const def = bag && items[bag.id]
+  return def?.kind === 'bag' ? def.capacity : balance.bagCapacity
+}
+
+export function removeGear<T extends { gear: Player['gear'] }>(owner: T, uid: number): void {
+  for (const slot of Object.keys(owner.gear) as Slot[]) {
+    if (owner.gear[slot] === uid) delete owner.gear[slot]
+  }
+}
+
+export function changeGear(inventory: Item[], gear: Player['gear'], uid: number | undefined, slot: Slot) {
+  const held = inventory.find(entry => entry.uid === uid)
+  const def = held && items[held.id]
+  if (uid !== undefined && def?.kind !== (slot === 'bag' ? 'bag' : 'relic')) return undefined
+  const next = { ...gear }
+  if (uid !== undefined) {
+    removeGear({ gear: next }, uid)
+    next[slot] = uid
+  } else {
+    if (!next[slot]) return undefined
+    delete next[slot]
+  }
+  return inventory.length <= capacity(inventory, next) ? next : undefined
+}
+
+export function transfer(home: Home, uid: number, deposit: boolean): boolean {
+  const from = deposit ? home.carry : home.warehouse
+  const to = deposit ? home.warehouse : home.carry
+  const selected = from.find(entry => entry.uid === uid)
+  if (!selected || to.length >= (deposit ? balance.warehouseCapacity : capacity(home.carry, home.gear))) return false
+  const remaining = from.filter(entry => entry.uid !== uid)
+  const gear = { ...home.gear }
+  if (deposit) {
+    removeGear({ gear }, uid)
+    if (remaining.length > capacity(remaining, gear)) return false
+    home.gear = gear
+    home.carry = remaining
+  } else {
+    home.warehouse = remaining
+  }
+  to.push(selected)
+  return true
+}
+
+export function start(profile: Profile, seed: number, dungeon: Dungeon = corridor): boolean {
+  if (profile.run) return false
+  const { home } = profile
+  const player: Player = {
+    x: 0, y: 0, hp: balance.baseHP, maxHp: balance.baseHP, level: 1, xp: 0, stars: balance.initialStars,
+    maxStars: balance.initialStars, gold: dungeon.carry ? home.gold : 0, guard: 0, facing: 0, statuses: {},
+    inventory: dungeon.carry ? home.carry : [], gear: dungeon.carry ? home.gear : {},
+  }
+  if (dungeon.carry) {
+    home.carry = []
+    home.gear = {}
+    home.gold = 0
+  }
+  const serial = Math.max(0, ...[...home.warehouse, ...home.carry, ...player.inventory].map(value => value.uid))
+  const generation = { dungeon, rng: seed >>> 0, depth: 1, serial }
+  const floor = generateFloor(generation)
+  const run: Run = {
+    ...generation, turn: 0, floorTurn: 0, player, floor, log: [],
+  }
+  arrive(run)
+  profile.run = run
+  return true
+}
+
+export function enterFloor(run: Run): void {
+  run.floorTurn = 0
+  run.floor = generateFloor(run)
+  arrive(run)
+}
+
+function arrive(run: Run): void {
+  Object.assign(run.player, run.floor.start)
+  sight(run.floor, run.player)
+  run.log = [run.depth === 1 ? '足元から星灯がともる。' : run.depth === run.dungeon.floors
+    ? '最深部。星門へ辿り着けば踏破。' : `${run.depth}F に降りた。`]
+}
