@@ -19,22 +19,23 @@ def split(image, cols, rows):
             ))
 
 
-def sprite(tile, extent=28, baseline=30, opacity_cutoff=105):
+def sprite(tile, extent=28, baseline=30, opacity_cutoff=105, size=32):
     alpha = tile.getchannel("A").point(lambda value: 255 if value >= opacity_cutoff else 0)
     tile.putalpha(alpha)
     box = alpha.getbbox()
     if not box:
         raise ValueError("空のスプライト")
     tile = ImageOps.contain(tile.crop(box), (extent, extent), Image.Resampling.NEAREST)
-    frame = Image.new("RGBA", (32, 32))
-    frame.paste(tile, ((32 - tile.width) // 2, baseline - tile.height))
+    frame = Image.new("RGBA", (size, size))
+    frame.paste(tile, ((size - tile.width) // 2, baseline - tile.height))
     return frame
 
 
 def sheet(name, frames, cols):
-    atlas = Image.new("RGBA", (32 * cols, 32 * ((len(frames) + cols - 1) // cols)))
+    size = frames[0].width
+    atlas = Image.new("RGBA", (size * cols, size * ((len(frames) + cols - 1) // cols)))
     for i, tile in enumerate(frames):
-        atlas.paste(tile, ((i % cols) * 32, (i // cols) * 32))
+        atlas.paste(tile, ((i % cols) * size, (i // cols) * size))
     atlas.save(ASSETS / f"{name}.webp", lossless=True)
 
 
@@ -56,3 +57,7 @@ logo = load("logo")
 logo = logo.crop(logo.getchannel("A").getbbox())
 logo.thumbnail((640, 250), Image.Resampling.LANCZOS)
 logo.save(ASSETS / "title-logo.webp", lossless=True)
+plaza = load("harbor-plaza").convert("RGB")
+plaza.resize((768, 1024), Image.Resampling.LANCZOS).save(ASSETS / "harbor-plaza.webp", quality=88)
+buildings = split(load("harbor-facilities"), 4, 2)
+sheet("harbor-facilities", [sprite(tile, 120, 125, size=128) for tile in buildings], 4)

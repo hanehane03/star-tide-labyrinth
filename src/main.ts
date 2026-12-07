@@ -10,6 +10,7 @@ import { Soundtrack } from './audio/music.ts'
 import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
 import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-playback.ts'
 import { art, icon, itemIcon } from './ui/art.ts'
+import { facilities, harborName, harborView } from './ui/harbor.ts'
 import thirdParty from './assets/third-party.txt?raw'
 
 const app = document.querySelector<HTMLElement>('#app')!
@@ -33,6 +34,7 @@ let currentSlot = 1
 let busy = true
 let selected: number | undefined
 let lastMode = ''
+let harborEntered = false
 let updateBoard: ReturnType<typeof createBoard> | undefined
 let travel: Point[] = []
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -47,6 +49,8 @@ let sleepTimer: ReturnType<typeof setTimeout> | undefined
 let advancingSleep = false
 let sleepSaveFailed = false
 const shopSlots = slots.filter(slot => slot !== 'bag')
+const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'harbor' : 'title'
+const syncMusic = () => sound.sync(screen(), profile.settings)
 
 // Only a committed turn can start playback. Actions arriving during it are discarded.
 const inputLocked = () => busy || playback !== undefined
@@ -101,6 +105,7 @@ function present(events: CombatEvent[], old: Run | undefined, newest: Run | unde
     if (playback !== sequence) return
     playback = undefined
     deathView = undefined
+    syncMusic()
     render()
   }, sequence.end - sequence.start)
 }
@@ -175,8 +180,9 @@ async function commit(
     if (action) flash = action
     if (db) storageStatus = 'オートセーブ'
     if (selected !== undefined && !profile.run?.floor.enemies.some(enemy => enemy.uid === selected)) selected = undefined
-    sound.sync(!!profile.run, profile.settings)
     if (combat.length) present(combat, old, resolvedRun)
+    if (old && !profile.run) harborEntered = true
+    syncMusic()
     if (!profile.run && old && profile.home.last) {
       const delay = playback ? Math.max(0, playback.end - performance.now() - 75) / 1000 : 0
       sound.play(profile.home.last.outcome, delay)
@@ -216,31 +222,22 @@ function perform(action: Action, quiet = false) {
   })
 }
 
-function renderHome() {
-  const { home, settings } = profile
-  const report = home.last
-  const result = report && {
-    clear: ['回廊を踏破', `星片 ＋${report.shards} ・ 持ち帰り ${report.items}点`],
-    return: ['星門へ帰還', `持ち帰り ${report.items}点 ・ 星貨 ＋${report.gold}`],
-    death: ['探索は途絶えた', `${report.depth}F ・ 所持品と星貨を失った`],
-  }[report.outcome]
+function renderTitle() {
+  const { settings } = profile
   app.innerHTML = `<section class="hub" style="--gate:url('${art.gate}');--portrait:url('${art.portrait}')">
     <header class="hub-bar"><span class="save-slot">セーブ ${currentSlot}</span>${button(icon('facilities', 2) + '設定', 'settings', 'utility')}</header>
     <div class="hub-title"><div class="logo-text">星潮迷宮</div><img src="${art.logo}" alt="" class="title-logo"></div>
     <div class="hub-bottom">
-      ${result ? `<aside class="result ${report!.outcome}"><strong>${result[0]}</strong><span>${result[1]}</span></aside>` : ''}
       <section class="hub-card">
         <div class="hub-info"><i class="mio-portrait" aria-hidden="true"></i>
-          <div><h1>${corridor.name}</h1><p>全10階層 <span>·</span> 持込可</p></div>
-          <div class="currencies"><span><i class="shard"></i>${home.shards} <small>星片</small></span><span>${icon('supplies', 15)}${home.gold} <small>星貨</small></span></div>
+          <div><h1>${harborName}</h1></div>
         </div>
-        ${button('星門をくぐる <span aria-hidden="true">›</span>', 'depart', 'enter primary', busy)}
-        <div class="hub-actions">${button(icon('facilities', 1) + '手荷物', 'bag')}${button(icon('facilities', 0) + '倉庫', 'warehouse')}${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
+        ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
+        <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.2.2</span><span data-save role="status"></span></footer>
+      <footer><span>v0.3.0</span><span data-save role="status"></span></footer>
     </div>
   </section>`
-  statusLine()
 }
 
 function mountRun() {
@@ -329,11 +326,12 @@ function updateRun(run: Run) {
 }
 function render() {
   const run = profile.run ?? deathView
-  const mode = run ? 'run' : 'home'
+  const mode = screen()
   if (run) {
     if (lastMode !== mode) mountRun()
     updateRun(run)
-  } else renderHome()
+  } else if (mode === 'harbor') app.innerHTML = harborView(profile.home, currentSlot)
+  else renderTitle()
   lastMode = mode
   statusLine()
   syncSleep()
@@ -495,13 +493,34 @@ function showItem(uid: number) {
     ${button('一覧へ', 'bag')}</div>`)
 }
 function showWarehouse(deposit = true) {
+  if (screen() !== 'harbor') return
   const { home } = profile
   const values = deposit ? home.carry : home.warehouse
-  modal('倉庫', `<div class="sheet-summary"><span>保管 ${home.warehouse.length} / ${balance.warehouseCapacity}</span><span>預金 ${home.bank} 星貨</span></div>
+  modal('遺物倉庫', `<div class="sheet-summary"><span>保管 ${home.warehouse.length} / ${balance.warehouseCapacity}</span><span>預金 ${home.bank} 星貨</span></div>
     <div class="button-row tab-row">${button('預ける', 'warehouse', deposit ? 'primary' : '')}${button('取り出す', 'withdraw-list', deposit ? '' : 'primary')}
     ${button('星貨', 'bank')}</div><div class="item-list">${values.map(value =>
       itemRow(value, `transfer:${value.uid}:${deposit ? 1 : 0}`, `<small>${deposit ? '預ける' : '取り出す'}</small>`)).join('') ||
       '<p class="muted">品はありません。</p>'}</div>`, 'warehouse')
+}
+function showFacility(id: string) {
+  if (screen() !== 'harbor') return
+  const facility = facilities.find(site => site.id === id)
+  if (!facility) return
+  if (facility.id === 'vault') {
+    showWarehouse()
+  } else if (facility.id === 'star-gate') {
+    const carried = profile.home.carry.length
+    modal('星門', `<fieldset class="departure-list"><legend>ダンジョン</legend>
+      <label class="departure-option">${icon('harborFacilities', facility.art)}
+        <span><strong>${corridor.name}</strong><small>全${corridor.floors}階層 ・ ${corridor.carry ? '持込可' : '持込不可'}</small></span>
+        <input type="radio" name="dungeon" value="${corridor.id}" checked></label>
+      </fieldset><div class="sheet-summary"><span>手荷物 ${carried} / ${capacity(profile.home.carry, profile.home.gear)} 枠</span>
+      ${button('手荷物を見る', 'bag', 'utility')}</div>
+      <div class="button-row">${button('星門をくぐる', 'depart', 'primary')}</div>`, 'departure')
+  } else {
+    modal(facility.name, `<div class="facility-preview">${icon('harborFacilities', facility.art)}
+      <div><strong>準備中</strong><p>${facility.planned}</p></div></div>`)
+  }
 }
 function showMap() {
   if (!profile.run) return
@@ -517,8 +536,8 @@ function showSettings() {
     <label class="stat-row">効果音量 <input type="range" min="0" max="100" value="${settings.effects}" data-volume="effects"></label>
     <div class="stat-row"><span>移動操作</span>${button(settings.pad ? 'テンキー表示' : 'タップ移動', 'toggle-pad')}</div>
     <p class="muted">攻撃は隣の敵を狙います。敵をタップして狙いを指定し、もう一度タップして解除できます。</p>
-    ${profile.run ? '' : `<div class="button-row">${Array.from({ length: slotCount }, (_, i) => button(`セーブ ${i + 1}`, `slot:${i + 1}`, i + 1 === currentSlot ? 'primary' : '', !db)).join('')}</div>
-    <div class="button-row">${button('バックアップ出力', 'export')}${button('復元', 'import', '', !db)}<input type="file" accept=".json,application/json" id="import-file" hidden></div>`}
+    ${profile.run ? '' : `<div class="button-row">${Array.from({ length: slotCount }, (_, i) => button(`セーブ ${i + 1}`, `slot:${i + 1}`, i + 1 === currentSlot ? 'primary' : '', !db)).join('')}</div>`}
+    ${screen() === 'harbor' ? `<div class="button-row">${button('バックアップ出力', 'export')}${button('復元', 'import', '', !db)}<input type="file" accept=".json,application/json" id="import-file" hidden></div>` : ''}
     <div class="stat-row"><span class="muted">${esc(storageStatus)}</span>${button('ライセンス', 'licenses', 'utility')}</div>`, 'settings')
 }
 function showGate() {
@@ -560,7 +579,7 @@ function download() {
 async function command(raw: string) {
   if (inputLocked()) return
   sound.unlock()
-  sound.sync(!!profile.run, profile.settings)
+  syncMusic()
   const [cmd, arg, extra] = raw.split(':')
   const uid = Number(arg)
   const wasSettings = sheetKind === 'settings'
@@ -568,10 +587,20 @@ async function command(raw: string) {
   switch (cmd) {
     case 'close': closeSheet(); render(); return
     case 'sleep-retry': sleepSaveFailed = false; render(); return
+    case 'enter-harbor':
+    case 'title':
+      if (profile.run) return
+      harborEntered = cmd === 'enter-harbor'
+      syncMusic()
+      render()
+      return
+    case 'facility': showFacility(arg); return
     case 'depart': {
+      if (screen() !== 'harbor' || sheetKind !== 'departure' ||
+        sheet.querySelector<HTMLInputElement>('input[name="dungeon"]:checked')?.value !== corridor.id) return
       closeSheet()
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]
-      await commit(next => start(next, seed), 'floor')
+      await commit(next => start(next, seed, corridor), 'floor')
       return
     }
     case 'bag': aim = undefined; showBag(); return
@@ -696,10 +725,10 @@ async function command(raw: string) {
       busy = true
       try { await loadSlot(uid); closeSheet(); render(); showSettings() }
       catch { toast('セーブを開けませんでした。') }
-      finally { busy = false; sound.sync(!!profile.run, profile.settings); render() }
+      finally { busy = false; syncMusic(); render() }
       return
-    case 'export': if (!profile.run) download(); return
-    case 'import': sheet.querySelector<HTMLInputElement>('#import-file')?.click(); return
+    case 'export': if (screen() === 'harbor') download(); return
+    case 'import': if (screen() === 'harbor') sheet.querySelector<HTMLInputElement>('#import-file')?.click(); return
   }
 }
 let pendingImport: Profile | undefined
@@ -711,7 +740,7 @@ document.addEventListener('click', event => {
   if (discarded || inputLocked()) return
   if (!(event.target instanceof Element)) return
   const cmd = event.target.closest<HTMLButtonElement>('button[data-cmd]')?.dataset.cmd
-  if (cmd === 'restore' && pendingImport && !profile.run) {
+  if (cmd === 'restore' && pendingImport && screen() === 'harbor') {
     const recovery = pendingImport
     closeSheet()
     pendingImport = undefined
@@ -720,7 +749,7 @@ document.addEventListener('click', event => {
 })
 document.addEventListener('pointerdown', () => {
   sound.unlock()
-  sound.sync(!!profile.run, profile.settings)
+  syncMusic()
 }, { once: true })
 document.addEventListener('change', async event => {
   const source = event.target
@@ -730,7 +759,7 @@ document.addEventListener('change', async event => {
     const value = Number(source.value)
     await commit(next => { next.settings[name] = value; return true })
   }
-  if (source.id === 'import-file' && source.files?.[0] && !profile.run) {
+  if (source.id === 'import-file' && source.files?.[0] && screen() === 'harbor') {
     try {
       const file = source.files[0]
       if (file.size > 2_000_000) throw new Error('ファイルが大きすぎます。')

@@ -55,16 +55,10 @@ h1, h2, p { margin: 0; }
 }
 .hub-info { gap: 8px; padding-bottom: 12px; }
 .hub-info h1 { font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-size: clamp(1.05rem, 4vw, 1.45rem); }
-.hub-info p { color: #bcb7d3; margin-top: 4px; font-size: .74rem; white-space: nowrap; }
-.hub-info p span { margin-inline: 4px; color: #a48abf; }
 .mio-portrait {
   display: inline-block; width: 51px; height: 51px; flex: 0 0 auto; border-radius: 8px;
   background: #262642 var(--portrait) 0 0 / 300% 200%; image-rendering: pixelated; border: 1px solid #56516f;
 }
-.currencies { display: grid; gap: 2px; margin-left: auto; font-size: .82rem; font-variant-numeric: tabular-nums; }
-.currencies span { display: flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--gold); }
-.currencies .sprite-icon { width: 17px; height: 17px; }
-.currencies small { font-size: .64rem; color: #c7bddc; }
 .shard { display: inline-block; width: 9px; height: 9px; margin: 0 4px; background: #aeb0ff; transform: rotate(45deg); box-shadow: 0 0 7px #ad93ff99; }
 .primary {
   color: #171229; font-weight: 800; border-color: #dcceff;
@@ -87,6 +81,55 @@ footer span:last-child { text-align: right; }
 }
 .result.clear { border-color: #d5aa65; color: #f3d796; }
 .result.death { border-color: #9d5d78; color: #fac4d1; }
+.harbor {
+  min-height: 100dvh; padding: max(8px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 50% 16%, #26324b, #11162a 58%, #141226 100%);
+}
+.harbor-header { display: grid; grid-template-columns: 66px 1fr 66px; align-items: center; gap: 5px; }
+.harbor-header h1 {
+  text-align: center; font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-size: clamp(1.15rem, 5vw, 1.55rem);
+  letter-spacing: .13em; color: #f1dcc1;
+}
+.harbor-header .utility { padding-inline: 5px; }
+.harbor-status { display: flex; justify-content: space-between; align-items: center; gap: 9px; margin-block: 7px 8px; }
+.harbor-bag { display: inline-flex; align-items: center; gap: 5px; padding-inline: 7px; font-size: .77rem; }
+.harbor-bag .sprite-icon, .harbor-currencies .sprite-icon { width: 23px; height: 23px; }
+.harbor-currencies { display: flex; gap: 7px; color: var(--gold); font-variant-numeric: tabular-nums; }
+.harbor-currencies > span { display: inline-flex; align-items: center; gap: 3px; font-size: .83rem; white-space: nowrap; }
+.harbor-currencies small, .harbor-bag small { font-size: .65rem; color: #c7bddc; }
+.harbor-map {
+  position: relative; isolation: isolate; width: min(100%, max(250px, calc(75dvh - 138px)));
+  aspect-ratio: 3 / 4; margin: 0 auto 8px; overflow: hidden; border-radius: 10px; border: 1px solid #7c75917a;
+  background: #101a2e var(--plaza) center / cover no-repeat; image-rendering: pixelated;
+  box-shadow: 0 9px 25px #080a1890, inset 0 0 26px #090d23;
+}
+.harbor-building {
+  position: absolute; top: var(--top); left: var(--left); width: 26%; height: 18%;
+  transform: translate(-50%, -100%); padding: 0; border: 0; background: transparent;
+}
+.harbor-building.star-gate { width: 35%; height: 23%; }
+.harbor-building > .sprite-icon {
+  position: absolute; bottom: 18px; left: 10%; width: 80%; height: auto; aspect-ratio: 1;
+  filter: drop-shadow(0 4px 4px #09081ab5);
+}
+.harbor-building.star-gate > .sprite-icon { width: 100%; left: 0; bottom: 14px; }
+.harbor-building > span {
+  position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  padding: 2px 6px 3px; color: #f8e9ce; background: #141327ee; border: 1px solid #9b8caf9c; border-radius: 4px;
+  font-size: clamp(.68rem, 3vw, .81rem); font-weight: 700; text-shadow: 0 2px #131122;
+}
+.harbor-building.star-gate > span { color: #d3ffea; border-color: #86d9cb; }
+.harbor-mio { position: absolute; bottom: 12.7%; left: 49%; transform: translateX(-50%); pointer-events: none; }
+.harbor-mio .sprite-icon { width: 42px; height: 42px; filter: drop-shadow(0 3px 3px #060921bf); }
+.harbor .result { margin: 0; }
+.departure-list { border: 0; margin: 0 0 4px; padding: 0; }
+.departure-list legend { margin-bottom: 6px; color: #c5b9d9; font-size: .76rem; }
+.departure-option, .facility-preview { display: flex; align-items: center; gap: 10px; }
+.departure-option { padding: 3px 8px; min-height: 56px; border: 1px solid #786c97; border-radius: 7px; background: #232440; }
+.departure-option > span { flex: 1; }
+.departure-option small { display: block; color: #d0c5df; margin-top: 3px; }
+.departure-option .sprite-icon, .facility-preview .sprite-icon { width: 72px; height: 72px; }
+.facility-preview strong { color: var(--gold); }
 .expedition { display: flex; flex-direction: column; padding: max(6px, env(safe-area-inset-top)) 12px max(8px, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 0 18%, #2a2550, #101326 60%); min-height: 100dvh; }
 .run-header { height: 45px; }
 .dungeon-name { color: #d7cce8; font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-weight: 800; letter-spacing: .13em; padding-left: 4px; }

@@ -1,10 +1,16 @@
-// 星潮航路 game.js の航海BGM。拠点用に元の4小節とテンポを維持する。
-const harbor = [[110, 164.81, 261.63, 329.63], [98, 146.83, 220, 293.66],
+// 星潮航路の航海BGMをタイトルに残し、港には別の小さなアルペジオを置く。
+const title = [[110, 164.81, 261.63, 329.63], [98, 146.83, 220, 293.66],
   [87.31, 130.81, 207.65, 261.63], [82.41, 123.47, 196, 293.66]]
+const harbor = [[146.83, 220, 293.66, 440, 587.33], [123.47, 185, 293.66, 440, 659.25],
+  [98, 146.83, 246.94, 392, 587.33], [110, 164.81, 277.18, 440, 523.25],
+  [146.83, 220, 293.66, 440, 659.25], [123.47, 185, 293.66, 392, 587.33],
+  [98, 146.83, 246.94, 369.99, 493.88], [110, 164.81, 293.66, 369.99, 440]]
 const dungeon = [[82.41, 123.47, 196, 293.66, 369.99], [73.42, 110, 174.61, 261.63, 329.63],
   [65.41, 98, 164.81, 246.94, 293.66], [73.42, 110, 185, 220, 329.63],
   [82.41, 130.81, 164.81, 246.94, 392], [69.30, 103.83, 138.59, 207.65, 311.13],
   [73.42, 110, 164.81, 220, 293.66], [61.74, 92.5, 146.83, 196, 277.18]]
+export type MusicScene = 'title' | 'harbor' | 'dungeon'
+const scores = { title, harbor, dungeon }
 type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear'
 const cues: Record<Cue, number[]> = {
   move: [294], attack: [384, 256], hit: [171, 119], dodge: [494, 370], critical: [622, 830, 1109],
@@ -18,7 +24,7 @@ export class Soundtrack {
   private effects?: GainNode
   private bar = 0
   private timer?: ReturnType<typeof setInterval>
-  private inDungeon = false
+  private scene: MusicScene = 'title'
 
   constructor() {
     document.addEventListener('visibilitychange', () => {
@@ -41,10 +47,10 @@ export class Soundtrack {
     } catch { /* Sound availability is independent of turns. */ }
   }
 
-  sync(inDungeon: boolean, settings: { sound: boolean; music: number; effects: number }) {
+  sync(scene: MusicScene, settings: { sound: boolean; music: number; effects: number }) {
     if (!this.context || !this.music || !this.effects) return
-    const transition = this.inDungeon !== inDungeon
-    this.inDungeon = inDungeon
+    const transition = this.scene !== scene
+    this.scene = scene
     const time = this.context.currentTime
     const volume = settings.sound ? settings.music / 100 : 0
     this.effects.gain.setTargetAtTime(settings.sound ? settings.effects / 100 : 0, time, 0.06)
@@ -58,7 +64,7 @@ export class Soundtrack {
     this.music.gain.setTargetAtTime(volume, time + (transition ? 0.4 : 0), 0.18)
     if (volume && this.timer === undefined) {
       this.phrase(transition ? 0.5 : 0)
-      this.timer = setInterval(() => this.phrase(), 3100)
+      this.timer = setInterval(() => this.phrase(), scene === 'harbor' ? 3600 : 3100)
     }
   }
 
@@ -73,8 +79,14 @@ export class Soundtrack {
 
   private phrase(delay = 0) {
     if (!this.context || !this.music || document.hidden) return
-    const score = this.inDungeon ? dungeon : harbor
+    const score = scores[this.scene]
     const notes = score[this.bar++ % score.length]
+    if (this.scene === 'harbor') {
+      const timings = [0, 0.26, 0.60, 1.04, 1.62]
+      notes.forEach((frequency, index) => this.note(this.music!, frequency, delay + timings[index],
+        index === 0 ? 3.2 : 1.8, index === 0 ? 0.025 : 0.029, index === 0 ? 'triangle' : 'sine', index === 0 ? 0.3 : 0.075))
+      return
+    }
     notes.forEach((frequency, index) => this.note(this.music!, frequency, delay + index * 0.38,
       2.55, index === 0 ? 0.022 : 0.032, index === 0 ? 'triangle' : 'sine', 0.43))
   }

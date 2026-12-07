@@ -9,10 +9,14 @@ import logo from '../assets/title-logo.webp?url'
 import gate from '../assets/star-gate.webp?url'
 import portrait from '../assets/mio.webp?url'
 import nebula from '../assets/nebula.webp?url'
+import harborPlaza from '../assets/harbor-plaza.webp?url'
+import harborFacilities from '../assets/harbor-facilities.webp?url'
 import type { ItemDef } from '../content/content.ts'
 
-export const art = { walk, actions, foes, loot, supplies, tiles, facilities, logo, gate, portrait, nebula }
-export const atlasSizes = { walk: [4, 4], actions: [4, 2], foes: [5, 2], loot: [8, 3], supplies: [4, 4], tiles: [4, 4], facilities: [3, 1] } as const
+export const art = { walk, actions, foes, loot, supplies, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
+export const atlasSizes = {
+  walk: [4, 4], actions: [4, 2], foes: [5, 2], loot: [8, 3], supplies: [4, 4], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
+} as const
 export type Atlas = keyof typeof atlasSizes
 export function icon(atlas: Atlas, frame: number) {
   const [cols, rows] = atlasSizes[atlas]
