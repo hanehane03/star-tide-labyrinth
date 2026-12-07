@@ -41,6 +41,8 @@ def sheet(name, frames, cols):
 
 sheet("mio-walk", [sprite(tile, 30, 31) for tile in split(load("mio"), 4, 4)], 4)
 sheet("mio-actions", [sprite(tile, 30, 31) for tile in split(load("actions"), 4, 2)], 4)
+sheet("mio-moon-walk", [sprite(tile, 30, 31) for tile in split(load("moon-walk"), 4, 4)], 4)
+sheet("mio-moon-actions", [sprite(tile, 30, 31) for tile in split(load("moon-actions"), 4, 2)], 4)
 sheet("enemies", [sprite(tile, 29, 30) for tile in split(load("enemies"), 5, 2)], 5)
 sheet("shop-foes", [sprite(load(name), 29, 30) for name in ("merchant", "pursuer")], 2)
 sheet("special", [sprite(load("secret-wall"), 28, 30), sprite(load("secret-relic"), 28, 29)], 2)

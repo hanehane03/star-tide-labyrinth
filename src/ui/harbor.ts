@@ -1,6 +1,7 @@
 import type { Home } from '../core/model.ts'
 import { facilitySites, roomExit, rooms } from '../world/harbor.ts'
-import { art, icon } from './art.ts'
+import { art, icon, walkAtlas } from './art.ts'
+import type { Costume } from '../core/wardrobe.ts'
 import { position } from './harbor-walk.ts'
 import starGate from '../assets/rooms/star-gate.webp?url'
 import vault from '../assets/rooms/vault.webp?url'
@@ -46,7 +47,7 @@ export function harborView(home: Home, slot: number, allowed: (site: Facility) =
       </div>
     </div>
     <section class="harbor-map" aria-label="拠点の施設">
-      <div class="field-stage" style="--mio:url('${art.walk}')">
+      <div class="field-stage" style="--mio:url('${art[walkAtlas(home.costume)]}')">
         ${fieldArt(art.harborPlaza, 768, 1024)}
         ${facilities.map(facility => `<button type="button" class="harbor-building ${facility.id}" data-cmd="facility:${facility.id}" ${allowed(facility) ? '' : 'disabled'}
           style="--left:${facility.x}%;--top:${facility.y}%;z-index:${rooms[facility.id].door.y + 1}">
@@ -59,7 +60,7 @@ export function harborView(home: Home, slot: number, allowed: (site: Facility) =
   </section>`
 }
 
-export function facilityView(facility: Facility, arrival: boolean) {
+export function facilityView(facility: Facility, arrival: boolean, costume?: Costume) {
   const room = rooms[facility.id]
   const actions = facility.id === 'star-gate'
     ? '<button type="button" class="primary" data-cmd="choose-dungeon">ダンジョンを選ぶ</button>'
@@ -75,14 +76,14 @@ export function facilityView(facility: Facility, arrival: boolean) {
             ? '<button type="button" class="primary" data-cmd="archive">図鑑を読む</button>'
             : facility.id === 'monument'
               ? '<button type="button" class="primary" data-cmd="monument">冒険記録を見る</button>'
-              : `<p class="room-planned"><span>${facility.planned}</span><strong>準備中</strong></p>`
+              : '<button type="button" class="primary" data-cmd="mio-room">外見・BGM</button>'
   return `<section class="facility-room${arrival ? ' arrival' : ''}" aria-labelledby="facility-title">
     <header class="facility-header">
       <button type="button" class="utility" data-cmd="harbor-map"><span aria-hidden="true">‹</span> 広場へ</button>
       <h1 id="facility-title" tabindex="-1">${facility.name}</h1>
     </header>
     <section class="room-picture" aria-label="${facility.name}の室内">
-      <div class="field-stage" style="--mio:url('${art.walk}')">
+      <div class="field-stage" style="--mio:url('${art[walkAtlas(costume)]}')">
         ${fieldArt(facility.interior, 576, 768)}
         <button type="button" class="field-prompt" data-cmd="station" style="${position(room.fixture)}"><span>${room.label}</span></button>
         <button type="button" class="field-prompt field-exit" data-cmd="harbor-map" style="${position(roomExit)}" aria-label="出口から広場へ"><span>出口</span></button>

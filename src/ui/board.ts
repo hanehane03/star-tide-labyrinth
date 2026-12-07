@@ -2,12 +2,13 @@ import Phaser from 'phaser'
 import { enemies, traps } from '../content/content.ts'
 import type { Action, Point, Run } from '../core/model.ts'
 import { distance, index, inside, same, walkable } from '../world/grid.ts'
-import { art, itemFrame, type Atlas } from './art.ts'
+import { actionsAtlas, art, itemFrame, walkAtlas, type Atlas } from './art.ts'
 import type { CombatPlayback } from './combat-playback.ts'
 import { CombatScene } from './combat-scene.ts'
 import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { dungeonLayout } from '../content/dungeon-layouts.ts'
+import type { Costume } from '../core/wardrobe.ts'
 
 const TILE = 32
 const COLS = 9
@@ -15,7 +16,7 @@ const ROWS = 11
 const WIDTH = COLS * TILE
 const HEIGHT = ROWS * TILE
 
-type BoardState = { run: Run; selected?: number; route: Point[]; action?: Action['type']; combat?: CombatPlayback }
+type BoardState = { run: Run; selected?: number; route: Point[]; costume?: Costume; action?: Action['type']; combat?: CombatPlayback }
 type Input = (point: Point) => void
 
 class DungeonScene extends Phaser.Scene {
@@ -32,7 +33,7 @@ class DungeonScene extends Phaser.Scene {
   constructor(private readonly select: Input, private readonly stops: () => void, private readonly locked: () => boolean) { super('dungeon') }
 
   preload() {
-    for (const key of ['walk', 'actions', 'foes', 'shopFoes', 'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
+    for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
   }
@@ -80,7 +81,7 @@ class DungeonScene extends Phaser.Scene {
 
   private draw() {
     if (!this.cursor) return
-    const { run, route, selected, action, combat } = this.cursor
+    const { run, route, selected, action, combat, costume } = this.cursor
     const { floor, player } = run
     this.motion?.remove()
     this.layer.removeAll(true)
@@ -155,7 +156,9 @@ class DungeonScene extends Phaser.Scene {
     const pose = player.statuses.sleep ? 4 : !combat && (action === 'attack' || action === 'shot' || action === 'throw') ? 0
       : action === 'use' || ritual ? 2 : action === 'pick' || action === 'open' ? 3 : undefined
     const step = action === 'move' && pose === undefined
-    this.playerSprite = pose !== undefined ? paint(player, 'actions', pose) : paint(player, 'walk', step ? frame + 1 : frame)
+    const walk = walkAtlas(costume)
+    const poses = actionsAtlas(costume)
+    this.playerSprite = pose !== undefined ? paint(player, poses, pose) : paint(player, walk, step ? frame + 1 : frame)
     this.layer.add(overlay)
     if (ritual && !combat && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const ring = this.add.circle(xAt(player), yAt(player), 14).setStrokeStyle(1.5, action === 'cleanse' ? 0x9cead9 : 0xe4cbff)
@@ -164,12 +167,12 @@ class DungeonScene extends Phaser.Scene {
     }
     if (combat) {
       fighters.set('mio', this.playerSprite)
-      this.combatScene = new CombatScene(combat, this.layer, fighters, p => ({ x: xAt(p), y: yAt(p) }), WIDTH, HEIGHT,
+      this.combatScene = new CombatScene(combat, this.layer, fighters, p => ({ x: xAt(p), y: yAt(p) }), WIDTH, HEIGHT, poses,
         p => xAt(p) > 0 && xAt(p) < WIDTH && yAt(p) > 0 && yAt(p) < HEIGHT &&
           inside(floor, p) && (visible(p) || distance(player, p) <= 1))
       this.combatScene.draw(performance.now())
     } else if (!player.statuses.sleep && (step || pose !== undefined)) {
-      this.motion = this.time.delayedCall(155, () => this.playerSprite?.setTexture('walk', frame))
+      this.motion = this.time.delayedCall(155, () => this.playerSprite?.setTexture(walk, frame))
     }
   }
 }

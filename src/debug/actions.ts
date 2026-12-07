@@ -28,6 +28,7 @@ export type DebugAction =
   | { type: 'dungeon-shop-kit' }
   | { type: 'codex-sample' }
   | { type: 'achievement-sample' }
+  | { type: 'wardrobe-kit' }
   | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
       erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
   | { type: 'mio'; stats: MiaStats }
@@ -139,6 +140,10 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       recordAchievements(profile.home)
       return
     }
+    case 'wardrobe-kit':
+      if (run) return '拠点で着替えを試してください。'
+      if (!debug.unlocked.includes('wardrobe:moon')) debug.unlocked.push('wardrobe:moon')
+      return
     case 'relic': {
       const value = debugItems(profile).find(entry => entry.uid === action.uid)
       const def = value && items[value.id]

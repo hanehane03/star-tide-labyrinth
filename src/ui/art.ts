@@ -1,5 +1,7 @@
 import walk from '../assets/mio-walk.webp?url'
 import actions from '../assets/mio-actions.webp?url'
+import moonWalk from '../assets/mio-moon-walk.webp?url'
+import moonActions from '../assets/mio-moon-actions.webp?url'
 import foes from '../assets/enemies.webp?url'
 import shopFoes from '../assets/shop-foes.webp?url'
 import special from '../assets/special.webp?url'
@@ -19,12 +21,15 @@ import harborFacilities from '../assets/harbor-facilities.webp?url'
 import { items, type EnemyDef, type ItemDef } from '../content/content.ts'
 import type { Item, Run } from '../core/model.ts'
 import { isUnknown } from '../core/relic-state.ts'
+import type { Costume } from '../core/wardrobe.ts'
 
-export const art = { walk, actions, foes, shopFoes, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
+export const art = { walk, actions, moonWalk, moonActions, foes, shopFoes, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
 export const atlasSizes = {
-  walk: [4, 4], actions: [4, 2], foes: [5, 2], shopFoes: [2, 1], special: [2, 1], dungeonTiles: [2, 1], loot: [8, 3], supplies: [4, 4], forge: [3, 1], ritual: [3, 1], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
+  walk: [4, 4], actions: [4, 2], moonWalk: [4, 4], moonActions: [4, 2], foes: [5, 2], shopFoes: [2, 1], special: [2, 1], dungeonTiles: [2, 1], loot: [8, 3], supplies: [4, 4], forge: [3, 1], ritual: [3, 1], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
 } as const
 export type Atlas = keyof typeof atlasSizes
+export const walkAtlas = (costume?: Costume) => costume === 'moon' ? 'moonWalk' : 'walk'
+export const actionsAtlas = (costume?: Costume) => costume === 'moon' ? 'moonActions' : 'actions'
 export function icon(atlas: Atlas, frame: number) {
   const [cols, rows] = atlasSizes[atlas]
   const x = (frame % cols) / (cols - 1) * 100

@@ -15,7 +15,7 @@ import resonanceArt from './assets/resonance.webp?url'
 import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
 import { add, canStep, directions, distance, index, offset, safePath, same, walkable } from './world/grid.ts'
 import { plaza, plazaStart, roomExit, rooms, roomStart } from './world/harbor.ts'
-import { Soundtrack } from './audio/music.ts'
+import { Soundtrack, tracks, type MusicScene } from './audio/music.ts'
 import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
 import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-playback.ts'
 import { art, enemyIcon, icon, itemIcon, visibleItemIcon } from './ui/art.ts'
@@ -26,6 +26,8 @@ import { catalogueItem } from './core/codex.ts'
 import { describeEffect } from './ui/effects.ts'
 import { chooseTitle, currentTitle, journalRules, recordAchievements } from './core/adventure.ts'
 import { monumentTabs, monumentView, type MonumentTab } from './ui/monument.ts'
+import { costumes, wear, type Costume } from './core/wardrobe.ts'
+import { mioRoomView } from './ui/mio-room.ts'
 import thirdParty from './assets/third-party.txt?raw'
 import type { DebugAction } from './debug/actions.ts'
 import type { Panel } from './debug/panel.ts'
@@ -77,9 +79,15 @@ let advancingSleep = false
 let discoveryBanner: HTMLElement | undefined
 let sleepSaveFailed = false
 let activeRunTime: number | undefined
+let previewMusic: MusicScene | undefined
 const shopSlots = slots.filter(slot => slot !== 'bag')
 const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'harbor' : 'title'
-const syncMusic = () => sound.sync(screen(), profile.settings)
+const syncMusic = () => sound.sync(previewMusic ?? screen(), profile.settings)
+function endAudition() {
+  if (!previewMusic) return
+  previewMusic = undefined
+  syncMusic()
+}
 
 function atStation(site: Facility) {
   const { station, field } = rooms[site.id]
@@ -150,11 +158,13 @@ function stop() {
   travel = []
 }
 function closeSheet() {
+  endAudition()
   if (sheet.open) sheet.close()
   sheetKind = ''
   forgeDraft = undefined
 }
 function modal(name: string, content: string, kind = 'detail') {
+  if (kind !== 'mio-room') endAudition()
   harborWalk.cancel()
   stop()
   sheetKind = kind
@@ -319,7 +329,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.6.2</span><span data-save role="status"></span></footer>
+      <footer><span>v0.6.3</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -346,7 +356,7 @@ function renderBoard() {
   const run = profile.run ?? deathView
   if (!run || !updateBoard) return
   boardHost.setAttribute('aria-busy', String(!!playback))
-  updateBoard({ run, route: travel, selected, action: flash, combat: playback })
+  updateBoard({ run, route: travel, selected, costume: profile.home.costume, action: flash, combat: playback })
   flash = undefined
   const mini = app.querySelector<HTMLCanvasElement>('.mini canvas')
   if (mini) miniMap(mini, run)
@@ -429,7 +439,7 @@ function render() {
     updateRun(run)
   } else if (mode === 'harbor') {
     const arrival = lastMode === 'harbor' && lastFacility !== facility
-    app.innerHTML = facility ? facilityView(facility, arrival) :
+    app.innerHTML = facility ? facilityView(facility, arrival, profile.home.costume) :
       harborView(profile.home, currentSlot, site => canAccess(profile, 'facility', site), arrival)
     const site = facility
     const actions = app.querySelector<HTMLElement>('.room-actions')
@@ -586,7 +596,9 @@ function showStatus() {
     return `<div class="stat-row"><span>${slotNames[slot]}</span><strong>${equipped ? relicName(profile.run, equipped) : '–'}${equipped && bound(worn, equipped) ? ' · 侵蝕' : ''}</strong></div>`
   }).join('')
   const title = currentTitle(profile.home)
-  modal('ミオ', `${p && s ? `<div class="character-head"><i class="mio-portrait" style="--portrait:url('${art.portrait}')" aria-hidden="true"></i>
+  const portrait = profile.home.costume === 'moon' ? `<span class="status-costume">${icon('moonWalk', 0)}</span>`
+    : `<i class="mio-portrait" style="--portrait:url('${art.portrait}')" aria-hidden="true"></i>`
+  modal('ミオ', `${p && s ? `<div class="character-head">${portrait}
     <div><strong>Lv.${p.level}</strong><p>経験値 ${p.xp} / ${s.needXp}</p></div></div>
     <div class="stat-grid"><div>攻撃 <strong>${s.attack}</strong></div><div>防御 <strong>${s.defense}</strong></div></div>` : ''}
     ${title ? `<div class="stat-row"><span>称号</span><strong>${title}</strong></div>` : ''}${gear}
@@ -706,6 +718,13 @@ function showMonument(tab: MonumentTab = 'records') {
   if (!profile.run && facility?.id === 'monument' && atStation(facility)) {
     modal('記憶の碑', monumentView(profile.home, tab), 'monument')
   }
+}
+
+const atMioRoom = () => !profile.run && facility?.id === 'mio-room' && atStation(facility)
+function showMioRoom(music = false) {
+  if (!atMioRoom()) return
+  if (!music) endAudition()
+  modal('ミオの部屋', mioRoomView(profile, music, previewMusic), 'mio-room')
 }
 
 function beginForge(mode: ForgeDraft['mode'], tool?: number) {
@@ -1127,6 +1146,7 @@ async function command(raw: string) {
         if (site.id === 'shop') showHarborShop()
         if (site.id === 'archive') showArchive()
         if (site.id === 'monument') showMonument()
+        if (site.id === 'mio-room') showMioRoom()
       })
       return
     }
@@ -1151,6 +1171,24 @@ async function command(raw: string) {
     case 'forge': showWorkshop(); return
     case 'archive': showArchive(Object.hasOwn(archiveTabs, arg) ? arg as ArchiveTab : 'relic'); return
     case 'monument': showMonument(Object.hasOwn(monumentTabs, arg) ? arg as MonumentTab : 'records'); return
+    case 'mio-room': showMioRoom(arg === 'music'); return
+    case 'wear':
+      if (atMioRoom() && sheetKind === 'mio-room' && Object.hasOwn(costumes, arg)) {
+        await commit(next => wear(next, arg as Costume))
+        showMioRoom()
+      }
+      return
+    case 'audition':
+      if (atMioRoom() && sheetKind === 'mio-room') {
+        if (arg === 'stop') endAudition()
+        else if (Object.hasOwn(tracks, arg)) {
+          previewMusic = arg as MusicScene
+          sound.unlock()
+          syncMusic()
+        }
+        showMioRoom(true)
+      }
+      return
     case 'set-title':
       if (!profile.run && facility?.id === 'monument' && atStation(facility) && sheetKind === 'monument') {
         await commit(next => chooseTitle(next.home, arg || ''))
@@ -1459,6 +1497,7 @@ document.addEventListener('change', async event => {
 })
 sheet.addEventListener('close', () => {
   if (!sheet.open) {
+    endAudition()
     sheetKind = ''
     forgeDraft = undefined
   }

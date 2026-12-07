@@ -240,6 +240,11 @@ footer span:last-child { text-align: right; }
 .adventure-row small { display: block; margin-top: 2px; color: #c6b7de; }
 .adventure-row .stat-row > div { flex: 1; }
 .achievement-icon { width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated; }
+.wardrobe-entry .sprite-icon { width: 44px; height: 44px; }
+.status-costume .sprite-icon { width: 56px; height: 56px; }
+.wardrobe-entry .row-name small, .item-list [data-cmd^="audition:"] .row-name small {
+  display: block; margin-top: 2px; font-weight: 400; white-space: normal;
+}
 .run-log {
   min-height: 31px; display: flex; align-items: center; padding: 4px 8px; margin-bottom: 6px;
   border-left: 2px solid #9d7fd5; background: #1d213a; border-radius: 0 5px 5px 0;

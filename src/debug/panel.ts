@@ -81,7 +81,8 @@ function mio(profile: Profile) {
   const safe = profile.debug!.invincible
   const invincible = form('invincible', safe ? '無敵を解除' : '無敵にする',
     `<div class="sheet-summary"><span>無敵モード</span><strong>${safe ? 'オン' : 'オフ'}</strong></div><input type="hidden" name="enabled" value="${!safe}">`)
-  if (!player) return invincible + '<p class="muted">「場所」からダンジョンへ移動すると、ミオの数値と状態を編集できます。</p>'
+  if (!player) return invincible + form('wardrobe-kit', '月灯りの装いを解放', '<small>ミオの部屋の机で試着できます。</small>') +
+    '<p class="muted">「場所」からダンジョンへ移動すると、ミオの数値と状態を編集できます。</p>'
   const growth = player.level - 1
   return `${invincible}${form('heal', 'HP・星力を全回復')}
     <h3>ステータス</h3>${form('mio', 'ステータスに反映', `<div class="debug-grid">
@@ -151,6 +152,7 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'harbor-shop-kit':
     case 'codex-sample':
     case 'achievement-sample':
+    case 'wardrobe-kit':
     case 'dungeon-shop-kit': return { type }
     case 'relic': return { type, uid: num('uid'), upgrade: num('upgrade'), socketBonus: num('socketBonus'),
       inherited: values.getAll('inherit') as (keyof typeof abilityNames)[],

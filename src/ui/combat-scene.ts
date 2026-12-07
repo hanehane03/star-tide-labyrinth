@@ -19,7 +19,7 @@ export class CombatScene {
 
   constructor(private playback: CombatPlayback, layer: Phaser.GameObjects.Container,
     fighters: Map<FighterKey, Sprite>, private locate: Locate, private width: number, private height: number,
-    private visible: (point: Point) => boolean) {
+    private mioActions: string, private visible: (point: Point) => boolean) {
     const scene = layer.scene
     const remember = (identity: FighterKey, sprite: Sprite) => {
       this.actors.set(identity, {
@@ -72,7 +72,7 @@ export class CombatScene {
         const from = this.locate(attacker.at)
         const distance = 11 * Math.sin(Math.PI * age / 120)
         source.sprite.setPosition(from.x + direction.x * distance, from.y + direction.y * distance)
-        if (attacker.kind === 'mio' && direction.y > 0 && direction.x === 0) source.sprite.setTexture('actions', 0)
+        if (attacker.kind === 'mio' && direction.y > 0 && direction.x === 0) source.sprite.setTexture(this.mioActions, 0)
       }
       if (age >= 35 && age < 100 && event.melee && !this.reduced) {
         const color = attacker?.kind === 'mio' ? 0x9aefda : 0xf090b4

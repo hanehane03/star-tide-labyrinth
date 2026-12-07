@@ -6,6 +6,7 @@ import { isUnknown } from '../core/relic-state.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { terrain } from '../core/codex.ts'
 import { achievements, journalRules } from '../core/adventure.ts'
+import { costumes } from '../core/wardrobe.ts'
 
 const DB = 'star-tide-labyrinth'
 const DEBUG_DB = 'star-tide-labyrinth-debug'
@@ -144,7 +145,7 @@ export function decode(value: unknown, debug = false): Profile {
   if ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && debug) {
     if (!record(value.debug) || typeof value.debug.invincible !== 'boolean' || !textList(value.debug.unlocked) ||
       new Set(value.debug.unlocked).size !== value.debug.unlocked.length ||
-      !value.debug.unlocked.every(id => /^(dungeon|facility):[a-z0-9-]+$/.test(id))) {
+      !value.debug.unlocked.every(id => id === 'wardrobe:moon' || /^(dungeon|facility):[a-z0-9-]+$/.test(id))) {
       throw new Error('デバッグ用セーブの設定が無効です。')
     }
   } else if (Object.hasOwn(value, 'debug')) {
@@ -164,6 +165,7 @@ export function decode(value: unknown, debug = false): Profile {
       !home.clearedDungeons.every(id => /^[a-z][a-z0-9-]*$/.test(id)))) ||
     (home.codex !== undefined && !validCodex(home.codex)) ||
     (home.journal !== undefined && !validJournal(home.journal)) ||
+    (home.costume !== undefined && (typeof home.costume !== 'string' || !Object.hasOwn(costumes, home.costume))) ||
     typeof settings.sound !== 'boolean' || typeof settings.pad !== 'boolean' ||
     ![settings.music, settings.effects].every(level => nonnegative(level) && level <= 100) ||
     (value.run !== undefined && !validRun(value.run, allowDebug))) {

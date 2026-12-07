@@ -10,6 +10,11 @@ const dungeon = [[82.41, 123.47, 196, 293.66, 369.99], [73.42, 110, 174.61, 261.
   [82.41, 130.81, 164.81, 246.94, 392], [69.30, 103.83, 138.59, 207.65, 311.13],
   [73.42, 110, 164.81, 220, 293.66], [61.74, 92.5, 146.83, 196, 277.18]]
 export type MusicScene = 'title' | 'harbor' | 'dungeon'
+export const tracks: Record<MusicScene, { name: string; scene: string }> = {
+  title: { name: '星潮航路', scene: 'タイトル' },
+  harbor: { name: '星灯の港', scene: '拠点' },
+  dungeon: { name: '迷宮のしじま', scene: 'ダンジョン' },
+}
 const scores = { title, harbor, dungeon }
 type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance'
 const cues: Record<Cue, number[]> = {
@@ -27,6 +32,7 @@ export class Soundtrack {
   private bar = 0
   private timer?: ReturnType<typeof setInterval>
   private scene: MusicScene = 'title'
+  private musicNotes = new Set<OscillatorNode>()
 
   constructor() {
     document.addEventListener('visibilitychange', () => {
@@ -60,6 +66,9 @@ export class Soundtrack {
       clearInterval(this.timer)
       this.timer = undefined
       this.bar = 0
+      const end = time + (transition ? 0.12 : 0.04)
+      for (const osc of this.musicNotes) osc.stop(end)
+      this.musicNotes.clear()
     }
     this.music.gain.cancelScheduledValues(time)
     if (transition) this.music.gain.setTargetAtTime(0, time, 0.12)
@@ -105,8 +114,9 @@ export class Soundtrack {
     gain.gain.exponentialRampToValueAtTime(volume, time + attack)
     gain.gain.exponentialRampToValueAtTime(0.0001, time + length)
     osc.connect(gain).connect(bus)
+    if (bus === this.music) this.musicNotes.add(osc)
     osc.start(time)
     osc.stop(time + length + 0.03)
-    osc.onended = () => { osc.disconnect(); gain.disconnect() }
+    osc.onended = () => { this.musicNotes.delete(osc); osc.disconnect(); gain.disconnect() }
   }
 }
