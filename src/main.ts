@@ -1,12 +1,14 @@
 import './ui/style.css'
 import { abilityNames, balance, corridor, enemies, items, rarities, statusNames, type Effect } from './content/content.ts'
 import { slots, slotNames, type Action, type Item, type Point, type Profile, type Run, type Slot } from './core/model.ts'
+import type { CombatEvent } from './core/combat.ts'
 import { capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
-import { applyAction, pressure, stats } from './core/turn.ts'
+import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
 import { Conflict, decode, load, openStore, save, slotCount } from './save/store.ts'
 import { add, canStep, directions, distance, index, offset, safePath, same, walkable } from './world/grid.ts'
 import { Soundtrack } from './audio/music.ts'
 import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
+import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-playback.ts'
 import { art, icon, itemIcon } from './ui/art.ts'
 import thirdParty from './assets/third-party.txt?raw'
 
@@ -38,8 +40,33 @@ let aim: { uid: number; type: 'throw' | 'shot' } | undefined
 let sheetKind = ''
 let notice = ''
 let storageStatus = 'セーブを確認中'
-let flash: { action: Action['type']; hurt: boolean } | undefined
+let flash: Action['type'] | undefined
+let playback: CombatPlayback | undefined
+let deathView: Run | undefined
 const shopSlots = slots.filter(slot => slot !== 'bag')
+
+// Only a committed turn can start playback. Actions arriving during it are discarded.
+const inputLocked = () => busy || playback !== undefined
+
+function present(events: CombatEvent[], old: Run | undefined, newest: Run | undefined) {
+  const visible = (run: Run | undefined, point: Point) => run?.floor.visible[index(run.floor, point)] === 1
+  const shown = events.filter(({ target, attacker }) => target.kind === 'mio' || attacker?.kind === 'mio' ||
+    visible(old, target.at) || visible(newest, target.at))
+  if (!shown.length) return
+  const sequence = combatPlayback(shown, performance.now())
+  playback = sequence
+  deathView = profile.run ? undefined : newest
+  for (const { event, delay } of sequence.beats) {
+    if (event.melee) sound.play('attack', delay / 1000)
+    sound.play(event.critical ? 'critical' : event.damage === 0 ? 'dodge' : 'hit', (delay + impactTime) / 1000)
+  }
+  setTimeout(() => {
+    if (playback !== sequence) return
+    playback = undefined
+    deathView = undefined
+    render()
+  }, sequence.end - sequence.start)
+}
 
 function stop() {
   clearTimeout(timer)
@@ -93,9 +120,11 @@ async function commit(
   edit: (candidate: Profile) => boolean,
   cue?: Parameters<Soundtrack['play']>[0],
   action?: Action['type'],
+  combat: CombatEvent[] = [],
 ) {
-  if (busy) return false
+  if (inputLocked()) return false
   const next = structuredClone(profile)
+  const resolvedRun = next.run
   if (!edit(next)) return false
   const old = profile.run
   busy = true
@@ -104,14 +133,18 @@ async function commit(
     if (db) revision = await save(db, currentSlot, next, revision)
     profile = next
     notice = ''
-    if (action) flash = { action, hurt: !!(old && next.run && next.run.player.hp < old.player.hp) }
+    if (action) flash = action
     if (db) storageStatus = 'オートセーブ'
     if (selected !== undefined && !profile.run?.floor.enemies.some(enemy => enemy.uid === selected)) selected = undefined
     sound.sync(!!profile.run, profile.settings)
-    if (!profile.run && old && profile.home.last) sound.play(profile.home.last.outcome)
+    if (combat.length) present(combat, old, resolvedRun)
+    if (!profile.run && old && profile.home.last) {
+      const delay = playback ? Math.max(0, playback.end - performance.now() - 75) / 1000 : 0
+      sound.play(profile.home.last.outcome, delay)
+    }
     else if (old && next.run && old.depth !== next.run.depth) sound.play('floor')
     else if (old && next.run && old.player.level < next.run.player.level) sound.play('level')
-    else if (cue) sound.play(cue)
+    else if (cue && !playback) sound.play(cue)
     if (!profile.run || !old || old.depth !== profile.run.depth) {
       stop()
       selected = undefined
@@ -134,9 +167,11 @@ async function commit(
   }
 }
 function perform(action: Action, quiet = false) {
+  if (inputLocked()) return Promise.resolve(false)
+  const combat: CombatEvent[] = []
   const cue = action.type === 'move' ? 'move' : action.type === 'attack' || action.type === 'shot' || action.type === 'throw'
     ? 'attack' : action.type === 'wait' ? undefined : 'item'
-  return commit(next => applyAction(next, action), cue, action.type).then(ok => {
+  return commit(next => applyAction(next, action, combat), cue, action.type, combat).then(ok => {
     if (!ok && !quiet && !notice && !busy) toast(profile.run?.player.statuses.sleep ? 'ミオは眠っている。足踏みで目を覚ます。' : 'その操作はできません。')
     return ok
   })
@@ -163,7 +198,7 @@ function renderHome() {
         ${button('星門をくぐる <span aria-hidden="true">›</span>', 'depart', 'enter primary', busy)}
         <div class="hub-actions">${button(icon('facilities', 1) + '手荷物', 'bag')}${button(icon('facilities', 0) + '倉庫', 'warehouse')}${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.1.0</span><span data-save role="status"></span></footer>
+      <footer><span>v0.2.0</span><span data-save role="status"></span></footer>
     </div>
   </section>`
   statusLine()
@@ -184,39 +219,49 @@ function mountRun() {
     <footer><span id="turn"></span><span data-save role="status"></span></footer>
   </section>`
   app.querySelector('.map-frame')!.append(boardHost)
-  if (!updateBoard) updateBoard = createBoard(boardHost, point => void mapPoint(point), () => { stop(); renderBoard() })
+  if (!updateBoard) updateBoard = createBoard(boardHost, point => void mapPoint(point), () => { stop(); renderBoard() },
+    () => inputLocked() || sheet.open)
 }
 function renderBoard() {
-  if (!profile.run || !updateBoard) return
-  updateBoard({ run: profile.run, route: travel, selected, action: flash?.action, hurt: flash?.hurt })
+  const run = profile.run ?? deathView
+  if (!run || !updateBoard) return
+  boardHost.setAttribute('aria-busy', String(!!playback))
+  updateBoard({ run, route: travel, selected, action: flash, combat: playback })
   flash = undefined
   const mini = app.querySelector<HTMLCanvasElement>('.mini canvas')
-  if (mini) miniMap(mini, profile.run)
+  if (mini) miniMap(mini, run)
 }
 function updateRun(run: Run) {
   const { player: p, floor } = run
-  const hp = Math.ceil(p.hp / p.maxHp * 100)
+  const health = Math.max(0, p.hp)
+  const hp = Math.ceil(health / p.maxHp * 100)
   const stars = Math.ceil(p.stars / p.maxStars * 100)
   const hud = app.querySelector('#hud')!
   hud.innerHTML = `<button class="metric floor" data-cmd="status"><strong>${run.depth}<small>F</small></strong><span>Lv.${p.level} ミオ</span></button>
-  <div class="metric meter"><div><span>HP</span><strong>${p.hp}<small> / ${p.maxHp}</small></strong></div><i><b class="${hp <= 33 ? 'low' : ''}" style="width:${hp}%"></b></i></div>
+  <div class="metric meter"><div><span>HP</span><strong>${health}<small> / ${p.maxHp}</small></strong></div><i><b class="${hp <= 33 ? 'low' : ''}" style="width:${hp}%"></b></i></div>
   <div class="metric meter star"><div><span>星力</span><strong>${p.stars}<small> / ${p.maxStars}</small></strong></div><i><b class="${stars <= 15 ? 'low' : ''}" style="width:${stars}%"></b></i></div>`
   const target = floor.enemies.find(enemy => enemy.uid === selected && floor.visible[index(floor, enemy)])
   if (!target) selected = undefined
+  const attack = meleeTarget(run, selected)
   const status = Object.keys(p.statuses).map(key => statusNames[key as keyof typeof statusNames]).join('・')
   const context = app.querySelector('#context')!
-  const here = floor.ground.find(pile => same(pile, p))
+  const here = floor.ground.filter(pile => same(pile, p))
+  const loot = here.find(pile => pile.item)?.item
+  const gold = here.some(pile => pile.gold)
+  const exit = same(floor.exit, p)
+  const final = run.depth === run.dungeon.floors
+  const gate = floor.gate && same(floor.gate, p)
+  const passage = exit ? button(final ? '踏破する' : '階段を降りる', 'stairs', 'context-button passage-button')
+    : gate ? button('帰還する', 'gate', 'context-button passage-button') : ''
   if (aim) {
     context.innerHTML = `<span>${aim.type === 'shot' ? '星弾' : '投擲'}の方向を選ぶ</span>${button('取消', 'cancel-aim', 'context-button')}`
-  } else if (same(floor.exit, p)) {
-    context.innerHTML = `<span>${run.depth === run.dungeon.floors ? '最深部の星門' : '下り階段'}</span>${button(run.depth === run.dungeon.floors ? '踏破する' : '降りる', 'stairs', 'context-button')}`
-  } else if (floor.gate && same(floor.gate, p)) {
-    context.innerHTML = `<span>帰還星門</span>${button('持ち帰る品を選ぶ', 'gate', 'context-button')}`
-  } else if (standingOnLoot(run)) {
-    const def = here?.item && items[here.item.id]
-    const swap = !!def && p.inventory.length >= capacity(p.inventory, p.gear) &&
-      !floor.ground.some(pile => pile.gold && same(pile, p))
-    context.innerHTML = `<span>${def ? itemIcon(def) + def.name : '星貨'}</span>${button(swap ? '交換' : '拾う', swap ? 'bag' : 'pick', 'context-button')}`
+  } else if (loot || gold) {
+    const def = loot && items[loot.id]
+    const swap = !!def && p.inventory.length >= capacity(p.inventory, p.gear) && !gold
+    context.innerHTML = `<span class="ground-label">${def ? itemIcon(def) : icon('supplies', 15)}<span>${def?.name ?? '星貨'}</span></span>
+      <div class="context-actions">${button(swap ? '交換' : '拾う', swap ? 'bag' : 'pick', 'context-button')}${passage}</div>`
+  } else if (passage) {
+    context.innerHTML = `<span>${exit ? final ? '最深部の星門' : '下り階段' : '帰還星門'}</span>${passage}`
   } else if (target) {
     const def = enemies[target.id]
     context.innerHTML = `<span>${icon('foes', def.art)}${target.awake ? def.name : '宝箱'} ${target.awake ? `<small>HP ${target.hp}/${def.hp}</small>` : ''}</span>${button('詳細', 'enemy', 'context-button')}`
@@ -234,14 +279,15 @@ function updateRun(run: Run) {
   app.querySelector('#commands')!.innerHTML =
     button(`${icon('loot', 20)}<span>道具</span>`, 'bag') + button(`${icon('tiles', 0)}<span>足踏み</span>`, 'wait') +
     button(`${icon('supplies', 12)}<span>星弾</span>`, 'shots') +
-    button(`${icon('loot', 0)}<span>${target ? '攻撃' : '素振り'}</span>`, 'attack', 'attack', !!target && !canStep(floor, p, target))
+    button(`${icon('loot', 0)}<span>${attack ? '攻撃' : '素振り'}</span>`, 'attack', 'attack')
   renderBoard()
 }
 function render() {
-  const mode = profile.run ? 'run' : 'home'
-  if (profile.run) {
+  const run = profile.run ?? deathView
+  const mode = run ? 'run' : 'home'
+  if (run) {
     if (lastMode !== mode) mountRun()
-    updateRun(profile.run)
+    updateRun(run)
   } else renderHome()
   lastMode = mode
   statusLine()
@@ -250,7 +296,7 @@ function render() {
 async function march() {
   timer = undefined
   const before = profile.run
-  if (!before || sheet.open || busy || document.hidden || !travel.length) {
+  if (!before || sheet.open || inputLocked() || document.hidden || !travel.length) {
     stop()
     render()
     return
@@ -259,7 +305,7 @@ async function march() {
   const known = new Set(pressure(before))
   const ok = await perform({ type: 'move', to }, true)
   const after = profile.run
-  if (!ok || !after || !same(to, after.player) || after.player.hp < before.player.hp ||
+  if (!ok || !after || playback || !same(to, after.player) || after.player.hp < before.player.hp ||
     Object.keys(after.player.statuses).length > 0 || pressure(after).some(key => !known.has(key)) ||
     after.player.hp * 3 <= after.player.maxHp || after.player.stars <= 15 ||
     standingOnLoot(after) || same(after.player, after.floor.exit) ||
@@ -274,7 +320,7 @@ async function march() {
 
 async function mapPoint(point: Point) {
   if (travel.length || timer !== undefined) { stop(); render(); return }
-  if (busy || sheet.open || !profile.run) return
+  if (inputLocked() || sheet.open || !profile.run) return
   const run = profile.run
   const { player: p, floor } = run
   if (aim) {
@@ -288,7 +334,7 @@ async function mapPoint(point: Point) {
   if (!inspectable(run, point) || !walkable(floor, point)) return
   const enemy = floor.enemies.find(value => same(value, point) && floor.visible[index(floor, point)])
   if (enemy) {
-    selected = enemy.uid
+    selected = selected === enemy.uid ? undefined : enemy.uid
     render()
     return
   }
@@ -308,7 +354,7 @@ async function mapPoint(point: Point) {
   }
 }
 async function direction(to: Point) {
-  if (busy || !profile.run) return
+  if (inputLocked() || !profile.run) return
   if (aim) {
     const pending = aim
     aim = undefined
@@ -424,7 +470,7 @@ function showSettings() {
     <label class="stat-row">BGM音量 <input type="range" min="0" max="100" value="${settings.music}" data-volume="music"></label>
     <label class="stat-row">効果音量 <input type="range" min="0" max="100" value="${settings.effects}" data-volume="effects"></label>
     <div class="stat-row"><span>移動操作</span>${button(settings.pad ? 'テンキー表示' : 'タップ移動', 'toggle-pad')}</div>
-    <p class="muted">敵をタップして選択し、攻撃で一手進みます。地図はスワイプで見渡せます。</p>
+    <p class="muted">攻撃は隣の敵を狙います。敵をタップして狙いを指定し、もう一度タップして解除できます。</p>
     ${profile.run ? '' : `<div class="button-row">${Array.from({ length: slotCount }, (_, i) => button(`セーブ ${i + 1}`, `slot:${i + 1}`, i + 1 === currentSlot ? 'primary' : '', !db)).join('')}</div>
     <div class="button-row">${button('バックアップ出力', 'export')}${button('復元', 'import', '', !db)}<input type="file" accept=".json,application/json" id="import-file" hidden></div>`}
     <div class="stat-row"><span class="muted">${esc(storageStatus)}</span>${button('ライセンス', 'licenses', 'utility')}</div>`, 'settings')
@@ -466,9 +512,9 @@ function download() {
 }
 
 async function command(raw: string) {
+  if (inputLocked()) return
   sound.unlock()
   sound.sync(!!profile.run, profile.settings)
-  if (busy) return
   const [cmd, arg, extra] = raw.split(':')
   const uid = Number(arg)
   const wasSettings = sheetKind === 'settings'
@@ -610,7 +656,12 @@ async function command(raw: string) {
   }
 }
 let pendingImport: Profile | undefined
+let blockedPress = false
+document.addEventListener('pointerdown', () => { blockedPress = inputLocked() }, { capture: true })
 document.addEventListener('click', event => {
+  const discarded = blockedPress && event instanceof MouseEvent && event.detail > 0
+  blockedPress = false
+  if (discarded || inputLocked()) return
   if (!(event.target instanceof Element)) return
   const cmd = event.target.closest<HTMLButtonElement>('button[data-cmd]')?.dataset.cmd
   if (cmd === 'restore' && pendingImport && !profile.run) {
@@ -651,7 +702,7 @@ const keys: Record<string, number> = {
   Numpad2: 0, Numpad3: 1, Numpad6: 2, Numpad9: 3, Numpad8: 4, Numpad7: 5, Numpad4: 6, Numpad1: 7,
 }
 window.addEventListener('keydown', event => {
-  if (event.repeat || !profile.run || sheet.open || event.ctrlKey || event.altKey || event.metaKey) return
+  if (event.repeat || inputLocked() || !profile.run || sheet.open || event.ctrlKey || event.altKey || event.metaKey) return
   const dir = Object.hasOwn(keys, event.code) ? keys[event.code] : undefined
   if (dir !== undefined) {
     event.preventDefault()

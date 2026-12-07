@@ -3,6 +3,8 @@ import { enemies, items, traps } from '../content/content.ts'
 import type { Action, Point, Run } from '../core/model.ts'
 import { distance, index, inside, same } from '../world/grid.ts'
 import { art, type Atlas } from './art.ts'
+import type { CombatPlayback } from './combat-playback.ts'
+import { CombatScene } from './combat-scene.ts'
 
 const TILE = 32
 const COLS = 9
@@ -10,7 +12,7 @@ const ROWS = 11
 const WIDTH = COLS * TILE
 const HEIGHT = ROWS * TILE
 
-type BoardState = { run: Run; selected?: number; route: Point[]; action?: Action['type']; hurt?: boolean }
+type BoardState = { run: Run; selected?: number; route: Point[]; action?: Action['type']; combat?: CombatPlayback }
 type Input = (point: Point) => void
 
 class DungeonScene extends Phaser.Scene {
@@ -22,8 +24,9 @@ class DungeonScene extends Phaser.Scene {
   private down?: Point
   private motion?: Phaser.Time.TimerEvent
   private playerSprite?: Phaser.GameObjects.Image
+  private combatScene?: CombatScene
 
-  constructor(private readonly select: Input, private readonly stops: () => void) { super('dungeon') }
+  constructor(private readonly select: Input, private readonly stops: () => void, private readonly locked: () => boolean) { super('dungeon') }
 
   preload() {
     for (const key of ['walk', 'actions', 'foes', 'loot', 'supplies', 'tiles'] as const) {
@@ -37,12 +40,12 @@ class DungeonScene extends Phaser.Scene {
     this.game.canvas.dataset.ready = 'true'
     this.game.canvas.setAttribute('aria-label', 'ダンジョン探索マップ')
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      this.down = { x: pointer.x, y: pointer.y }
+      this.down = this.locked() ? undefined : { x: pointer.x, y: pointer.y }
     })
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
       const down = this.down
       this.down = undefined
-      if (!down || !this.cursor) return
+      if (!down || !this.cursor || this.locked()) return
       const dx = pointer.x - down.x
       const dy = pointer.y - down.y
       if (Math.max(Math.abs(dx), Math.abs(dy)) >= 15) {
@@ -59,17 +62,26 @@ class DungeonScene extends Phaser.Scene {
   }
 
   updateBoard(state: BoardState) {
+    if (state.combat && this.cursor?.combat === state.combat && this.cursor.run === state.run) return
     if (this.cursor?.run.depth !== state.run.depth || state.action) this.pan = { x: 0, y: 0 }
     this.cursor = state
     if (this.ready) this.draw()
   }
 
+  update() {
+    if (!this.combatScene || !this.cursor?.combat) return
+    const now = performance.now()
+    this.combatScene.draw(now)
+    if (now >= this.cursor.combat.end) this.combatScene = undefined
+  }
+
   private draw() {
     if (!this.cursor) return
-    const { run, route, selected, action, hurt } = this.cursor
+    const { run, route, selected, action, combat } = this.cursor
     const { floor, player } = run
     this.motion?.remove()
     this.layer.removeAll(true)
+    this.combatScene = undefined
     this.playerSprite = undefined
     this.origin = { x: player.x - 4 + this.pan.x, y: player.y - 5 + this.pan.y }
     const xAt = (p: Point) => (p.x - this.origin.x) * TILE + TILE / 2
@@ -110,11 +122,12 @@ class DungeonScene extends Phaser.Scene {
       image.setScale(0.78)
     }
     for (const point of route) overlay.fillStyle(0xaadfd6, 0.62).fillCircle(xAt(point), yAt(point), 1.7)
+    const fighters = new Map<number | 'mio', Phaser.GameObjects.Image>()
     for (const enemy of floor.enemies) {
       if (!visible(enemy)) continue
       const def = enemies[enemy.id]
       if (!enemy.awake) paint(enemy, 'tiles', 6)
-      else paint(enemy, 'foes', def.art).setAlpha(enemy.statuses.sleep ? 0.8 : 1)
+      else fighters.set(enemy.uid, paint(enemy, 'foes', def.art).setAlpha(enemy.statuses.sleep ? 0.8 : 1))
       if (enemy.uid === selected) {
         overlay.lineStyle(1, 0xf5d290, 1).strokeRoundedRect(xAt(enemy) - 15, yAt(enemy) - 15, 30, 30, 4)
       }
@@ -128,19 +141,25 @@ class DungeonScene extends Phaser.Scene {
     lamp.lineStyle(1, 0x71dbc9, 0.65).strokeEllipse(xAt(player), yAt(player) + 12, 25, 8)
     this.layer.add(lamp)
     const frame = player.facing * 2
-    const pose = player.statuses.sleep ? 4 : hurt ? 1 : action === 'attack' || action === 'shot' || action === 'throw' ? 0
+    const pose = player.statuses.sleep ? 4 : !combat && (action === 'attack' || action === 'shot' || action === 'throw') ? 0
       : action === 'use' ? 2 : action === 'pick' || action === 'open' ? 3 : undefined
     const step = action === 'move' && pose === undefined
     this.playerSprite = pose !== undefined ? paint(player, 'actions', pose) : paint(player, 'walk', step ? frame + 1 : frame)
     this.layer.add(overlay)
-    if (!player.statuses.sleep && (step || pose !== undefined)) {
+    if (combat) {
+      fighters.set('mio', this.playerSprite)
+      this.combatScene = new CombatScene(combat, this.layer, fighters, p => ({ x: xAt(p), y: yAt(p) }), WIDTH, HEIGHT,
+        p => xAt(p) > 0 && xAt(p) < WIDTH && yAt(p) > 0 && yAt(p) < HEIGHT &&
+          inside(floor, p) && (visible(p) || distance(player, p) <= 1))
+      this.combatScene.draw(performance.now())
+    } else if (!player.statuses.sleep && (step || pose !== undefined)) {
       this.motion = this.time.delayedCall(155, () => this.playerSprite?.setTexture('walk', frame))
     }
   }
 }
 
-export function createBoard(parent: HTMLElement, select: Input, stops: () => void) {
-  const scene = new DungeonScene(select, stops)
+export function createBoard(parent: HTMLElement, select: Input, stops: () => void, locked: () => boolean) {
+  const scene = new DungeonScene(select, stops, locked)
   new Phaser.Game({
     type: Phaser.CANVAS, parent, width: WIDTH, height: HEIGHT, scene, backgroundColor: '#080c19',
     pixelArt: true, antialias: false, roundPixels: true, banner: false, audio: { noAudio: true },

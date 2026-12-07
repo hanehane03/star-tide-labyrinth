@@ -5,9 +5,10 @@ const dungeon = [[82.41, 123.47, 196, 293.66, 369.99], [73.42, 110, 174.61, 261.
   [65.41, 98, 164.81, 246.94, 293.66], [73.42, 110, 185, 220, 329.63],
   [82.41, 130.81, 164.81, 246.94, 392], [69.30, 103.83, 138.59, 207.65, 311.13],
   [73.42, 110, 164.81, 220, 293.66], [61.74, 92.5, 146.83, 196, 277.18]]
-type Cue = 'move' | 'attack' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear'
+type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear'
 const cues: Record<Cue, number[]> = {
-  move: [294], attack: [164, 123], item: [659, 880], level: [523, 659, 784, 1047],
+  move: [294], attack: [384, 256], hit: [171, 119], dodge: [494, 370], critical: [622, 830, 1109],
+  item: [659, 880], level: [523, 659, 784, 1047],
   floor: [523, 392, 330], return: [392, 523, 659], death: [330, 247, 165], clear: [392, 523, 659, 784, 1047],
 }
 
@@ -61,10 +62,13 @@ export class Soundtrack {
     }
   }
 
-  play(cue: Cue) {
+  play(cue: Cue, delay = 0) {
     if (!this.context || !this.effects || document.hidden) return
-    cues[cue].forEach((frequency, index) => this.note(this.effects!, frequency, index * 0.065,
-      0.19, cue === 'move' ? 0.018 : 0.062, cue === 'attack' ? 'triangle' : 'sine', 0.022))
+    const combat = cue === 'attack' || cue === 'hit' || cue === 'dodge' || cue === 'critical'
+    const type = cue === 'attack' || cue === 'hit' ? 'triangle' : 'sine'
+    const volume = cue === 'move' ? 0.018 : combat ? 0.048 : 0.062
+    cues[cue].forEach((frequency, index) => this.note(this.effects!, frequency, delay + index * (combat ? 0.025 : 0.065),
+      combat ? 0.10 : 0.19, volume, type, combat ? 0.009 : 0.022))
   }
 
   private phrase(delay = 0) {

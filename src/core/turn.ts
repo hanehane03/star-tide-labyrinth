@@ -4,6 +4,7 @@ import { capacity, changeGear, enterFloor, removeGear } from './profile.ts'
 import { choose, roll } from './random.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, closedChest, directions, distance, index, occupied, offset, route, same, sight } from '../world/grid.ts'
+import { fighter, type CombatEvent } from './combat.ts'
 
 export interface PlayerStats { attack: number; defense: number; passives: Set<Ability>; needXp: number }
 export function stats(player: Run['player']): PlayerStats {
@@ -80,9 +81,11 @@ function kill(run: Run, enemy: Enemy): void {
   }
 }
 
-function hurtEnemy(run: Run, enemy: Enemy, power: number) {
+function hurtEnemy(run: Run, enemy: Enemy, power: number, combat: CombatEvent[],
+  strike: Pick<CombatEvent, 'attacker' | 'melee' | 'critical'> = {}) {
   enemy.hp -= power
   enemy.awake = true
+  combat.push({ ...strike, target: fighter(enemy), damage: power, defeated: enemy.hp <= 0 })
   say(run, `${enemies[enemy.id].name}に ${power} ダメージ。`)
   if (enemy.hp <= 0) kill(run, enemy)
 }
@@ -108,7 +111,7 @@ function warp(run: Run, actor: Actor) {
   if (spots.length) Object.assign(actor, choose(run, spots))
 }
 
-function trigger(run: Run, actor: Actor) {
+function trigger(run: Run, actor: Actor, combat: CombatEvent[]) {
   const trap = run.floor.traps.find(value => same(value, actor))
   if (!trap) return
   const p = run.player
@@ -121,8 +124,11 @@ function trigger(run: Run, actor: Actor) {
   const def = traps[trap.id]
   switch (def.effect) {
     case 'damage':
-      if (actor === p) actor.hp = Math.max(1, actor.hp - def.power)
-      else hurtEnemy(run, actor as Enemy, def.power)
+      if (actor === p) {
+        const hp = Math.max(1, actor.hp - def.power)
+        if (hp < actor.hp) combat.push({ target: fighter(actor), damage: actor.hp - hp })
+        actor.hp = hp
+      } else hurtEnemy(run, actor as Enemy, def.power, combat)
       break
     case 'sleep':
     case 'poison': grant(run, actor, def.effect, def.power); break
@@ -153,6 +159,16 @@ function targetEnemy(run: Run, uid: number | undefined) {
   return run.floor.enemies.find(enemy => enemy.uid === uid && seen(run, enemy))
 }
 
+export function meleeTarget(run: Run, focus?: number): Enemy | undefined {
+  const { floor, player } = run
+  const adjacent = floor.enemies.filter(enemy => enemy.hp > 0 && canStep(floor, player, enemy))
+  const front = add(player, directions[player.facing])
+  return adjacent.find(enemy => enemy.uid === focus)
+    ?? adjacent.find(enemy => same(enemy, front))
+    ?? directions.map(direction => add(player, direction))
+      .map(point => adjacent.find(enemy => same(enemy, point))).find(Boolean)
+}
+
 function ray(run: Run, dir: Point, reach: number) {
   let point: Point = run.player
   for (let step = 0; step < reach; step++) {
@@ -165,7 +181,7 @@ function ray(run: Run, dir: Point, reach: number) {
   return { point, enemy: undefined }
 }
 
-function special(run: Run, effect: Effect, uid?: number, upgradeSlot?: Slot): boolean {
+function special(run: Run, effect: Effect, combat: CombatEvent[], uid?: number, upgradeSlot?: Slot): boolean {
   const p = run.player
   switch (effect.type) {
     case 'heal': heal(run, effect.power); return true
@@ -194,14 +210,14 @@ function special(run: Run, effect: Effect, uid?: number, upgradeSlot?: Slot): bo
       return true
     }
     case 'sweep':
-      for (const enemy of [...run.floor.enemies]) if (canStep(run.floor, p, enemy)) hurtEnemy(run, enemy, effect.power)
+      for (const enemy of [...run.floor.enemies]) if (canStep(run.floor, p, enemy)) hurtEnemy(run, enemy, effect.power, combat, { attacker: fighter(p) })
       return true
     case 'strike':
     case 'drain': {
       const enemy = targetEnemy(run, uid)
       if (!enemy || !canStep(run.floor, p, enemy)) return false
       face(run, offset(p, enemy))
-      hurtEnemy(run, enemy, effect.power)
+      hurtEnemy(run, enemy, effect.power, combat, { attacker: fighter(p) })
       if (effect.type === 'drain') heal(run, Math.ceil(effect.power / 2))
       return true
     }
@@ -222,7 +238,7 @@ function takeAway(run: Run, uid: number) {
   removeGear(run.player, uid)
 }
 
-function playerAct(profile: Profile, run: Run, action: Action): boolean {
+function playerAct(profile: Profile, run: Run, action: Action, combat: CombatEvent[]): boolean {
   const { player: p, floor } = run
   if (action.type === 'move') {
     if (!canStep(floor, p, action.to) || occupied(floor, action.to) || closedChest(floor, action.to)) return false
@@ -235,12 +251,11 @@ function playerAct(profile: Profile, run: Run, action: Action): boolean {
     }
     face(run, offset(p, to))
     Object.assign(p, to)
-    trigger(run, p)
+    trigger(run, p, combat)
     return true
   }
   if (action.type === 'attack') {
-    const enemy = targetEnemy(run, action.target)
-    if (action.target !== undefined && (!enemy || !canStep(floor, p, enemy))) return false
+    const enemy = meleeTarget(run, action.target)
     reveal(run, false)
     if (!enemy) {
       say(run, 'ミオは素振りした。')
@@ -252,8 +267,12 @@ function playerAct(profile: Profile, run: Run, action: Action): boolean {
     if (roll(run, 100) < balance.accuracy) {
       const critical = roll(run, 100) < balance.critical + (passives.has('keen') ? 15 : 0)
       if (critical) say(run, '会心の一撃！')
-      hurtEnemy(run, enemy, Math.max(1, attack - def.defense + roll(run, 3) - 1) * (critical ? 2 : 1))
-    } else say(run, '攻撃は外れた。')
+      hurtEnemy(run, enemy, Math.max(1, attack - def.defense + roll(run, 3) - 1) * (critical ? 2 : 1),
+        combat, { attacker: fighter(p), melee: true, critical })
+    } else {
+      combat.push({ attacker: fighter(p), target: fighter(enemy), damage: 0, melee: true })
+      say(run, '攻撃は外れた。')
+    }
     return true
   }
   if (action.type === 'wait') return true
@@ -334,7 +353,7 @@ function playerAct(profile: Profile, run: Run, action: Action): boolean {
       finish(profile, run, 'return')
       return true
     }
-    if (!special(run, def.effect, action.target, action.upgradeSlot)) return false
+    if (!special(run, def.effect, combat, action.target, action.upgradeSlot)) return false
     say(run, def.name + (def.kind === 'relic' ? 'を発動した。' : 'を使った。'))
     if (def.kind === 'relic' && held.upgrade > 0) held.upgrade--
     else {
@@ -353,7 +372,7 @@ function playerAct(profile: Profile, run: Run, action: Action): boolean {
       held.charges--
       if (!held.charges) takeAway(run, held.uid)
       if (enemy) {
-        hurtEnemy(run, enemy, def.effect.power + (stats(p).passives.has('focus') ? 4 : 0))
+        hurtEnemy(run, enemy, def.effect.power + (stats(p).passives.has('focus') ? 4 : 0), combat, { attacker: fighter(p) })
         if (def.effect.status && enemy.hp > 0) grant(run, enemy, def.effect.status, 5)
       } else say(run, '星弾は闇に消えた。')
     } else {
@@ -362,7 +381,7 @@ function playerAct(profile: Profile, run: Run, action: Action): boolean {
         floor.ground.push({ ...point, item: held })
         say(run, def.name + 'が床に落ちた。')
       } else if (def.kind === 'supply' && def.effect.type === 'heal') {
-        if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, def.effect.power)
+        if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, def.effect.power, combat, { attacker: fighter(p) })
         else {
           enemy.hp = Math.min(enemies[enemy.id].hp, enemy.hp + def.effect.power)
           say(run, enemies[enemy.id].name + 'のHPが回復した。')
@@ -370,7 +389,8 @@ function playerAct(profile: Profile, run: Run, action: Action): boolean {
       } else if (def.kind === 'supply' && [7, 8, 9, 10, 11].includes(def.art)) {
         say(run, '星符は光になって消えた。')
       } else {
-        hurtEnemy(run, enemy, (def.kind === 'relic' ? def.attack + 4 : 3) + (stats(p).passives.has('hurl') ? 6 : 0))
+        hurtEnemy(run, enemy, (def.kind === 'relic' ? def.attack + 4 : 3) + (stats(p).passives.has('hurl') ? 6 : 0),
+          combat, { attacker: fighter(p) })
       }
     }
     return true
@@ -378,7 +398,7 @@ function playerAct(profile: Profile, run: Run, action: Action): boolean {
   return false
 }
 
-function enemyTurn(run: Run, enemy: Enemy, still: boolean) {
+function enemyTurn(run: Run, enemy: Enemy, still: boolean, combat: CombatEvent[]) {
   const { floor, player: p } = run
   const def = enemies[enemy.id]
   if (enemy.statuses.sleep || (enemy.statuses.slow && run.floorTurn % 2)) return
@@ -393,10 +413,10 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean) {
     const to = add(enemy, choose(run, directions))
     if (!canStep(floor, enemy, to) || same(to, p) || closedChest(floor, to)) return
     const other = floor.enemies.find(value => same(value, to))
-    if (other) hurtEnemy(run, other, Math.max(1, def.attack - enemies[other.id].defense))
+    if (other) hurtEnemy(run, other, Math.max(1, def.attack - enemies[other.id].defense), combat, { attacker: fighter(enemy), melee: true })
     else {
       Object.assign(enemy, to)
-      trigger(run, enemy)
+      trigger(run, enemy, combat)
     }
     return
   }
@@ -405,7 +425,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean) {
       vacant(floor, to) && !same(to, p)).sort((a, b) => distance(b, p) - distance(a, p))[0]
     if (retreat) {
       Object.assign(enemy, retreat)
-      trigger(run, enemy)
+      trigger(run, enemy, combat)
     }
     return
   }
@@ -413,9 +433,10 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean) {
     const { defense, passives } = stats(p)
     const power = Math.max(1, def.attack - defense - (still && passives.has('shell') ? 2 : 0) + roll(run, 3) - 1)
     p.hp -= power
+    combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power, melee: true })
     say(run, `${def.name}から ${power} ダメージ。`)
     if (p.hp <= 0) return
-    if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)))
+    if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)), combat, { attacker: fighter(p) })
     if (enemy.hp <= 0 || roll(run, 100) >= 25) return
     switch (def.trait) {
       case 'sleep': grant(run, p, 'sleep', 3); break
@@ -438,7 +459,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean) {
         const to = add(p, offset(enemy, p))
         if (canStep(floor, p, to) && !occupied(floor, to) && !closedChest(floor, to)) {
           Object.assign(p, to)
-          trigger(run, p)
+          trigger(run, p, combat)
         }
         break
       }
@@ -449,13 +470,16 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean) {
     const next = route(floor, enemy, p, to => same(to, p) || (!occupied(floor, to) && !closedChest(floor, to)))[0]
     if (next && !same(next, p)) {
       Object.assign(enemy, next)
-      trigger(run, enemy)
+      trigger(run, enemy, combat)
     }
   }
 }
 
-function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, number>>) {
-  if (previous.poison && actor.statuses.poison) actor.hp -= 1
+function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, number>>, combat: CombatEvent[]) {
+  if (previous.poison && actor.statuses.poison) {
+    actor.hp -= 1
+    combat.push({ target: fighter(actor), damage: 1, defeated: actor !== run.player && actor.hp <= 0 })
+  }
   if (actor === run.player && previous.regen && actor.statuses.regen) heal(run, 2)
   for (const [key, duration] of Object.entries(previous) as [Status, number][]) {
     if (actor.statuses[key] !== duration) continue
@@ -464,14 +488,14 @@ function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, num
   }
 }
 
-export function applyAction(profile: Profile, action: Action): boolean {
+export function applyAction(profile: Profile, action: Action, combat: CombatEvent[] = []): boolean {
   const run = profile.run
   if (!run) return false
   const p = run.player
   const before = { ...p.statuses }
   const depth = run.depth
   if (p.statuses.sleep && action.type !== 'wait') return false
-  if (!playerAct(profile, run, action)) return false
+  if (!playerAct(profile, run, action, combat)) return false
   if (!profile.run || run.depth !== depth) return true
   run.turn++
   run.floorTurn++
@@ -484,16 +508,16 @@ export function applyAction(profile: Profile, action: Action): boolean {
     if (!run.floor.enemies.includes(enemy) || p.hp <= 0) continue
     const previous = { ...enemy.statuses }
     if (!extra) {
-      enemyTurn(run, enemy, action.type !== 'move')
+      enemyTurn(run, enemy, action.type !== 'move', combat)
       if (enemy.hp > 0 && p.hp > 0 && (enemy.statuses.haste || (enemies[enemy.id].trait === 'fast' && run.turn % 3 === 0))) {
-        enemyTurn(run, enemy, action.type !== 'move')
+        enemyTurn(run, enemy, action.type !== 'move', combat)
       }
-      if (before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move')
+      if (before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move', combat)
     }
-    tickStatus(run, enemy, previous)
+    if (enemy.hp > 0) tickStatus(run, enemy, previous, combat)
     if (enemy.hp <= 0) kill(run, enemy)
   }
-  if (p.hp > 0) tickStatus(run, p, before)
+  if (p.hp > 0) tickStatus(run, p, before, combat)
   if (run.turn % (flags.has('ration') ? balance.hungerEvery * 2 : balance.hungerEvery) === 0) p.stars = Math.max(0, p.stars - 1)
   if (p.hp > 0) {
     if (!p.stars) p.hp--

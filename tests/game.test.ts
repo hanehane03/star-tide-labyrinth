@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import { bags, balance, corridor, enemies, enemyList, items, relics, supplies, trapList } from '../src/content/content.ts'
 import type { Enemy, Point } from '../src/core/model.ts'
 import { capacity, changeGear, enterFloor, newProfile, start, transfer } from '../src/core/profile.ts'
-import { applyAction, pressure, stats } from '../src/core/turn.ts'
+import { applyAction, meleeTarget, pressure, stats } from '../src/core/turn.ts'
+import type { CombatEvent } from '../src/core/combat.ts'
 import { item } from '../src/world/generate.ts'
 import { canStep, directions, index, route, safePath, same, sight, walkable } from '../src/world/grid.ts'
 
@@ -18,6 +19,110 @@ function fixture(seed = 17) {
 }
 const neighbor = ({ p, f }: ReturnType<typeof fixture>): Point =>
   directions.map(dir => ({ x: p.x + dir.x, y: p.y + dir.y })).find(to => canStep(f, p, to))!
+
+function skirmish() {
+  const state = fixture()
+  const { p, f, run } = state
+  Object.assign(p, { x: 10, y: 10 })
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+    f.tiles[index(f, { x: p.x + dx, y: p.y + dy })] = 1
+  }
+  f.ground = []
+  const foe = (dx: number, dy: number, hp = 20): Enemy => {
+    const e: Enemy = { uid: ++run.serial, id: 'slime', x: p.x + dx, y: p.y + dy, hp, statuses: {}, awake: true, stolen: 0 }
+    f.enemies.push(e)
+    return e
+  }
+  p.facing = 2
+  run.rng = 17
+  sight(f, p)
+  return { ...state, foe }
+}
+
+test('近接は隣接フォーカス、正面、他の隣接の順。遠い対象には移動も攻撃もしない', () => {
+  const a = skirmish()
+  const other = a.foe(0, 1)
+  const front = a.foe(1, 0)
+  const remote = a.foe(-3, 0)
+  assert.equal(meleeTarget(a.run, other.uid), other)
+  assert.equal(meleeTarget(a.run), front)
+  assert.equal(meleeTarget(a.run, remote.uid), front)
+  assert.equal(meleeTarget(a.run, 9999), front)
+  a.f.enemies = [other, remote]
+  assert.equal(meleeTarget(a.run, remote.uid), other)
+  a.f.enemies = [remote]
+  const before = { x: a.p.x, y: a.p.y }
+  const combat: CombatEvent[] = []
+  assert.ok(applyAction(a.profile, { type: 'attack', target: remote.uid }, combat))
+  assert.ok(same(a.p, before))
+  assert.equal(remote.hp, 20)
+  assert.equal(a.run.turn, 1)
+  assert.ok(a.run.log.includes('ミオは素振りした。'))
+  assert.ok(!combat.some(event => event.attacker?.kind === 'mio'))
+})
+
+test('斜めの壁角の敵を自動攻撃せず、素振りで近くの罠を発見する', () => {
+  const { profile, p, f, run, foe } = skirmish()
+  const enemy = foe(1, 1)
+  f.tiles[index(f, { x: p.x + 1, y: p.y })] = 0
+  f.traps.push({ x: p.x, y: p.y - 1, id: 'spike', shown: false })
+  assert.equal(meleeTarget(run, enemy.uid), undefined)
+  assert.ok(applyAction(profile, { type: 'attack', target: enemy.uid }))
+  assert.ok(f.traps[0].shown)
+  assert.equal(enemy.hp, 20)
+})
+
+test('一手で撃破と複数の反撃を記録し、演出の有無がセーブや乱数を変えない', () => {
+  const { profile, run, p, f, foe } = skirmish()
+  const target = foe(1, 0, 1)
+  const south = foe(0, 1)
+  const north = foe(0, -1)
+  const oldCopy = structuredClone(profile)
+  const initialHp = p.hp
+  const combat: CombatEvent[] = []
+  assert.ok(applyAction(profile, { type: 'attack' }, combat))
+  assert.ok(applyAction(oldCopy, { type: 'attack' }))
+  assert.deepEqual(profile, oldCopy)
+  assert.equal(run.turn, 1)
+  assert.ok(!f.enemies.includes(target))
+  assert.deepEqual(combat.map(event => event.attacker?.kind === 'enemy' ? event.attacker.uid : 'mio'), ['mio', south.uid, north.uid])
+  assert.deepEqual(combat[0].target, { kind: 'enemy', uid: target.uid, id: target.id, at: { x: target.x, y: target.y } })
+  assert.ok(combat[0].defeated)
+  assert.equal(combat.slice(1).reduce((loss, event) => loss + event.damage, 0), initialHp - p.hp)
+  assert.ok(combat.slice(1).every(event => event.melee && event.target.kind === 'mio'))
+})
+
+test('会心と外れの表示用の結果が実際のダメージと一致する', () => {
+  for (const chance of ['critical', 'miss'] as const) {
+    const { profile, run, foe } = skirmish()
+    const front = foe(1, 0, 50)
+    const seed = chance === 'miss' ? 15360 : 1
+    // The seeds are fixed so the rendering test does not depend on random outcomes.
+    run.rng = seed
+    const combat: CombatEvent[] = []
+    assert.ok(applyAction(profile, { type: 'attack' }, combat))
+    const first = combat[0]
+    assert.equal(first.attacker?.kind, 'mio')
+    assert.equal(first.damage, 50 - front.hp)
+    if (chance === 'critical') assert.equal(first.critical, true)
+    else assert.equal(first.damage, 0)
+  }
+})
+
+test('階段で道具を拾っても同じ階に留まり、進む操作は別の一手', () => {
+  const { profile, run, p, f } = fixture()
+  Object.assign(p, f.exit)
+  const treasure = item(++run.serial, 'flint')
+  f.ground = [{ ...f.exit, item: treasure }]
+  assert.ok(applyAction(profile, { type: 'pick' }))
+  assert.ok(p.inventory.some(value => value.uid === treasure.uid))
+  assert.equal(run.depth, 1)
+  assert.equal(run.turn, 1)
+  assert.ok(same(p, f.exit))
+  assert.ok(applyAction(profile, { type: 'descend' }))
+  assert.equal(run.depth, 2)
+  assert.equal(run.turn, 2)
+})
 
 test('全定義の個数・IDと敵ドロップが一致', () => {
   assert.deepEqual([relics.length, supplies.length, enemyList.length, trapList.length, bags.length], [20, 15, 10, 5, 3])

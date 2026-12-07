@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
@@ -59,6 +59,25 @@ async function otherSaves(page, write = false) {
 }
 async function turn(page, n) {
   await page.locator('#turn').getByText(new RegExp('^' + n + 'ターン')).waitFor()
+}
+async function readyBoard(page) {
+  await page.locator('.board-host canvas[data-ready]').waitFor()
+  await page.locator('.board-host[aria-busy="false"]').waitFor()
+}
+async function replaceSave(page, row) {
+  await page.evaluate(row => new Promise((resolve, reject) => {
+    const request = indexedDB.open('star-tide-labyrinth', 1)
+    request.onsuccess = () => {
+      const db = request.result
+      const tx = db.transaction('slots', 'readwrite')
+      tx.objectStore('slots').put(row, 1)
+      tx.oncomplete = () => { db.close(); resolve() }
+      tx.onerror = () => { db.close(); reject(tx.error) }
+    }
+    request.onerror = () => reject(request.error)
+  }), row)
+  await page.reload()
+  await readyBoard(page)
 }
 async function layout(page, width, height) {
   const geometry = await page.evaluate(() => ({
@@ -206,10 +225,11 @@ try {
     const player = slot.current.run.player
     assert.equal(foe.x - player.x, 2)
     await tapBoard(page, 6, 5)
-    await page.getByRole('button', { name: '攻撃', exact: true }).waitFor()
+    await page.getByRole('button', { name: '詳細', exact: true }).waitFor()
     await turn(page, 1)
     await tapBoard(page, 5, 5)
     await turn(page, 2)
+    await readyBoard(page)
     await page.getByRole('button', { name: '攻撃', exact: true }).tap()
     await turn(page, 3)
     slot = await read(page)
@@ -217,6 +237,129 @@ try {
     await page.screenshot({ path: '.qa/dungeon-320.png' })
     await context.close()
     console.log('320×640 敵発見で自動移動停止・敵タップは無消費・攻撃でターン進行')
+  }
+  {
+    const { page, context } = await open(320, 640)
+    await page.getByText('v0.2.0', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '星門をくぐる' }).tap()
+    await turn(page, 0)
+    const row = await read(page)
+    const run = row.current.run
+    const { floor, player } = run
+    const x = 10, y = 10
+    Object.assign(player, { x, y, facing: 2 })
+    floor.tiles.fill(0)
+    floor.visible.fill(0)
+    floor.known.fill(0)
+    floor.rooms = [{ x: 7, y: 7, w: 7, h: 7 }]
+    for (let col = 7; col <= 13; col++) { for (let line = 7; line <= 13; line++) {
+      const position = line * floor.width + col
+      floor.tiles[position] = floor.known[position] = floor.visible[position] = 1
+    } }
+    floor.traps = [{ x: x - 1, y, id: 'spike', shown: false }]
+    floor.chests = []
+    floor.ground = []
+    floor.exit = { x: x + 1, y }
+    run.rng = 17
+    floor.enemies = [
+      { id: 'slime', uid: ++run.serial, x: x + 1, y, hp: 1, awake: true, stolen: 0, statuses: {} },
+      { id: 'crab', uid: ++run.serial, x, y: y + 1, hp: 1, awake: true, stolen: 0, statuses: {} },
+      { id: 'wisp', uid: ++run.serial, x, y: y - 1, hp: 12, awake: true, stolen: 0, statuses: {} },
+    ]
+    await replaceSave(page, row)
+    const focus = page.getByRole('button', { name: '詳細', exact: true })
+    await tapBoard(page, 5, 5)
+    await page.locator('#context').getByText('潮しずく').waitFor()
+    await tapBoard(page, 5, 5)
+    await focus.waitFor({ state: 'hidden' })
+    await tapBoard(page, 4, 6)
+    await page.locator('#context').getByText('鈴殻蟹').waitFor()
+    await tapBoard(page, 4, 4)
+    await page.locator('#context').getByText('迷い灯').waitFor()
+    await tapBoard(page, 4, 4)
+    await focus.waitFor({ state: 'hidden' })
+    await turn(page, 0)
+    assert.deepEqual(await read(page), row)
+    const attack = page.getByRole('button', { name: '攻撃', exact: true })
+    await attack.tap()
+    await page.locator('.board-host[aria-busy="true"]').waitFor()
+    await attack.dispatchEvent('click', { detail: 1 })
+    await attack.dispatchEvent('pointerdown', { pointerType: 'touch' })
+    await page.waitForTimeout(135)
+    await page.screenshot({ path: '.qa/combat-320.png' })
+    await readyBoard(page)
+    await attack.dispatchEvent('click', { detail: 1 })
+    await turn(page, 1)
+    const first = (await read(page)).current.run
+    assert.equal(first.floor.enemies.some(enemy => enemy.id === 'slime'), false)
+    assert.equal(first.floor.enemies.find(enemy => enemy.id === 'crab').hp, 1)
+    assert.equal(first.floor.enemies.find(enemy => enemy.id === 'wisp').hp, 12)
+    assert.ok(first.player.hp < player.hp)
+    assert.ok(await page.evaluate(() => window.qaNotes.includes(384) && window.qaNotes.includes(171)))
+
+    await tapBoard(page, 4, 6)
+    await page.locator('#context').getByText('鈴殻蟹').waitFor()
+    await attack.tap()
+    await turn(page, 2)
+    await readyBoard(page)
+    await focus.waitFor({ state: 'hidden' })
+    const second = await read(page)
+    assert.equal(second.current.run.floor.enemies.some(enemy => enemy.id === 'crab'), false)
+    second.current.run.floor.enemies = []
+    second.current.run.floor.traps[0].shown = false
+    await replaceSave(page, second)
+    await page.getByRole('button', { name: '素振り', exact: true }).tap()
+    await turn(page, 3)
+    const third = await read(page)
+    assert.equal(third.current.run.floor.traps[0].shown, true)
+    const stair = third.current.run.floor.exit
+    third.current.run.floor.ground = [{ ...stair, item: { id: 'fruit', uid: ++third.current.run.serial, upgrade: 0, charges: 1 } }]
+    await replaceSave(page, third)
+    await tapBoard(page, 5, 5)
+    await turn(page, 4)
+    const descend = page.getByRole('button', { name: '階段を降りる', exact: true })
+    await descend.waitFor()
+    await layout(page, 320, 640)
+    await page.getByRole('button', { name: '拾う', exact: true }).tap()
+    await turn(page, 5)
+    assert.equal((await read(page)).current.run.depth, 1)
+    assert.ok((await read(page)).current.run.player.inventory.some(item => item.uid === third.current.run.serial))
+    await descend.tap()
+    await page.getByRole('dialog').getByRole('button', { name: '取消' }).tap()
+    await turn(page, 5)
+    await descend.tap()
+    await page.getByRole('dialog').getByRole('button', { name: '降りる' }).tap()
+    await turn(page, 6)
+    assert.equal((await read(page)).current.run.depth, 2)
+
+    second.current.run.player.hp = 1
+    second.current.run.floor.enemies = [{
+      id: 'wisp', uid: ++second.current.run.serial, x, y: y - 1, hp: 12, awake: true, stolen: 0, statuses: {},
+    }]
+    await replaceSave(page, second)
+    await page.getByRole('button', { name: '足踏み', exact: true }).tap()
+    await page.locator('.board-host[aria-busy="true"]').waitFor()
+    const fatal = await read(page)
+    assert.equal(fatal.current.run, undefined)
+    assert.equal(fatal.current.home.last.outcome, 'death')
+    assert.equal(fatal.current.home.last.turn, 3)
+    await page.locator('.result').getByText('探索は途絶えた', { exact: true }).waitFor()
+    await context.close()
+    console.log('320×640 フォーカス切替・解除・撃破、近接の自動選択、連打抑止、素振り、階段操作、死亡時の演出と確定保存')
+  }
+  if (process.env.LABYRINTH_LEGACY_SAVE) {
+    const { page, context } = await open(390, 844)
+    const legacy = JSON.parse(readFileSync(process.env.LABYRINTH_LEGACY_SAVE, 'utf8'))
+    await replaceSave(page, legacy)
+    await turn(page, legacy.current.run.turn)
+    assert.deepEqual(await read(page), legacy)
+    await page.getByRole('button', { name: '足踏み', exact: true }).tap()
+    await turn(page, legacy.current.run.turn + 1)
+    const after = await read(page)
+    assert.equal(after.current.version, legacy.current.version)
+    assert.equal(after.revision, legacy.revision + 1)
+    await context.close()
+    console.log('公開版 v0.1.0 による探索中セーブを v0.2.0 で継続')
   }
   {
     const context = await browser.newContext({ offline: true })

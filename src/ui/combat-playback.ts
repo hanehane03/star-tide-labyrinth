@@ -1,0 +1,17 @@
+import type { CombatEvent } from '../core/combat.ts'
+
+export const impactTime = 55
+export const captionTime = 185
+const beatLength = impactTime + captionTime
+
+export interface CombatPlayback {
+  start: number
+  end: number
+  beats: { event: CombatEvent; delay: number }[]
+}
+
+export function combatPlayback(events: CombatEvent[], start: number): CombatPlayback {
+  const spacing = Math.min(88, 200 / Math.max(1, events.length - 1))
+  const beats = events.map((event, i) => ({ event, delay: Math.round(i * spacing) }))
+  return { start, end: start + (beats.at(-1)?.delay ?? 0) + beatLength, beats }
+}
