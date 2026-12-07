@@ -61,3 +61,10 @@ plaza = load("harbor-plaza").convert("RGB")
 plaza.resize((768, 1024), Image.Resampling.LANCZOS).save(ASSETS / "harbor-plaza.webp", quality=88)
 buildings = split(load("harbor-facilities"), 4, 2)
 sheet("harbor-facilities", [sprite(tile, 120, 125, size=128) for tile in buildings], 4)
+
+room_assets = ASSETS / "rooms"
+room_assets.mkdir(exist_ok=True)
+for room in sorted((ORIGINALS / "rooms").glob("*.png")):
+    with Image.open(room) as image:
+        interior = ImageOps.fit(image.convert("RGB"), (576, 768), Image.Resampling.LANCZOS)
+        interior.save(room_assets / f"{room.stem}.webp", quality=87, method=6)

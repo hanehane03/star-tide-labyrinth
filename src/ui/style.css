@@ -122,14 +122,42 @@ footer span:last-child { text-align: right; }
 .harbor-mio { position: absolute; bottom: 12.7%; left: 49%; transform: translateX(-50%); pointer-events: none; }
 .harbor-mio .sprite-icon { width: 42px; height: 42px; filter: drop-shadow(0 3px 3px #060921bf); }
 .harbor .result { margin: 0; }
+.facility-room {
+  min-height: 100dvh; padding: max(8px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 50% 20%, #292743, #12182c 59%, #141124);
+}
+.facility-header {
+  display: grid; grid-template-columns: 82px minmax(0, 1fr) 82px; align-items: center; gap: 5px; margin-bottom: 9px;
+}
+.facility-header h1 {
+  text-align: center; font: 700 clamp(1.08rem, 4vw, 1.48rem) "Yu Mincho", "Hiragino Mincho ProN", serif;
+  color: #f1dcc1; white-space: nowrap; letter-spacing: .08em;
+}
+.facility-header .utility { padding-inline: 5px; }
+.facility-header .utility span { font-size: 1.08rem; line-height: 1; color: var(--teal); }
+.room-picture {
+  width: min(100%, max(210px, calc(75dvh - 109px))); aspect-ratio: 3 / 4; margin: 0 auto 9px;
+  overflow: hidden; border: 1px solid #9482a671; border-radius: 11px; background: #161b2c;
+  box-shadow: 0 10px 28px #0908148c;
+}
+.room-picture img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.room-actions { display: flex; gap: 6px; }
+.room-actions > button { flex: 1; padding-inline: 5px; font-size: .82rem; }
+.room-planned {
+  width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  min-height: 44px; padding: 5px 10px; border: 1px solid #52465f; border-radius: 8px;
+  background: #201c36; color: #dcd3e6; font-size: .8rem;
+}
+.room-planned strong { color: var(--gold); white-space: nowrap; }
+@keyframes arrival { from { opacity: .54; } to { opacity: 1; } }
+.arrival { animation: arrival 150ms ease-out; }
 .departure-list { border: 0; margin: 0 0 4px; padding: 0; }
 .departure-list legend { margin-bottom: 6px; color: #c5b9d9; font-size: .76rem; }
-.departure-option, .facility-preview { display: flex; align-items: center; gap: 10px; }
+.departure-option { display: flex; align-items: center; gap: 10px; }
 .departure-option { padding: 3px 8px; min-height: 56px; border: 1px solid #786c97; border-radius: 7px; background: #232440; }
 .departure-option > span { flex: 1; }
 .departure-option small { display: block; color: #d0c5df; margin-top: 3px; }
-.departure-option .sprite-icon, .facility-preview .sprite-icon { width: 72px; height: 72px; }
-.facility-preview strong { color: var(--gold); }
+.departure-option .sprite-icon { width: 72px; height: 72px; }
 .expedition { display: flex; flex-direction: column; padding: max(6px, env(safe-area-inset-top)) 12px max(8px, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 0 18%, #2a2550, #101326 60%); min-height: 100dvh; }
 .run-header { height: 45px; }
 .dungeon-name { color: #d7cce8; font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-weight: 800; letter-spacing: .13em; padding-left: 4px; }
@@ -241,5 +269,6 @@ dd { margin: 0 0 5px; }
   .app { box-shadow: 0 0 100px #080914; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .arrival { animation: none; }
   *, *::before, *::after { scroll-behavior: auto !important; }
 }

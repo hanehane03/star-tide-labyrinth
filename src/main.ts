@@ -10,7 +10,7 @@ import { Soundtrack } from './audio/music.ts'
 import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
 import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-playback.ts'
 import { art, icon, itemIcon } from './ui/art.ts'
-import { facilities, harborName, harborView } from './ui/harbor.ts'
+import { facilities, facilityView, harborName, harborView, type Facility } from './ui/harbor.ts'
 import thirdParty from './assets/third-party.txt?raw'
 
 const app = document.querySelector<HTMLElement>('#app')!
@@ -35,6 +35,8 @@ let busy = true
 let selected: number | undefined
 let lastMode = ''
 let harborEntered = false
+let facility: Facility | undefined
+let lastFacility: Facility | undefined
 let updateBoard: ReturnType<typeof createBoard> | undefined
 let travel: Point[] = []
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -156,6 +158,7 @@ async function loadSlot(slot: number) {
   try { localStorage.setItem('star-tide-labyrinth-slot', String(slot)) } catch { /* IndexedDB remains active. */ }
   selected = undefined
   aim = undefined
+  facility = undefined
   sleepSaveFailed = false
   notice = ''
   storageStatus = snapshot.recovered ? '直前のセーブから復旧' : 'オートセーブ'
@@ -182,6 +185,7 @@ async function commit(
     if (selected !== undefined && !profile.run?.floor.enemies.some(enemy => enemy.uid === selected)) selected = undefined
     if (combat.length) present(combat, old, resolvedRun)
     if (old && !profile.run) harborEntered = true
+    if (Boolean(old) !== Boolean(profile.run)) facility = undefined
     syncMusic()
     if (!profile.run && old && profile.home.last) {
       const delay = playback ? Math.max(0, playback.end - performance.now() - 75) / 1000 : 0
@@ -235,7 +239,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.3.0</span><span data-save role="status"></span></footer>
+      <footer><span>v0.3.1</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -330,9 +334,17 @@ function render() {
   if (run) {
     if (lastMode !== mode) mountRun()
     updateRun(run)
-  } else if (mode === 'harbor') app.innerHTML = harborView(profile.home, currentSlot)
-  else renderTitle()
+  } else if (mode === 'harbor') {
+    const arrival = lastMode === 'harbor' && lastFacility !== facility
+    app.innerHTML = facility ? facilityView(facility, arrival) : harborView(profile.home, currentSlot, arrival)
+    if (arrival) {
+      window.scrollTo(0, 0)
+      const focus = facility ? '#facility-title' : `[data-cmd="facility:${lastFacility?.id}"]`
+      app.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true })
+    }
+  } else renderTitle()
   lastMode = mode
+  lastFacility = facility
   statusLine()
   syncSleep()
 }
@@ -493,7 +505,7 @@ function showItem(uid: number) {
     ${button('一覧へ', 'bag')}</div>`)
 }
 function showWarehouse(deposit = true) {
-  if (screen() !== 'harbor') return
+  if (facility?.id !== 'vault') return
   const { home } = profile
   const values = deposit ? home.carry : home.warehouse
   modal('遺物倉庫', `<div class="sheet-summary"><span>保管 ${home.warehouse.length} / ${balance.warehouseCapacity}</span><span>預金 ${home.bank} 星貨</span></div>
@@ -502,25 +514,16 @@ function showWarehouse(deposit = true) {
       itemRow(value, `transfer:${value.uid}:${deposit ? 1 : 0}`, `<small>${deposit ? '預ける' : '取り出す'}</small>`)).join('') ||
       '<p class="muted">品はありません。</p>'}</div>`, 'warehouse')
 }
-function showFacility(id: string) {
-  if (screen() !== 'harbor') return
-  const facility = facilities.find(site => site.id === id)
-  if (!facility) return
-  if (facility.id === 'vault') {
-    showWarehouse()
-  } else if (facility.id === 'star-gate') {
-    const carried = profile.home.carry.length
-    modal('星門', `<fieldset class="departure-list"><legend>ダンジョン</legend>
+function chooseDungeon() {
+  if (facility?.id !== 'star-gate') return
+  const carried = profile.home.carry.length
+  modal('星門', `<fieldset class="departure-list"><legend>ダンジョン</legend>
       <label class="departure-option">${icon('harborFacilities', facility.art)}
         <span><strong>${corridor.name}</strong><small>全${corridor.floors}階層 ・ ${corridor.carry ? '持込可' : '持込不可'}</small></span>
         <input type="radio" name="dungeon" value="${corridor.id}" checked></label>
       </fieldset><div class="sheet-summary"><span>手荷物 ${carried} / ${capacity(profile.home.carry, profile.home.gear)} 枠</span>
       ${button('手荷物を見る', 'bag', 'utility')}</div>
       <div class="button-row">${button('星門をくぐる', 'depart', 'primary')}</div>`, 'departure')
-  } else {
-    modal(facility.name, `<div class="facility-preview">${icon('harborFacilities', facility.art)}
-      <div><strong>準備中</strong><p>${facility.planned}</p></div></div>`)
-  }
 }
 function showMap() {
   if (!profile.run) return
@@ -591,12 +594,24 @@ async function command(raw: string) {
     case 'title':
       if (profile.run) return
       harborEntered = cmd === 'enter-harbor'
+      facility = undefined
       syncMusic()
       render()
       return
-    case 'facility': showFacility(arg); return
+    case 'facility':
+      if (screen() !== 'harbor' || facility) return
+      facility = facilities.find(site => site.id === arg)
+      if (facility) render()
+      return
+    case 'harbor-map':
+      if (!facility) return
+      closeSheet()
+      facility = undefined
+      render()
+      return
+    case 'choose-dungeon': chooseDungeon(); return
     case 'depart': {
-      if (screen() !== 'harbor' || sheetKind !== 'departure' ||
+      if (facility?.id !== 'star-gate' || sheetKind !== 'departure' ||
         sheet.querySelector<HTMLInputElement>('input[name="dungeon"]:checked')?.value !== corridor.id) return
       closeSheet()
       const seed = crypto.getRandomValues(new Uint32Array(1))[0]
