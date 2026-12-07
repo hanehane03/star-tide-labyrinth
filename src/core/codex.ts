@@ -1,0 +1,63 @@
+import { items } from '../content/content.ts'
+import type { Home, Item, Profile, Run } from './model.ts'
+import { isUnknown } from './relic-state.ts'
+import { index, walkable } from '../world/grid.ts'
+
+export const terrain = {
+  rooms: ['石畳と通路', '八方向に進める。壁の角はすり抜けられない。'],
+  stairs: ['下り階段', '下の階に進むと、元の階へは戻れない。'],
+  chest: ['宝箱', '隣接して調べると開けられる。'],
+  gate: ['帰還星門', '指定した道具を持って星灯の港へ戻れる。'],
+  shop: ['灯商いの店', '床から商品を手に取り、店主に星貨で支払う。'],
+  secret: ['隠し部屋', '刻印の近くで素振りするか、探索能力で見つける。'],
+} as const
+export type TerrainId = keyof typeof terrain
+export interface CataloguedItem { count: number; highest: number; used?: true; returned?: true }
+export interface Codex {
+  items: Record<string, CataloguedItem>
+  enemies: Record<string, number>
+  traps: string[]
+  terrain: TerrainId[]
+}
+
+const empty = (): Codex => ({ items: {}, enemies: {}, traps: [], terrain: [] })
+export const codex = (home: Home): Codex => home.codex ??= empty()
+
+export function catalogueItem(home: Home, value: Item, run?: Run, stage?: 'used' | 'returned') {
+  if (!Object.hasOwn(items, value.id) || isUnknown(run, value)) return
+  const book = codex(home)
+  const entry = book.items[value.id] ??= { count: 0, highest: value.upgrade }
+  if (value.catalogued !== value.id || entry.count === 0) {
+    entry.count++
+    value.catalogued = value.id
+  }
+  entry.highest = Math.max(entry.highest, value.upgrade)
+  if (stage) entry[stage] = true
+}
+
+export function catalogueFloor(profile: Profile, run: Run) {
+  const book = codex(profile.home)
+  const know = (id: TerrainId) => { if (!book.terrain.includes(id)) book.terrain.push(id) }
+  const { floor } = run
+  const known = (point: { x: number; y: number }) => floor.known[index(floor, point)] === 1
+  know('rooms')
+  if (known(floor.exit)) know('stairs')
+  if (floor.gate && known(floor.gate)) know('gate')
+  if (floor.shop && floor.enemies.some(enemy => enemy.uid === floor.shop!.keeper && known(enemy))) know('shop')
+  if (floor.secret?.opened) know('secret')
+  if (floor.chests.some(chest => walkable(floor, chest) && known(chest))) know('chest')
+  for (const trap of floor.traps) {
+    if (trap.shown && !book.traps.includes(trap.id)) book.traps.push(trap.id)
+  }
+}
+
+export function readableCodex(home: Home): Codex {
+  const book = home.codex ? structuredClone(home.codex) : empty()
+  for (const value of [...home.carry, ...home.warehouse]) {
+    if (value.unidentified) continue
+    const entry = book.items[value.id] ??= { count: 0, highest: value.upgrade }
+    if (value.catalogued !== value.id) entry.count++
+    entry.highest = Math.max(entry.highest, value.upgrade)
+  }
+  return book
+}

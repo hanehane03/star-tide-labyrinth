@@ -1,5 +1,5 @@
 import './ui/style.css'
-import { abilityNames, balance, corridor, dungeons, enemies, forgeRules, items, rarities, relicRules, statusNames, type Ability, type Effect } from './content/content.ts'
+import { abilityNames, balance, corridor, dungeons, enemies, forgeRules, items, rarities, relicRules, statusNames, type Ability } from './content/content.ts'
 import { slots, slotNames, type Action, type ForgeRequest, type Item, type Point, type Profile, type Run, type Slot } from './core/model.ts'
 import type { CombatEvent } from './core/combat.ts'
 import { canAccess, capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
@@ -21,6 +21,9 @@ import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-pla
 import { art, enemyIcon, icon, itemIcon, visibleItemIcon } from './ui/art.ts'
 import { facilities, facilityView, harborName, harborView, type Facility } from './ui/harbor.ts'
 import { HarborWalk } from './ui/harbor-walk.ts'
+import { archiveTabs, archiveView, type ArchiveTab } from './ui/archive.ts'
+import { catalogueItem } from './core/codex.ts'
+import { describeEffect } from './ui/effects.ts'
 import thirdParty from './assets/third-party.txt?raw'
 import type { DebugAction } from './debug/actions.ts'
 import type { Panel } from './debug/panel.ts'
@@ -305,7 +308,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.6.0</span><span data-save role="status"></span></footer>
+      <footer><span>v0.6.1</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -608,21 +611,6 @@ function showBag(shot = false) {
       return itemRow(value, shot ? `aim:shot:${value.uid}` : `item:${value.uid}`, slot ? `<small>${slotNames[slot]}</small>` : '')
     }).join('') || `<p class="muted">${shot ? '星弾を持っていません。' : '道具はありません。'}</p>`}</div>`)
 }
-function describe(effect: Effect): string {
-  switch (effect.type) {
-    case 'strike': return `隣接する敵1体に ${effect.power} ダメージ。`
-    case 'sweep': return `隣接する敵すべてに ${effect.power} ダメージ。`
-    case 'heal': return `HPを ${effect.power} 回復。`
-    case 'drain': return `敵に ${effect.power} ダメージを与えて自身のHPを回復。`
-    case 'food': return `星力を ${effect.power} 回復。`
-    case 'guard': return `短時間、防御が ${effect.power} 上がる。`
-    case 'warp': return '離れた部屋へ転移する。'
-    case 'reveal': return 'この階の地形と罠を発見する。'
-    case 'cure': return '状態異常を解除する。'
-    case 'status': return `${{ self: 'ミオ', enemy: '隣接する敵', area: '周囲の敵' }[effect.target]}に${effect.power}ターンの${statusNames[effect.status]}。`
-    default: return ''
-  }
-}
 function relicSkills(value: Item) {
   const def = items[value.id]
   if (def.kind !== 'relic') return ''
@@ -652,7 +640,7 @@ function showItem(uid: number) {
     ${knownErosion(value) ? '<p class="relic-erosion">装備すると侵蝕を解除するまで外せません。</p>' : ''}
     <div class="stat-grid"><div>攻撃 <strong>${def.attack + value.upgrade}</strong></div><div>防御 <strong>${def.defense + value.upgrade}</strong></div></div>
     ${relicSkills(value)}${value.inherited?.length ? '<p class="muted">能力に装備すると全能力が働きます。</p>' : ''}
-    <dl><dt>発動</dt><dd>${describe(def.effect)} ${value.upgrade === 0 ?
+    <dl><dt>発動</dt><dd>${describeEffect(def.effect)} ${value.upgrade === 0 ?
       fixed ? '消滅を伴う発動は侵蝕解除後に使えます。' : '発動すると消滅します。' :
       value.upgrade < 0 ? '強化値が負のため発動できません。' : '強化値を1消費。'}</dd></dl>`
     : def.kind === 'supply' ? `<p>${def.label}</p>` : `<p>所持上限を ${def.capacity} 枠に拡張。</p>`
@@ -693,6 +681,12 @@ function showWorkshop() {
       ${button(`能力枠を拡張 <small>星晶 ${crystals}個</small>`, 'forge-start:expand', '', !crystals)}
       ${button(`侵蝕を解除 <small>星片 ${relicRules.workshopCleanse}個</small>`, 'forge-start:cleanse')}
       ${button('手荷物・保護', 'bag')}</div>`, 'workshop')
+}
+
+function showArchive(tab: ArchiveTab = 'relic') {
+  if (!profile.run && facility?.id === 'archive' && atStation(facility)) {
+    modal('星の書庫の図鑑', archiveView(profile.home, tab), 'archive')
+  }
 }
 
 function beginForge(mode: ForgeDraft['mode'], tool?: number) {
@@ -773,7 +767,7 @@ function showForge(confirming = false) {
     : `<div class="forge-spend"><span>消費する星片</span><strong>${plan.shards}</strong><small>所持 ${profile.home.shards}</small></div>`
   modal(title, `${changed ? '<p class="forge-special">特殊合成</p>' : ''}
     <div class="forge-compare">${forgeCard('加工前', base)}${forgeCard('加工後', plan.result)}</div>
-    ${changed && after.kind === 'relic' ? `<p>発動効果 ${describe(after.effect)}</p>` : ''}
+    ${changed && after.kind === 'relic' ? `<p>発動効果 ${describeEffect(after.effect)}</p>` : ''}
     ${overCap ? `<p class="muted">強化値は ${forgeRules.minUpgrade}〜＋${forgeRules.maxUpgrade} に収まります。</p>` : ''}
     ${selection}${consumed}${resource}
     ${plan.blocked ? `<p class="forge-message" role="status">${plan.blocked}</p>` : ''}
@@ -1112,6 +1106,7 @@ async function command(raw: string) {
         if (site.id === 'vault') showWarehouse()
         if (site.id === 'forge') showWorkshop()
         if (site.id === 'shop') showHarborShop()
+        if (site.id === 'archive') showArchive()
       })
       return
     }
@@ -1134,6 +1129,7 @@ async function command(raw: string) {
       return
     }
     case 'forge': showWorkshop(); return
+    case 'archive': showArchive(Object.hasOwn(archiveTabs, arg) ? arg as ArchiveTab : 'relic'); return
     case 'harbor-shop': showHarborShop(arg === 'sell'); return
     case 'shop-quote':
       if (arg === 'buy' || arg === 'sell') quoteHarborShop(arg, extra)
@@ -1308,7 +1304,10 @@ async function command(raw: string) {
           if (!gear) return false
           next.home.gear = gear
           const equipped = cmd === 'equip' && next.home.carry.find(entry => entry.uid === uid)
-          if (equipped) revealRelic(undefined, equipped)
+          if (equipped) {
+            revealRelic(undefined, equipped)
+            catalogueItem(next.home, equipped, undefined, 'used')
+          }
           return true
         })
         if (!ok) toast('装備変更後の空き枠を確認してください。')

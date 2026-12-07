@@ -9,6 +9,7 @@ import { resonances } from '../content/resonances.ts'
 import { placeDungeonShop, unpaidPrice } from '../core/dungeon-shop.ts'
 import { specialFloors, specialRules } from '../content/special-floors.ts'
 import { recordSpecialFloor, type FloorPreview } from '../world/special.ts'
+import { catalogueItem, codex } from '../core/codex.ts'
 
 export const debugDungeons: readonly Dungeon[] = [
   ...dungeons,
@@ -24,6 +25,7 @@ export type DebugAction =
   | { type: 'resonance-kit'; id: string }
   | { type: 'harbor-shop-kit' }
   | { type: 'dungeon-shop-kit' }
+  | { type: 'codex-sample' }
   | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
       erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
   | { type: 'mio'; stats: MiaStats }
@@ -103,6 +105,17 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       player.gold = Math.max(player.gold, 100)
       Object.assign(player, { x: display.x, y: display.y })
       sight(run.floor, player)
+      return
+    }
+    case 'codex-sample': {
+      const book = codex(profile.home)
+      for (const [i, id] of ['flint', 'salve', 'lantern'].entries()) {
+        if (!book.items[id]) catalogueItem(profile.home, item(i + 1, id, i === 0 ? 3 : 0), undefined, i === 0 ? 'returned' : 'used')
+      }
+      book.enemies.wisp = Math.max(1, book.enemies.wisp ?? 0)
+      if (!book.traps.includes('spike')) book.traps.push('spike')
+      if (!book.terrain.includes('chest')) book.terrain.push('chest')
+      profile.home.resonances = [...new Set([...(profile.home.resonances ?? []), resonances[0].id])]
       return
     }
     case 'relic': {

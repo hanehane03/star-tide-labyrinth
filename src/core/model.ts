@@ -1,5 +1,6 @@
 import type { Ability, Dungeon, Status } from '../content/content.ts'
 import type { SpecialFloorId } from '../content/special-floors.ts'
+import type { Codex } from './codex.ts'
 
 export interface Point { x: number; y: number }
 export interface Room extends Point { w: number; h: number }
@@ -7,6 +8,7 @@ export interface Item {
   uid: number; id: string; upgrade: number; charges: number
   inherited?: Ability[]; socketBonus?: number; locked?: boolean
   unidentified?: true; eroded?: true; erosionKnown?: true
+  catalogued?: string
 }
 export const slots = ['attack', 'defense', 'ability', 'bag'] as const
 export type Slot = typeof slots[number]
@@ -48,6 +50,7 @@ export interface Home {
   resonances?: string[]
   exploration?: { floors: SpecialFloorId[]; secretRooms: number }
   clearedDungeons?: string[]
+  codex?: Codex
 }
 export interface Profile {
   version: 1; counter: number; home: Home; run?: Run

@@ -11,6 +11,7 @@ import { equippedResonances, recordResonances } from './resonance.ts'
 import { isNeutralKeeper, raiseAlarm, sellInDungeon, settleDungeonShop, shopBlocksReturn, shopDebt, shopInside, shopWanted, unpaidPrice } from './dungeon-shop.ts'
 import { exploration, openSecret, recordSpecialFloor } from '../world/special.ts'
 import { specialRules } from '../content/special-floors.ts'
+import { catalogueFloor, catalogueItem, codex } from './codex.ts'
 
 interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
 
@@ -55,7 +56,10 @@ function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[])
   const cleared = hasDungeonClear(home, run.dungeon.id)
   const reward = run.dungeon.reward ?? { clear: balance.reward, first: balance.firstClear }
   const shards = outcome === 'clear' ? reward.clear + (cleared ? 0 : reward.first) : 0
-  for (const value of kept) revealRelic(undefined, value)
+  for (const value of kept) {
+    revealRelic(undefined, value)
+    catalogueItem(home, value, undefined, 'returned')
+  }
   if (run.dungeon.carry) {
     home.carry.push(...kept)
     for (const slot of slots) {
@@ -420,6 +424,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     if (worn) {
       const unknown = isUnknown(run, worn)
       revealRelic(run, worn)
+      catalogueItem(profile.home, worn, run, 'used')
       say(run, unknown ? `${items[worn.id].name}だと分かった。` : '装備を替えた。')
       if (worn.eroded) say(run, '侵蝕されていて装備が外れない。')
     } else say(run, '装備を外した。')
@@ -443,6 +448,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       say(run, `${items[target.id].name}の侵蝕が解けた。`)
     }
     takeAway(run, held.uid)
+    catalogueItem(profile.home, held, run, 'used')
     return true
   }
   if (action.type === 'drop' || action.type === 'swap') {
@@ -469,6 +475,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       (held.upgrade === 0 && (held.locked || bound(p.gear, held))))
     const target = blind ? meleeTarget(run, action.target)?.uid : action.target
     if (cannotActivate || (def.effect.type !== 'return' && !special(run, def.effect, turn, target, action.upgradeSlot))) return blind
+    catalogueItem(profile.home, held, run, 'used')
     if (def.effect.type === 'return') {
       takeAway(run, held.uid)
       run.turn++
@@ -487,6 +494,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     if (!directions.some(value => same(value, action.direction))) return false
     if (action.type === 'throw' && (held.locked || !canRemove(run, held.uid))) return false
     if (action.type === 'shot' && (def.kind !== 'supply' || def.effect.type !== 'shot' || held.charges < 1)) return false
+    catalogueItem(profile.home, held, run, 'used')
     face(run, action.direction)
     const { point, enemy } = ray(run, action.direction, 8)
     if (action.type === 'shot' && def.kind === 'supply' && def.effect.type === 'shot') {
@@ -622,6 +630,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const depth = run.depth
   const sleeping = (before.sleep ?? 0) > 0
   const secretWasOpen = run.floor.secret?.opened
+  const present = run.floor.enemies.slice()
   const turn: TurnEffects = { combat, refreshed: new Map(), invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
   if (sleeping && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
@@ -630,7 +639,13 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   }
   checkTheft()
   for (const recipe of recordResonances(profile)) say(run, `共鳴「${recipe.name}」を発見した。`)
-  if (!profile.run || run.depth !== depth) return true
+  for (const value of p.inventory) {
+    if (unpaidPrice(run, value.uid) === undefined) catalogueItem(profile.home, value, run)
+  }
+  if (!profile.run || run.depth !== depth) {
+    if (profile.run) catalogueFloor(profile, profile.run)
+    return true
+  }
   run.turn++
   run.floorTurn++
   sight(run.floor, p)
@@ -658,7 +673,14 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     if (enemy.hp <= 0) kill(run, enemy)
   }
   if (p.hp > 0) tickStatus(run, p, before, turn)
+  for (const enemy of present) {
+    if (run.floor.enemies.includes(enemy)) continue
+    const seen = codex(profile.home).enemies
+    seen[enemy.id] = (seen[enemy.id] ?? 0) + 1
+  }
   if (p.hp > 0) checkTheft()
+  sight(run.floor, p)
+  catalogueFloor(profile, run)
   if (p.hp > 0 && sleeping && !p.statuses.sleep) say(run, 'ミオは目を覚ました。')
   if (run.turn % (flags.has('ration') ? balance.hungerEvery * 2 : balance.hungerEvery) === 0) p.stars = Math.max(0, p.stars - 1)
   if (p.hp > 0) {
@@ -683,7 +705,6 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
       .filter(point => distance(p, point) > 5 && vacant(run.floor, point) && !seen(run, point))
     if (points.length) run.floor.enemies.push(spawnEnemy(run, choose(run, points)))
   }
-  sight(run.floor, p)
   return true
 }
 

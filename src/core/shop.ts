@@ -3,6 +3,7 @@ import type { Home, Item, Player } from './model.ts'
 import { capacity, removalWorsensCapacity, removeGear } from './profile.ts'
 import { bound } from './relic-state.ts'
 import { item } from '../world/generate.ts'
+import { catalogueItem } from './codex.ts'
 
 export const harborStock = [
   { id: 'salve', price: 10 }, { id: 'fruit', price: 8 }, { id: 'antidote', price: 12 },
@@ -36,7 +37,9 @@ export function harborPurchase(home: Home, id: string): string | undefined {
   if (home.carry.length >= capacity(home.carry, home.gear)) return '手荷物が満杯です。'
   const uid = Math.max(0, ...home.carry.map(entry => entry.uid), ...home.warehouse.map(entry => entry.uid)) + 1
   if (!Number.isSafeInteger(uid)) return '個体番号の上限に達しています。'
-  home.carry.push(item(uid, id))
+  const purchased = item(uid, id)
+  home.carry.push(purchased)
+  catalogueItem(home, purchased)
   home.gold -= listing.price
 }
 

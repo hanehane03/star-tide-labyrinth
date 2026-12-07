@@ -4,6 +4,7 @@ import { slots } from '../core/model.ts'
 import { capacity, newProfile } from '../core/profile.ts'
 import { isUnknown } from '../core/relic-state.ts'
 import { specialFloors } from '../content/special-floors.ts'
+import { terrain } from '../core/codex.ts'
 
 const DB = 'star-tide-labyrinth'
 const DEBUG_DB = 'star-tide-labyrinth-debug'
@@ -21,7 +22,8 @@ const point = (x: unknown) => record(x) && nonnegative(x.x) && nonnegative(x.y)
 function isItem(x: unknown): x is Item {
   if (!record(x) || !nonnegative(x.uid) || x.uid < 1 || typeof x.id !== 'string' || !Object.hasOwn(items, x.id) ||
     !integer(x.upgrade) || x.upgrade < forgeRules.minUpgrade || x.upgrade > forgeRules.maxUpgrade ||
-    !nonnegative(x.charges) || x.charges < 1 || x.charges > 3) return false
+    !nonnegative(x.charges) || x.charges < 1 || x.charges > 3 ||
+    (x.catalogued !== undefined && x.catalogued !== x.id)) return false
   const def = items[x.id]
   const { inherited, socketBonus, locked, unidentified, eroded, erosionKnown } = x
   if (def.kind !== 'relic') return [inherited, socketBonus, locked, unidentified, eroded, erosionKnown].every(value => value === undefined)
@@ -31,6 +33,15 @@ function isItem(x: unknown): x is Item {
   return inherited === undefined || (Array.isArray(inherited) && inherited.length <= def.sockets + (socketBonus ?? 0) &&
     new Set(inherited).size === inherited.length &&
     inherited.every(flag => typeof flag === 'string' && flag !== def.passive && Object.hasOwn(abilityNames, flag)))
+}
+function validCodex(value: unknown) {
+  return record(value) && record(value.items) && record(value.enemies) &&
+    Object.entries(value.items).every(([id, entry]) => Object.hasOwn(items, id) && record(entry) &&
+      nonnegative(entry.count) && integer(entry.highest) && entry.highest >= forgeRules.minUpgrade &&
+      entry.highest <= forgeRules.maxUpgrade && [entry.used, entry.returned].every(flag => flag === undefined || flag === true)) &&
+    Object.entries(value.enemies).every(([id, count]) => Object.hasOwn(enemies, id) && nonnegative(count)) &&
+    textList(value.traps) && new Set(value.traps).size === value.traps.length && value.traps.every(id => Object.hasOwn(traps, id)) &&
+    textList(value.terrain) && new Set(value.terrain).size === value.terrain.length && value.terrain.every(id => Object.hasOwn(terrain, id))
 }
 const list = (x: unknown): x is Item[] => Array.isArray(x) && x.length <= 2200 && x.every(isItem)
 const outcome = (x: unknown) => x === 'death' || x === 'clear' || x === 'return'
@@ -132,6 +143,7 @@ export function decode(value: unknown, debug = false): Profile {
     (home.clearedDungeons !== undefined && (!textList(home.clearedDungeons) || home.clearedDungeons.length > 128 ||
       new Set(home.clearedDungeons).size !== home.clearedDungeons.length ||
       !home.clearedDungeons.every(id => /^[a-z][a-z0-9-]*$/.test(id)))) ||
+    (home.codex !== undefined && !validCodex(home.codex)) ||
     typeof settings.sound !== 'boolean' || typeof settings.pad !== 'boolean' ||
     ![settings.music, settings.effects].every(level => nonnegative(level) && level <= 100) ||
     (value.run !== undefined && !validRun(value.run, allowDebug))) {

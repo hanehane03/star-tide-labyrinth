@@ -227,6 +227,15 @@ footer span:last-child { text-align: right; }
 .passage-button { color: #eddbff; border-color: #68558a; background: #29223e; }
 .ground-label { min-width: 0; }
 .ground-label > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.archive-tabs { gap: 4px; }
+.archive-tabs button { flex: 1; min-width: 44px; padding-inline: 6px; }
+.archive-list { display: grid; gap: 7px; }
+.archive-entry { border: 1px solid #4c4268; border-radius: 9px; background: #19172c; }
+.archive-entry summary { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 10px; cursor: pointer; }
+.archive-entry summary::before { content: '›'; color: #caabe6; margin-inline-end: 2px; }
+.archive-entry[open] summary::before { transform: rotate(90deg); }
+.archive-entry summary small { display: block; color: #c6b7de; margin-block-start: 2px; }
+.archive-entry-body { padding: 1px 12px 8px; }
 .run-log {
   min-height: 31px; display: flex; align-items: center; padding: 4px 8px; margin-bottom: 6px;
   border-left: 2px solid #9d7fd5; background: #1d213a; border-radius: 0 5px 5px 0;

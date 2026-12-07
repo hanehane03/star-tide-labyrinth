@@ -3,6 +3,7 @@ import type { ForgeRequest, Item, Profile } from './model.ts'
 import { removeGear } from './profile.ts'
 import { bound, isUnknown, knownErosion } from './relic-state.ts'
 import { recordResonances } from './resonance.ts'
+import { catalogueItem } from './codex.ts'
 
 interface ForgePlan {
   base: Item
@@ -103,6 +104,8 @@ export function applyForge(profile: Profile, request: ForgeRequest): boolean {
   if (plan.material) removeGear(owner, plan.material.uid)
   if (profile.run) profile.run.player.inventory = next
   else profile.home.carry = next
+  catalogueItem(profile.home, plan.result, profile.run)
+  if (plan.tool) catalogueItem(profile.home, plan.tool, profile.run, 'used')
   profile.home.shards -= plan.shards
   recordResonances(profile)
   return true
