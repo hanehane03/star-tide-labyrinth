@@ -1,5 +1,5 @@
 import { balance, corridor, enemies, forgeRules, items, relicRules, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
-import { type Action, type Actor, type Enemy, type Item, type Outcome, type Point, type Profile, type Run, type Slot, slots } from './model.ts'
+import { type Action, type Actor, type Enemy, type Home, type Item, type Outcome, type Point, type Profile, type Run, type Slot, slots } from './model.ts'
 import { capacity, changeGear, enterFloor, hasDungeonClear, removeGear } from './profile.ts'
 import { choose, roll } from './random.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
@@ -11,11 +11,11 @@ import { equippedResonances, recordResonances } from './resonance.ts'
 import { isNeutralKeeper, raiseAlarm, sellInDungeon, settleDungeonShop, shopBlocksReturn, shopDebt, shopInside, shopWanted, unpaidPrice } from './dungeon-shop.ts'
 import { exploration, openSecret, recordSpecialFloor } from '../world/special.ts'
 import { specialRules } from '../content/special-floors.ts'
-import { catalogueFloor, catalogueItem, codex } from './codex.ts'
+import { catalogueDefeat, catalogueFloor, catalogueItem, catalogueTerrain } from './codex.ts'
 import { closeJourney, noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
 
-interface TurnEffects { combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
+interface TurnEffects { home: Home; combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
 
 export interface PlayerStats { attack: number; defense: number; passives: Set<Ability>; needXp: number }
 export function stats(player: Run['player']): PlayerStats {
@@ -88,10 +88,11 @@ function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[])
   recordResonances(profile)
 }
 
-function kill(run: Run, enemy: Enemy): void {
+function kill(run: Run, enemy: Enemy, home: Home): void {
   if (!run.floor.enemies.includes(enemy)) return
   const def = enemies[enemy.id]
   run.floor.enemies = run.floor.enemies.filter(value => value !== enemy)
+  catalogueDefeat(home, run, enemy.id)
   say(run, def.name + 'を倒した。')
   const p = run.player
   p.xp += def.xp
@@ -115,16 +116,16 @@ function kill(run: Run, enemy: Enemy): void {
   }
 }
 
-function hurtEnemy(run: Run, enemy: Enemy, power: number, combat: CombatEvent[],
+function hurtEnemy(run: Run, enemy: Enemy, power: number, turn: TurnEffects,
   strike: Pick<CombatEvent, 'attacker' | 'melee' | 'critical'> = {}) {
   if (strike.attacker?.kind === 'mio' && isNeutralKeeper(run, enemy) && raiseAlarm(run)) {
     say(run, '店主を攻撃した。追徴の衛兵が現れた。')
   }
   enemy.hp -= power
   enemy.awake = true
-  combat.push({ ...strike, target: fighter(enemy), damage: power, defeated: enemy.hp <= 0 })
+  turn.combat.push({ ...strike, target: fighter(enemy), damage: power, defeated: enemy.hp <= 0 })
   say(run, `${enemies[enemy.id].name}に ${power} ダメージ。`)
-  if (enemy.hp <= 0) kill(run, enemy)
+  if (enemy.hp <= 0) kill(run, enemy, turn.home)
 }
 
 function grant(run: Run, actor: Actor, status: Status, turns: number, turn: TurnEffects): void {
@@ -172,7 +173,7 @@ function trigger(run: Run, actor: Actor, turn: TurnEffects) {
         const hp = Math.max(1, actor.hp - def.power)
         if (hp < actor.hp) combat.push({ target: fighter(actor), damage: actor.hp - hp })
         actor.hp = hp
-      } else hurtEnemy(run, actor as Enemy, def.power, combat)
+      } else hurtEnemy(run, actor as Enemy, def.power, turn)
       break
     case 'sleep':
     case 'poison': grant(run, actor, def.effect, def.power, turn); break
@@ -231,7 +232,6 @@ function ray(run: Run, dir: Point, reach: number) {
 
 function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgradeSlot?: Slot): boolean {
   const p = run.player
-  const { combat } = turn
   switch (effect.type) {
     case 'heal': heal(run, effect.power); return true
     case 'food':
@@ -266,14 +266,14 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
       return true
     }
     case 'sweep':
-      for (const enemy of [...run.floor.enemies]) if (canStep(run.floor, p, enemy)) hurtEnemy(run, enemy, effect.power, combat, { attacker: fighter(p) })
+      for (const enemy of [...run.floor.enemies]) if (canStep(run.floor, p, enemy)) hurtEnemy(run, enemy, effect.power, turn, { attacker: fighter(p) })
       return true
     case 'strike':
     case 'drain': {
       const enemy = targetEnemy(run, uid)
       if (!enemy || !canStep(run.floor, p, enemy)) return false
       face(run, offset(p, enemy))
-      hurtEnemy(run, enemy, effect.power, combat, { attacker: fighter(p) })
+      hurtEnemy(run, enemy, effect.power, turn, { attacker: fighter(p) })
       if (effect.type === 'drain') heal(run, Math.ceil(effect.power / 2))
       return true
     }
@@ -313,7 +313,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   }
   if (action.type === 'shop-pay' || action.type === 'shop-sell') {
     const before = p.gold
-    if (!(action.type === 'shop-pay' ? settleDungeonShop(run) : sellInDungeon(run, action.uid))) return false
+    if (!(action.type === 'shop-pay' ? settleDungeonShop(run) : sellInDungeon(profile.home, run, action.uid))) return false
     say(run, action.type === 'shop-pay' ? `星貨 ${before - p.gold} で精算した。` : `品を売って星貨 ${p.gold - before} を得た。`)
     return true
   }
@@ -354,13 +354,13 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       const critical = roll(run, 100) < balance.critical + (passives.has('keen') ? 15 : 0)
       if (critical) say(run, '会心の一撃！')
       const power = Math.max(1, attack - def.defense + roll(run, 3) - 1) * (critical ? 2 : 1)
-      hurtEnemy(run, enemy, power, combat, { attacker: fighter(p), melee: true, critical })
+      hurtEnemy(run, enemy, power, turn, { attacker: fighter(p), melee: true, critical })
       for (const { effect, name } of equippedResonances(p.inventory, p.gear, run)) {
         if (enemy.hp <= 0) break
         if ((effect.kind !== 'echo' && effect.kind !== 'slow') || (run.turn + 1) % effect.every !== 0) continue
         say(run, `${name}が響いた。`)
         if (effect.kind === 'echo') {
-          hurtEnemy(run, enemy, Math.max(1, Math.floor(power * effect.percent / 100)), combat, { attacker: fighter(p), melee: true })
+          hurtEnemy(run, enemy, Math.max(1, Math.floor(power * effect.percent / 100)), turn, { attacker: fighter(p), melee: true })
         } else grant(run, enemy, 'slow', effect.turns, turn)
       }
     } else {
@@ -372,6 +372,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   if (action.type === 'wait') return true
   if (action.type === 'descend') {
     if (!same(p, floor.exit) || shopDebt(run)) return false
+    catalogueTerrain(profile.home, 'stairs')
     if (run.depth === run.dungeon.floors) {
       run.turn++
       finish(profile, run, 'clear')
@@ -390,6 +391,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       action.chosen.length > floor.returnLimit || new Set(action.chosen).size !== action.chosen.length ||
       p.inventory.some(value => bound(p.gear, value) && !action.chosen.includes(value.uid)) ||
       action.chosen.some(uid => !p.inventory.some(value => value.uid === uid))) return false
+    catalogueTerrain(profile.home, 'gate')
     run.turn++
     finish(profile, run, 'return', action.chosen)
     return true
@@ -397,6 +399,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   if (action.type === 'open') {
     const chest = floor.chests.find(value => same(value, action.at))
     if (!chest || !canStep(floor, p, chest)) return false
+    catalogueTerrain(profile.home, 'chest')
     floor.chests = floor.chests.filter(value => value !== chest)
     floor.ground.push({ x: chest.x, y: chest.y, item: chest.item })
     say(run, `宝箱に ${relicName(run, chest.item)} が入っていた。`)
@@ -506,7 +509,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       held.charges--
       if (!held.charges) takeAway(run, held.uid)
       if (enemy) {
-        hurtEnemy(run, enemy, def.effect.power + (stats(p).passives.has('focus') ? 4 : 0), combat, { attacker: fighter(p) })
+        hurtEnemy(run, enemy, def.effect.power + (stats(p).passives.has('focus') ? 4 : 0), turn, { attacker: fighter(p) })
         if (def.effect.status && enemy.hp > 0) grant(run, enemy, def.effect.status, 5, turn)
       } else say(run, '星弾は闇に消えた。')
     } else {
@@ -515,7 +518,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
         floor.ground.push({ ...point, item: held })
         say(run, relicName(run, held) + 'が床に落ちた。')
       } else if (def.kind === 'supply' && def.effect.type === 'heal') {
-        if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, def.effect.power, combat, { attacker: fighter(p) })
+        if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, def.effect.power, turn, { attacker: fighter(p) })
         else {
           enemy.hp = Math.min(enemies[enemy.id].hp, enemy.hp + def.effect.power)
           say(run, enemies[enemy.id].name + 'のHPが回復した。')
@@ -525,7 +528,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
         say(run, '星符は光になって消えた。')
       } else {
         hurtEnemy(run, enemy, (def.kind === 'relic' ? def.attack + 4 : 3) + (stats(p).passives.has('hurl') ? 6 : 0),
-          combat, { attacker: fighter(p) })
+          turn, { attacker: fighter(p) })
       }
     }
     return true
@@ -550,7 +553,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     const to = add(enemy, choose(run, directions))
     if (!canStep(floor, enemy, to) || same(to, p) || closedChest(floor, to)) return
     const other = floor.enemies.find(value => same(value, to))
-    if (other) hurtEnemy(run, other, Math.max(1, def.attack - enemies[other.id].defense), combat, { attacker: fighter(enemy), melee: true })
+    if (other) hurtEnemy(run, other, Math.max(1, def.attack - enemies[other.id].defense), turn, { attacker: fighter(enemy), melee: true })
     else {
       Object.assign(enemy, to)
       trigger(run, enemy, turn)
@@ -575,7 +578,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
       say(run, `${def.name}から ${power} ダメージ。`)
     }
     if (p.hp <= 0) { run.fall = `enemy:${enemy.id}`; return }
-    if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)), combat, { attacker: fighter(p) })
+    if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)), turn, { attacker: fighter(p) })
     if (enemy.hp <= 0 || roll(run, 100) >= 25) return
     switch (def.trait) {
       case 'sleep': grant(run, p, 'sleep', 3, turn); break
@@ -636,8 +639,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const depth = run.depth
   const sleeping = (before.sleep ?? 0) > 0
   const secretWasOpen = run.floor.secret?.opened
-  const present = run.floor.enemies.slice()
-  const turn: TurnEffects = { combat, refreshed: new Map(), invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
+  const turn: TurnEffects = { home: profile.home, combat, refreshed: new Map(), invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
   if (sleeping && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
   if (profile.run) noteJourney(profile, profile.run)
@@ -677,14 +679,9 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
       if (!sleeping && before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move', turn)
     }
     if (enemy.hp > 0) tickStatus(run, enemy, previous, turn)
-    if (enemy.hp <= 0) kill(run, enemy)
+    if (enemy.hp <= 0) kill(run, enemy, turn.home)
   }
   if (p.hp > 0) tickStatus(run, p, before, turn)
-  for (const enemy of present) {
-    if (run.floor.enemies.includes(enemy)) continue
-    const seen = codex(profile.home).enemies
-    seen[enemy.id] = (seen[enemy.id] ?? 0) + 1
-  }
   if (p.hp > 0) checkTheft()
   sight(run.floor, p)
   catalogueFloor(profile, run)

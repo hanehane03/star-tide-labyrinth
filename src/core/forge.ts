@@ -101,6 +101,8 @@ export function applyForge(profile: Profile, request: ForgeRequest): boolean {
   const inventory = profile.run?.player.inventory ?? profile.home.carry
   const consumed = new Set([plan.material?.uid, plan.tool?.uid])
   const next = inventory.filter(value => !consumed.has(value.uid)).map(value => value === plan.base ? plan.result : value)
+  if (plan.result.id !== plan.base.id) catalogueItem(profile.home, plan.base, profile.run)
+  if (plan.material) catalogueItem(profile.home, plan.material, profile.run)
   if (plan.material) removeGear(owner, plan.material.uid)
   if (profile.run) profile.run.player.inventory = next
   else profile.home.carry = next

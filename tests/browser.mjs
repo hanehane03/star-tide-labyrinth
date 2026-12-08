@@ -1366,6 +1366,115 @@ try {
     await context.close()
     console.log('320×640 永続強化の費用と確認・持ち込み可否での補正の切り替え・保存再開')
   }
+  {
+    const { page, context } = await open(320, 640)
+    await depart(page)
+    await turn(page, 0)
+    const row = await read(page)
+    const { run } = row.current
+    const { player, floor } = run
+    run.depth = 2
+    run.rng = 17
+    Object.assign(player, { x: 10, y: 10, facing: 2 })
+    floor.tiles.fill(1)
+    floor.known.fill(1)
+    floor.visible.fill(1)
+    floor.traps = []
+    floor.chests = []
+    floor.enemies = [{ id: 'bat', uid: ++run.serial, x: 11, y: 10, hp: 1, awake: true, stolen: 0, statuses: {} }]
+    await replaceSave(page, row)
+    await page.getByRole('button', { name: '攻撃', exact: true }).tap()
+    await turn(page, 1)
+    await readyBoard(page)
+    const defeated = { 'star-lantern': [2] }
+    assert.deepEqual((await read(page)).current.home.codex.enemyPlaces.bat, defeated)
+    await page.reload()
+    await turn(page, 1)
+    await readyBoard(page)
+    await page.getByRole('button', { name: '道具', exact: true }).tap()
+    await page.getByRole('button', { name: '帰還の星符', exact: true }).tap()
+    await page.getByRole('button', { name: '使う', exact: true }).tap()
+    await page.getByRole('button', { name: '帰還', exact: true }).tap()
+    await page.locator('.harbor-map').waitFor()
+    const archive = await enterFacility(page, '星の書庫')
+    await archive.getByRole('button', { name: '閲覧台', exact: true }).tap()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: '敵', exact: true }).tap()
+    await dialog.getByText('累計討伐', { exact: true }).waitFor()
+    await dialog.getByText('1 体', { exact: true }).waitFor()
+    await dialog.locator('summary').getByText('宵羽蝠', { exact: true }).tap()
+    await dialog.getByText('討伐 1', { exact: true }).waitFor()
+    await dialog.getByText('特殊能力　ときどき2回行動する', { exact: true }).waitFor()
+    await dialog.getByText('星灯の回廊 2F', { exact: true }).waitFor()
+    await layout(page, 320, 640)
+    await page.screenshot({ path: '.qa/enemy-codex-320.png' })
+    assert.deepEqual((await read(page)).current.home.codex.enemyPlaces.bat, defeated)
+    await context.close()
+    console.log('320×640 通常プレイの討伐、再開と帰還後の敵図鑑、累計・特殊能力・出現場所')
+  }
+  {
+    const { page, context } = await open(320, 640)
+    const current = newProfile()
+    Object.assign(current.home, { gold: 2100, bank: 450 })
+    await replaceSave(page, { revision: 1, current, backup: current })
+    const dialog = page.getByRole('dialog')
+    const press = (name, scope = dialog) => scope.getByRole('button', { name, exact: true }).tap()
+    async function visitBank() {
+      await enterHarbor(page)
+      const vault = await enterFacility(page, '遺物倉庫')
+      await press('保管箱', vault)
+      await press('星貨')
+      await dialog.getByRole('heading', { name: '星貨の預金', exact: true }).waitFor()
+    }
+    const amount = dialog.getByRole('textbox', { name: '金額' })
+    const balances = async () => {
+      const { gold, bank } = (await read(page)).current.home
+      return [gold, bank]
+    }
+    await visitBank()
+    await press('＋1000')
+    await press('＋500')
+    await press('＋100')
+    assert.equal(await amount.inputValue(), '1600')
+    await dialog.locator('[data-bank-gold]').getByText('500', { exact: true }).waitFor()
+    await dialog.locator('[data-bank-saved]').getByText('2,050', { exact: true }).waitFor()
+    for (const rejected of ['-1', '1.5', 'abc', '2101']) {
+      await amount.fill(rejected)
+      assert.ok(await dialog.getByRole('button', { name: '預ける', exact: true }).isDisabled())
+      assert.equal(await amount.getAttribute('aria-invalid'), 'true')
+    }
+    await amount.fill('２７５')
+    await dialog.locator('[data-bank-gold]').getByText('1,825', { exact: true }).waitFor()
+    await dialog.locator('[data-bank-saved]').getByText('725', { exact: true }).waitFor()
+    assert.deepEqual(await balances(), [2100, 450])
+    await layout(page, 320, 640)
+    await page.screenshot({ path: '.qa/bank-320.png' })
+    await press('預ける')
+    await dialog.getByText('星貨を預けました。').waitFor()
+    assert.deepEqual(await balances(), [1825, 725])
+    await press('引き出し')
+    await amount.fill('726')
+    assert.ok(await dialog.getByRole('button', { name: '引き出す', exact: true }).isDisabled())
+    await amount.fill('225')
+    await press('引き出す')
+    await dialog.getByText('星貨を引き出しました。').waitFor()
+    assert.deepEqual(await balances(), [2050, 500])
+    await press('全額')
+    await press('引き出す')
+    await dialog.getByText('星貨を引き出しました。').waitFor()
+    assert.deepEqual(await balances(), [2550, 0])
+    await press('預け入れ')
+    await press('全額')
+    await press('預ける')
+    await dialog.getByText('星貨を預けました。').waitFor()
+    await page.reload()
+    await page.getByRole('button', { name: '拠点へ', exact: true }).waitFor()
+    assert.deepEqual(await balances(), [0, 2550])
+    await visitBank()
+    await dialog.getByText('2,550', { exact: true }).waitFor()
+    await context.close()
+    console.log('320×640 倉庫の任意額と全額の入出金、加算ボタン、不正入力の拒否、残高の保存再開')
+  }
   if (process.env.LABYRINTH_LEGACY_SAVE) {
     const { page, context } = await open(390, 844)
     const legacy = JSON.parse(readFileSync(process.env.LABYRINTH_LEGACY_SAVE, 'utf8'))

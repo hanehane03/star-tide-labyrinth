@@ -1,10 +1,11 @@
 import { items } from '../content/content.ts'
-import type { Enemy, Floor, Point, Run } from './model.ts'
+import type { Enemy, Floor, Home, Point, Run } from './model.ts'
 import { roll } from './random.ts'
 import { isUnknown, markFoundRelic } from './relic-state.ts'
 import { harborStock, salePrice, shopSale } from './shop.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
 import { distance, inRoom, same } from '../world/grid.ts'
+import { catalogueItem } from './codex.ts'
 
 export const dungeonShopRules = { minFloor: 3, chance: 12, stock: 3, unknownPrice: 28, maxPursuers: 1 } as const
 type Generation = Pick<Run, 'rng' | 'serial' | 'depth' | 'dungeon' | 'identification'>
@@ -82,10 +83,11 @@ export function settleDungeonShop(run: Run): boolean {
   return true
 }
 
-export function sellInDungeon(run: Run, uid: number): boolean {
+export function sellInDungeon(home: Home, run: Run, uid: number): boolean {
   if (!shopOpen(run) || unpaidPrice(run, uid) !== undefined) return false
   const quote = shopSale(run.player.inventory, run.player.gear, uid)
   if ('error' in quote || isUnknown(run, quote.held) || !Number.isSafeInteger(run.player.gold + quote.price)) return false
+  catalogueItem(home, quote.held, run)
   run.player.inventory = quote.next
   run.player.gear = quote.gear
   run.player.gold += quote.price

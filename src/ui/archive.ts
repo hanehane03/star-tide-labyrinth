@@ -1,7 +1,8 @@
-import { abilityNames, enemies, items, rarities, relics, traps, type Bag, type Relic, type Supply } from '../content/content.ts'
+import { abilityNames, dungeons, enemies, items, rarities, relics, traps, type Bag, type EnemyDef, type Relic, type Supply } from '../content/content.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { describeResonance, resonances } from '../content/resonances.ts'
 import { readableCodex, terrain, type TerrainId } from '../core/codex.ts'
+import { totalKills } from '../core/adventure.ts'
 import type { Home } from '../core/model.ts'
 import { enemyIcon, icon, itemIcon } from './art.ts'
 import { describeEffect } from './effects.ts'
@@ -17,6 +18,40 @@ function entry(title: string, body: string, image = '', summary = '') {
 const category = (def: Relic) => def.attack === def.defense ? '能力向き' : def.attack > def.defense ? '攻撃向き' : '防御向き'
 const trapHints = { damage: '踏むと傷を負う。', sleep: '眠りで行動できなくなる。', poison: '毒で時間とともにHPを失う。',
   warp: '離れた部屋へ転移する。', drain: '残りの星力を奪う。' } as const
+const enemyAbilities: Record<NonNullable<EnemyDef['trait']>, string> = {
+  guard: '硬い殻でダメージを抑える',
+  fast: 'ときどき2回行動する',
+  undead: '回復薬の投擲でダメージを受ける',
+  sleep: '攻撃で眠らせる',
+  degrade: '装備中の遺物を劣化させる',
+  drain: '攻撃で星力を吸う',
+  mimic: '宝箱に擬態し、隣接すると正体を見せる',
+  steal: '星貨を盗んで逃げる',
+  knock: '攻撃でミオを吹き飛ばす',
+}
+
+function floorRanges(floors: number[]) {
+  const ranges: { first: number; last: number }[] = []
+  for (const floor of [...floors].sort((a, b) => a - b)) {
+    const range = ranges.at(-1)
+    if (range && range.last + 1 === floor) range.last = floor
+    else ranges.push({ first: floor, last: floor })
+  }
+  return ranges.map(({ first, last }) => first === last ? `${first}F` : `${first}〜${last}F`).join('、')
+}
+
+function enemyEntry(def: EnemyDef, count: number, places: Record<string, number[]> | undefined) {
+  const ability = def.trait ? enemyAbilities[def.trait] :
+    def.id === 'pursuer' ? '盗みを働いたミオを追跡する' :
+    def.id === 'shopkeeper' ? '盗みや攻撃を受けると敵対する' : 'なし'
+  const advice = def.trait ? def.hint.split('。').slice(1).join('。') : def.hint
+  const names = Object.entries(places ?? {}).filter(([, floors]) => floors.length).map(([id, floors]) =>
+    `<li>${dungeons.find(dungeon => dungeon.id === id)?.name ?? '検証ダンジョン'} ${floorRanges(floors)}</li>`)
+  const locations = names.length ? `<ul class="enemy-places">${names.join('')}</ul>` : '<p>出現場所は未記録です。</p>'
+  return entry(def.name, `<p>特殊能力　${ability}</p>${advice ? `<p>${advice}</p>` : ''}
+    <p>HP ${def.hp} · 攻撃 ${def.attack} · 防御 ${def.defense}</p>
+    <strong>討伐を記録した場所</strong>${locations}`, enemyIcon(def), `討伐 ${count}`)
+}
 
 export function archiveView(home: Home, tab: ArchiveTab) {
   const book = readableCodex(home)
@@ -40,10 +75,9 @@ export function archiveView(home: Home, tab: ArchiveTab) {
           : '<p>使用すると能力が記録されます。</p>'}`, itemIcon(def), state)
     }).join('')
   } else if (tab === 'enemy') {
-    content = Object.entries(book.enemies).filter(([id]) => Object.hasOwn(enemies, id)).map(([id, count]) => {
-      const def = enemies[id]
-      return entry(def.name, `<p>${def.hint}</p><p>HP ${def.hp} · 攻撃 ${def.attack} · 防御 ${def.defense}</p>`, enemyIcon(def), `討伐 ${count}`)
-    }).join('')
+    const rows = Object.entries(book.enemies).filter(([id, count]) => count > 0 && Object.hasOwn(enemies, id))
+      .map(([id, count]) => enemyEntry(enemies[id], count, book.enemyPlaces?.[id])).join('')
+    content = rows ? `<div class="sheet-summary"><span>累計討伐</span><strong>${totalKills(home)} 体</strong></div>${rows}` : ''
   } else if (tab === 'resonance') {
     content = resonances.filter(recipe => home.resonances?.includes(recipe.id)).map(recipe =>
       entry(recipe.name, `<p>${describeResonance(recipe)}</p><p>${recipe.relics.map(id => items[id].name).join(' ＋ ')}</p>`, '', '発見済み')).join('')

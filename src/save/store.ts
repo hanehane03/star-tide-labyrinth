@@ -43,8 +43,16 @@ function validCodex(value: unknown) {
       nonnegative(entry.count) && integer(entry.highest) && entry.highest >= forgeRules.minUpgrade &&
       entry.highest <= forgeRules.maxUpgrade && [entry.used, entry.returned].every(flag => flag === undefined || flag === true)) &&
     Object.entries(value.enemies).every(([id, count]) => Object.hasOwn(enemies, id) && nonnegative(count)) &&
+    validEnemyPlaces(value.enemyPlaces, value.enemies) &&
     textList(value.traps) && new Set(value.traps).size === value.traps.length && value.traps.every(id => Object.hasOwn(traps, id)) &&
     textList(value.terrain) && new Set(value.terrain).size === value.terrain.length && value.terrain.every(id => Object.hasOwn(terrain, id))
+}
+function validEnemyPlaces(value: unknown, counts: Record<string, unknown>) {
+  return value === undefined || (record(value) && Object.entries(value).every(([id, dungeons]) =>
+    Object.hasOwn(counts, id) && Number(counts[id]) > 0 && record(dungeons) &&
+    Object.entries(dungeons).every(([dungeonId, floors]) => namedId(dungeonId) &&
+      Array.isArray(floors) && new Set(floors).size === floors.length &&
+      floors.every(floor => nonnegative(floor) && floor > 0))))
 }
 const list = (x: unknown): x is Item[] => Array.isArray(x) && x.length <= 2200 && x.every(isItem)
 const outcome = (x: unknown) => x === 'death' || x === 'clear' || x === 'return'

@@ -280,6 +280,15 @@ footer span:last-child { text-align: right; }
 .button-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .button-row button { flex: 1 1 auto; }
 .button-row.tab-row { margin: 4px 0 8px; }
+.bank-amount { display: grid; gap: 4px; }
+.bank-amount input { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid #67638e; border-radius: 7px; color: inherit; background: #22243e; font: inherit; font-size: 16px; }
+.bank-amount input[aria-invalid="true"] { border-color: #eb9bb0; }
+.bank-balances > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.bank-steps { margin-bottom: 8px; }
+.bank-steps button { min-width: 55px; padding-inline: 6px; }
+#bank-status { color: #e4cae6; }
+#bank-status:empty { display: none; }
+.enemy-places { margin: 4px 0; padding-inline-start: 1.25em; }
 .danger { background: #6e3b56; border-color: #b57b96; }
 .sprite-icon { display: inline-block; width: 32px; height: 32px; flex: 0 0 auto; background-repeat: no-repeat; image-rendering: pixelated; vertical-align: middle; }
 .item-list { display: grid; gap: 4px; }

@@ -16,12 +16,24 @@ export interface CataloguedItem { count: number; highest: number; used?: true; r
 export interface Codex {
   items: Record<string, CataloguedItem>
   enemies: Record<string, number>
+  enemyPlaces?: Record<string, Record<string, number[]>>
   traps: string[]
   terrain: TerrainId[]
 }
 
 const empty = (): Codex => ({ items: {}, enemies: {}, traps: [], terrain: [] })
 export const codex = (home: Home): Codex => home.codex ??= empty()
+
+export function catalogueDefeat(home: Home, run: Run, enemyId: string) {
+  const book = codex(home)
+  book.enemies[enemyId] = (book.enemies[enemyId] ?? 0) + 1
+  const places = book.enemyPlaces ??= {}
+  const dungeons = places[enemyId] ??= {}
+  const dungeonId = run.dungeon.id
+  if (!Object.hasOwn(dungeons, dungeonId)) dungeons[dungeonId] = []
+  const floors = dungeons[dungeonId]
+  if (!floors.includes(run.depth)) floors.push(run.depth)
+}
 
 export function catalogueItem(home: Home, value: Item, run?: Run, stage?: 'used' | 'returned') {
   if (!Object.hasOwn(items, value.id) || isUnknown(run, value)) return
@@ -35,15 +47,21 @@ export function catalogueItem(home: Home, value: Item, run?: Run, stage?: 'used'
   if (stage) entry[stage] = true
 }
 
+export function catalogueTerrain(home: Home, id: TerrainId) {
+  const terrain = codex(home).terrain
+  if (!terrain.includes(id)) terrain.push(id)
+}
+
 export function catalogueFloor(profile: Profile, run: Run) {
   const book = codex(profile.home)
-  const know = (id: TerrainId) => { if (!book.terrain.includes(id)) book.terrain.push(id) }
+  const know = (id: TerrainId) => catalogueTerrain(profile.home, id)
   const { floor } = run
   const known = (point: { x: number; y: number }) => floor.known[index(floor, point)] === 1
   know('rooms')
   if (known(floor.exit)) know('stairs')
   if (floor.gate && known(floor.gate)) know('gate')
-  if (floor.shop && floor.enemies.some(enemy => enemy.uid === floor.shop!.keeper && known(enemy))) know('shop')
+  if (floor.shop && (known(floor.shop.room) ||
+    floor.enemies.some(enemy => enemy.uid === floor.shop!.keeper && known(enemy)))) know('shop')
   if (floor.secret?.opened) know('secret')
   if (floor.chests.some(chest => walkable(floor, chest) && known(chest))) know('chest')
   for (const trap of floor.traps) {

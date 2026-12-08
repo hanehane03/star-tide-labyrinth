@@ -47,6 +47,7 @@ export function harborSale(home: Home, uid: number): string | undefined {
   const quote = shopSale(home.carry, home.gear, uid)
   if ('error' in quote) return quote.error
   if (!Number.isSafeInteger(home.gold + quote.price)) return '星貨の上限に達しています。'
+  catalogueItem(home, quote.held)
   home.carry = quote.next
   home.gear = quote.gear
   home.gold += quote.price

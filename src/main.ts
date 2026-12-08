@@ -29,6 +29,8 @@ import { monumentTabs, monumentView, type MonumentTab } from './ui/monument.ts'
 import { costumes, wear, type Costume } from './core/wardrobe.ts'
 import { mioRoomView } from './ui/mio-room.ts'
 import { train, trainingOffer, trainingRules, trainingStats, type TrainingStat } from './core/training.ts'
+import { bankAmount, bankLimit, moveGold, type BankMode } from './core/bank.ts'
+import { bankPanel, bankSteps, bankView, updateBank } from './ui/bank.ts'
 import thirdParty from './assets/third-party.txt?raw'
 import type { DebugAction } from './debug/actions.ts'
 import type { Panel } from './debug/panel.ts'
@@ -330,7 +332,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.7.0</span><span data-save role="status"></span></footer>
+      <footer><span>v0.7.1</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -895,6 +897,17 @@ function showWarehouse(deposit = true) {
         deposit && bound(home.gear, value))).join('') ||
       '<p class="muted">品はありません。</p>'}</div>`, 'warehouse')
 }
+const atVault = () => !profile.run && facility?.id === 'vault' && atStation(facility)
+function showBank(mode: BankMode, message = '') {
+  if (!atVault()) return
+  modal('星貨の預金', bankView(profile.home, mode), 'bank')
+  const panel = bankPanel(sheet)!
+  updateBank(panel, profile.home, message)
+}
+
+function currentBank() {
+  if (sheet.open && sheetKind === 'bank' && atVault()) return bankPanel(sheet)
+}
 function chooseDungeon() {
   const gate = facility
   if (gate?.id !== 'star-gate' || !atStation(gate)) return
@@ -1314,22 +1327,28 @@ async function command(raw: string) {
       return
     case 'warehouse': showWarehouse(); return
     case 'withdraw-list': showWarehouse(false); return
-    case 'bank':
-      if (facility?.id !== 'vault' || !atStation(facility)) return
-      modal('星貨の預金', `<div class="stat-row">手持ち <strong>${profile.home.gold}</strong></div><div class="stat-row">預金 <strong>${profile.home.bank}</strong></div>
-        <div class="button-row">${button('全額預ける', 'bank-deposit', 'primary', !profile.home.gold)}${button('全額引き出す', 'bank-out', '', !profile.home.bank)}</div>`)
+    case 'bank': showBank(arg === 'withdraw' ? 'withdraw' : 'deposit'); return
+    case 'bank-step': {
+      const panel = currentBank()
+      if (!panel) return
+      const step = bankSteps.find(value => String(value) === arg)
+      if (arg !== 'all' && step === undefined) return
+      const amount = step === undefined ? bankLimit(profile.home, panel.mode) : (bankAmount(panel.input.value) ?? 0) + step
+      panel.input.value = String(amount)
+      updateBank(panel, profile.home)
       return
-    case 'bank-deposit':
-    case 'bank-out':
-      if (facility?.id !== 'vault' || !atStation(facility)) return
-      await commit(next => {
-        if (next.run) return false
-        if (cmd === 'bank-deposit') { next.home.bank += next.home.gold; next.home.gold = 0 }
-        else { next.home.gold += next.home.bank; next.home.bank = 0 }
-        return true
-      })
-      showWarehouse()
+    }
+    case 'bank-transfer': {
+      const panel = currentBank()
+      const amount = panel && bankAmount(panel.input.value)
+      if (!panel || amount === undefined) return
+      const ok = await commit(next => !next.run && moveGold(next.home, panel.mode, amount))
+      if (currentBank()) {
+        if (ok) showBank(panel.mode, panel.mode === 'deposit' ? '星貨を預けました。' : '星貨を引き出しました。')
+        else updateBank(panel, profile.home, notice || '星貨を移動できませんでした。')
+      }
       return
+    }
     case 'transfer': {
       if (facility?.id !== 'vault' || !atStation(facility)) return
       if (!await commit(next => !next.run && transfer(next.home, uid, extra === '1'))) toast('空き枠を確認してください。')
@@ -1502,6 +1521,10 @@ document.addEventListener('pointerdown', () => {
   sound.unlock()
   syncMusic()
 }, { once: true })
+sheet.addEventListener('input', event => {
+  const panel = currentBank()
+  if (panel && event.target === panel.input) updateBank(panel, profile.home)
+})
 document.addEventListener('change', async event => {
   const source = event.target
   if (!(source instanceof HTMLInputElement)) return

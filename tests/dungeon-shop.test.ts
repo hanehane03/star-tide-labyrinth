@@ -46,6 +46,15 @@ test('床の商品は精算まで未払いで、売買確認と保存後も金�
   assert.ok(!run.player.inventory.some(value => value.uid === stock.uid))
 })
 
+test('迷宮の店で先に売った未登録の道具も図鑑に残る', () => {
+  const { profile, run } = market()
+  const supply = run.player.inventory.find(value => value.id === 'salve')!
+  assert.equal(profile.home.codex?.items.salve, undefined)
+  assert.ok(applyAction(profile, { type: 'shop-sell', uid: supply.uid }))
+  assert.ok(!run.player.inventory.includes(supply))
+  assert.equal(profile.home.codex?.items.salve.count, 2)
+})
+
 test('未払いで店を出ると追跡され、帰還を遮断し、次の階で逃走できる', () => {
   const { profile, run, stock, keeper, shop } = market()
   assert.ok(applyAction(profile, { type: 'pick' }))
