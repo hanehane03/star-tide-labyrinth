@@ -36,7 +36,8 @@ class DungeonScene extends Phaser.Scene {
 
   preload() {
     for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'bossArt', 'tideFoes', 'tideLoot',
-      'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
+      'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'spireArt', 'abyssArt',
+      'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
   }
@@ -103,7 +104,7 @@ class DungeonScene extends Phaser.Scene {
     }
     const overlay = this.add.graphics()
     const specialTint = floor.boss ? 0xa0a5dc : floor.special && specialFloors[floor.special.id].tint
-    const { tile: dungeonTile, floodedTiles } = dungeonLayout(run.dungeon.id)
+    const { tile: dungeonTile, floodedTiles, terrainAtlas } = dungeonLayout(run.dungeon.id)
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
         const p = { x: x + this.origin.x, y: y + this.origin.y }
@@ -117,6 +118,8 @@ class DungeonScene extends Phaser.Scene {
         if (floodedTiles || floor.tiles[k] === shallowWater) {
           const frame = floor.tiles[k] === shallowWater ? 2 : floor.tiles[k] ? 0 : 1
           paint(p, 'sanctumArt', frame, bright ? tint : 0x4b5569)
+        } else if (terrainAtlas) {
+          paint(p, terrainAtlas, floor.tiles[k] ? 0 : 1, bright ? tint : 0x4b5569)
         } else if (floor.tiles[k] && dungeonTile !== undefined) paint(p, 'dungeonTiles', dungeonTile, bright ? tint : 0x4b5569)
         else paint(p, 'tiles', frame, bright ? tint : 0x4b5569)
         const warning = floor.boss?.attack

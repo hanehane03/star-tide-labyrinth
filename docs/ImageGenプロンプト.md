@@ -230,3 +230,13 @@ One square transparent RPG resonance-discovery sigil for Star Tide Labyrinth. Us
 `trap-spill.png`
 
 > One isolated alpha-transparent 2D crisp pixel art game trap mark for a dungeon floor. Diagonal dark teal open traveling satchel outline with three small bright coral squares spilling out, central teal glyph spare but clearly contrasting, no actual floor tile or outer border, centered top-down orthographic 32px square decal, hand-pixellated chunky clusters, no text.
+
+## 99Fダンジョン（v0.8.5）
+
++`spire-tiles.png`
+
+> An original pixel art tile atlas for a top-down Japanese fantasy roguelike in a towering observatory. Exactly two equal square tiles in a horizontal 2:1 row image edge-to-edge, no frame. Left: walkable cut midnight-blue slate flagstone, a tiny subdued gold star inlaid in just the center, fine repeating edges. Right: clearly impassable high stone wall with golden brass rails, darker vertical edge at bottom, crystalline mauve dome segments in thick old stone rim. Soft muted slate gold palette for both, readable 32px each. Hand-drawn clean square pixel clusters, consistent orthographic overhead lighting, no objects, text or grids.
+
+`abyss-tiles.png`
+
+> An original two-tile horizontal 2:1 game atlas for an eerie primordial void in a Japanese-style top-down pixel art dungeon. Exactly two square panels edge to edge. Left: walkable matte dusty midnight plum slate pathway with quiet diagonal veins and subtle faded ash gray chips. Right: clearly raised impassable block of pale lavender crystalline obsidian, black vertical face and thin indigo crack, dark at bottom. Top-down overhead orthographic game view, readable at 32 pixels each, hand-pixeled opaque square clusters, consistent top-left light, edge-to-edge swatches, no words or floor objects.

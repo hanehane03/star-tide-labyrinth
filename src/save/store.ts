@@ -1,4 +1,4 @@
-import { abilityNames, forgeRules, items, enemies, traps, statusNames } from '../content/content.ts'
+import { abilityNames, dungeonMusic, forgeRules, items, enemies, traps, statusNames } from '../content/content.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
 import { shallowWater } from '../world/flood.ts'
 import type { Item, Profile } from '../core/model.ts'
@@ -70,7 +70,7 @@ const dungeon = (x: unknown) => record(x) && namedId(x.id) && typeof x.name === 
   (x.specialFloors === undefined || specials(x.specialFloors)) &&
   (x.unlockAfter === undefined || typeof x.unlockAfter === 'string') &&
   (x.reward === undefined || (record(x.reward) && nonnegative(x.reward.clear) && nonnegative(x.reward.first))) &&
-  (x.music === undefined || x.music === 'drowned') &&
+  (x.music === undefined || dungeonMusic.some(scene => scene === x.music)) &&
   (x.bossId === undefined || (x.boss === true && typeof x.bossId === 'string' && Object.hasOwn(bosses, x.bossId)))
 const specialId = (value: unknown) => typeof value === 'string' && Object.hasOwn(specialFloors, value)
 const specials = (value: unknown) => textList(value) && new Set(value).size === value.length && value.every(specialId)

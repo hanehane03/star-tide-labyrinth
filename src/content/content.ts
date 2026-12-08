@@ -1,6 +1,7 @@
 import type { SpecialFloorId } from './special-floors.ts'
 import type { BossId } from './bosses.ts'
 import { drownedSanctum, undertowSigil } from './sanctum.ts'
+import { primordialSpire, voidAbyss } from './endgame.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
 export const statusNames: Record<Status, string> = {
@@ -184,6 +185,8 @@ export const trapList = [
 export const traps: Record<string, TrapDef> = Object.fromEntries(trapList.map(def => [def.id, def]))
 
 export type IdentificationMode = 'all' | 'partial' | 'none'
+export const dungeonMusic = ['drowned', 'spire', 'abyss'] as const
+export type DungeonMusic = typeof dungeonMusic[number]
 export interface Dungeon {
   id: string; name: string; floors: number; carry: boolean; identified: boolean; boss: boolean
   requiresClear?: boolean
@@ -192,7 +195,7 @@ export interface Dungeon {
   unlockAfter?: string
   reward?: { clear: number; first: number }
   bossId?: BossId
-  music?: 'drowned'
+  music?: DungeonMusic
 }
 export const corridor: Dungeon = {
   id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, identification: 'all', boss: false,
@@ -211,7 +214,7 @@ export const astralSanctum: Dungeon = {
   id: 'astral-sanctum', name: '星環の祭殿', floors: 1, carry: true, identified: true, identification: 'all', boss: true,
   bossId: 'astral-warden', unlockAfter: corridor.id,
 }
-export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze, astralSanctum, drownedSanctum]
+export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze, astralSanctum, drownedSanctum, primordialSpire, voidAbyss]
 export const balance = {
   baseHP: 32, baseAttack: 6, baseDefense: 1, attackGrowth: 1, defenseGrowth: 1,
   initialStars: 100, accuracy: 95, critical: 7,

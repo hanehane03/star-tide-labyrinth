@@ -1,4 +1,4 @@
-import type { TrapDef } from '../content/content.ts'
+import type { DungeonMusic, TrapDef } from '../content/content.ts'
 import type { TrapEvent } from '../core/model.ts'
 
 // 星潮航路の航海BGMをタイトルに残し、港には別の小さなアルペジオを置く。
@@ -20,15 +20,25 @@ const drowned = [[98, 146.83, 196, 293.66, 440], [87.31, 130.81, 174.61, 220, 34
   [82.41, 123.47, 164.81, 246.94, 392], [73.42, 110, 146.83, 220, 329.63],
   [98, 146.83, 196, 246.94, 493.88], [87.31, 130.81, 174.61, 261.63, 440],
   [82.41, 123.47, 164.81, 293.66, 392], [73.42, 110, 174.61, 220, 349.23]]
-export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss' | 'drowned'
+const spire = [[87.31, 130.81, 261.63, 329.63], [98, 146.83, 293.66, 369.99],
+  [110, 164.81, 329.63, 392], [82.41, 123.47, 246.94, 440],
+  [87.31, 130.81, 261.63, 392], [98, 146.83, 293.66, 493.88],
+  [110, 164.81, 261.63, 523.25], [98, 146.83, 293.66, 440]]
+const abyss = [[55, 82.41, 138.59, 185], [61.74, 92.5, 146.83, 196],
+  [51.91, 77.78, 123.47, 174.61], [58.27, 87.31, 138.59, 207.65],
+  [55, 82.41, 130.81, 196], [61.74, 92.5, 155.56, 220],
+  [51.91, 77.78, 146.83, 185], [46.25, 69.3, 123.47, 164.81]]
+export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss' | DungeonMusic
 export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   title: { name: '星潮航路', scene: 'タイトル' },
   harbor: { name: '星灯の港', scene: '拠点' },
   dungeon: { name: '迷宮のしじま', scene: 'ダンジョン' },
   boss: { name: '星環の目覚め', scene: 'ボス戦' },
   drowned: { name: '沈んだ星の水脈', scene: '深星の聖域' },
+  spire: { name: '天球の螺旋', scene: '原初の星塔' },
+  abyss: { name: '深淵の残響', scene: '虚空の深淵' },
 }
-const scores = { title, harbor, dungeon, boss, drowned }
+const scores = { title, harbor, dungeon, boss, drowned, spire, abyss }
 type TrapCue = `trap-${TrapDef['effect'] | 'missed' | 'blocked'}`
 type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | 'boss-warning' | TrapCue
 const cues: Record<Cue, number[]> = {
@@ -95,7 +105,8 @@ export class Soundtrack {
     this.music.gain.setTargetAtTime(volume, time + (transition ? 0.4 : 0), 0.18)
     if (volume && this.timer === undefined) {
       this.phrase(transition ? 0.5 : 0)
-      this.timer = setInterval(() => this.phrase(), scene === 'drowned' ? 4200 : scene === 'harbor' ? 3600 : scene === 'boss' ? 2450 : 3100)
+      this.timer = setInterval(() => this.phrase(), scene === 'drowned' || scene === 'abyss' ? 4200 :
+        scene === 'harbor' ? 3600 : scene === 'boss' ? 2450 : 3100)
     }
   }
 
@@ -116,7 +127,7 @@ export class Soundtrack {
     if (!this.context || !this.music || document.hidden) return
     const score = scores[this.scene]
     const notes = score[this.bar++ % score.length]
-    if (this.scene === 'drowned') {
+    if (this.scene === 'drowned' || this.scene === 'abyss') {
       this.note(this.music, notes[0], delay, 4.0, 0.021, 'sine', 0.48)
       notes.slice(1).forEach((note, i) => this.note(this.music!, note, delay + i * 0.62 + 0.3, 1.9, 0.023, 'sine', 0.16))
       return

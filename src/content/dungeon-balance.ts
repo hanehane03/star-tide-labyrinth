@@ -77,6 +77,32 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
         enemies: { respawnEvery: 35, weights: { 'tide-healer': 24, 'needle-fish': 24 } } } },
     ],
   },
+  'primordial-spire': {
+    all: {
+      enemies: { initial: 6, depthStep: 7, respawnEvery: 40, weights: { bat: 20, wisp: 6, 'needle-fish': 12 } },
+      traps: { initial: 3, depthStep: 8, weights: { 'calling-bell': 8, 'rust-bed': 9 } },
+      loot: { draws: 5, itemWeights: { fruit: 19, berry: 12 } },
+      shards: { clear: 26, first: 14 },
+    },
+    floors: [
+      { from: 25, through: 49, values: { enemies: { weights: { 'tide-healer': 15, 'needle-fish': 18, bat: 8 } } } },
+      { from: 50, through: 99, values: { enemies: { respawnEvery: 32, weights: { armor: 25, tick: 21, 'tide-healer': 17 } },
+        loot: { rarityWeights: { 2: 2, 3: 2 }, itemWeights: { 'forge-crucible': 5 } } } },
+    ],
+  },
+  'void-abyss': {
+    all: {
+      enemies: { initial: 4, depthStep: 8, respawnEvery: 44, weights: { slime: 20, crab: 9, bat: 7 } },
+      traps: { initial: 2, depthStep: 9, weights: { 'mist-rune': 10, hunger: 10 } },
+      loot: { draws: 6, fixedSupplies: ['fruit'], itemWeights: { salve: 20, fruit: 22, appraisal: 10, purification: 9 } },
+      shards: { clear: 30, first: 18 },
+    },
+    floors: [
+      { from: 20, through: 49, values: { enemies: { weights: { spore: 22, ink: 21, thief: 18 } } } },
+      { from: 50, through: 99, values: { enemies: { respawnEvery: 36, weights: { mimic: 10, ink: 25, 'needle-fish': 18 } },
+        loot: { rarityWeights: { 3: 2, 4: 2 }, itemWeights: { 'forge-slot': 2 } } } },
+    ],
+  },
 }
 
 function merge(base: FloorBalance, values?: FloorBalanceOverrides): FloorBalance {
