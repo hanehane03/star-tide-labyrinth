@@ -10,6 +10,7 @@ import { specialFloors } from '../content/special-floors.ts'
 import { dungeonLayout } from '../content/dungeon-layouts.ts'
 import type { Costume } from '../core/wardrobe.ts'
 import { inBossDanger, sealClosed } from '../core/boss.ts'
+import { shallowWater } from '../world/flood.ts'
 
 const TILE = 32
 const COLS = 9
@@ -35,7 +36,7 @@ class DungeonScene extends Phaser.Scene {
 
   preload() {
     for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'bossArt', 'tideFoes', 'tideLoot',
-      'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
+      'sanctumArt', 'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
   }
@@ -102,7 +103,7 @@ class DungeonScene extends Phaser.Scene {
     }
     const overlay = this.add.graphics()
     const specialTint = floor.boss ? 0xa0a5dc : floor.special && specialFloors[floor.special.id].tint
-    const dungeonTile = dungeonLayout(run.dungeon.id).tile
+    const { tile: dungeonTile, floodedTiles } = dungeonLayout(run.dungeon.id)
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
         const p = { x: x + this.origin.x, y: y + this.origin.y }
@@ -113,7 +114,10 @@ class DungeonScene extends Phaser.Scene {
         const pattern = Math.abs((p.x * 17 + p.y * 11) % 7)
         const frame = !floor.tiles[k] ? 1 : run.depth >= 6 ? (pattern === 0 ? 2 : 3) : pattern < 2 ? 2 : 0
         const tint = shopInside(run, p) ? (shopWanted(run) ? 0xc87d80 : 0xe5c79e) : specialTint
-        if (floor.tiles[k] && dungeonTile !== undefined) paint(p, 'dungeonTiles', dungeonTile, bright ? tint : 0x4b5569)
+        if (floodedTiles) {
+          const frame = floor.tiles[k] === shallowWater ? 2 : floor.tiles[k] ? 0 : 1
+          paint(p, 'sanctumArt', frame, bright ? tint : 0x4b5569)
+        } else if (floor.tiles[k] && dungeonTile !== undefined) paint(p, 'dungeonTiles', dungeonTile, bright ? tint : 0x4b5569)
         else paint(p, 'tiles', frame, bright ? tint : 0x4b5569)
         const warning = floor.boss?.attack
         if (bright && floor.tiles[k] && warning && inBossDanger(p, warning)) {
@@ -220,7 +224,8 @@ export function miniMap(canvas: HTMLCanvasElement, run: Run) {
     ctx.fillRect(p.x * factor, p.y * factor, factor, factor)
   }
   floor.tiles.forEach((cell, k) => {
-    if (floor.known[k]) dot({ x: k % floor.width, y: Math.floor(k / floor.width) }, cell ? '#537285' : '#25324a')
+    if (floor.known[k]) dot({ x: k % floor.width, y: Math.floor(k / floor.width) },
+      cell === shallowWater ? '#398d9f' : cell ? '#537285' : '#25324a')
   })
   const isVisible = (p: Point) => floor.visible[index(floor, p)] === 1
   for (const p of floor.ground) if (isVisible(p)) dot(p, '#e4bd70')

@@ -1,6 +1,7 @@
 import { balance, corridor, enemies, items, type Dungeon } from '../content/content.ts'
 import type { Home, Item, Player, Profile, Run, Slot } from './model.ts'
 import { generateFloor, item } from '../world/generate.ts'
+import { shallowWater } from '../world/flood.ts'
 import { sight } from '../world/grid.ts'
 import { bound, startingIdentification } from './relic-state.ts'
 import { recordResonances } from './resonance.ts'
@@ -133,4 +134,5 @@ function arrive(run: Run): void {
     ? '最深部。星門へ辿り着けば踏破。' : `${run.depth}F に降りた。`]
   if (run.floor.special) run.log.push(specialFloors[run.floor.special.id].hint)
   if (run.floor.boss) run.log = [`${enemies[run.floor.boss.id].name}が道を塞いでいる。光る床が強攻撃の予告。`]
+  if (run.floor.tiles.includes(shallowWater)) run.log.push('淡く光る浅瀬へ踏み込むと星力が減る。')
 }

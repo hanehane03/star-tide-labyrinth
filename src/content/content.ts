@@ -1,5 +1,6 @@
 import type { SpecialFloorId } from './special-floors.ts'
 import type { BossId } from './bosses.ts'
+import { drownedSanctum, undertowSigil } from './sanctum.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
 export const statusNames: Record<Status, string> = {
@@ -7,7 +8,7 @@ export const statusNames: Record<Status, string> = {
 }
 
 export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect' | 'antidote'
-  | 'lucid' | 'hurl' | 'mender' | 'haste' | 'loot' | 'focus' | 'trapward' | 'first' | 'sever' | 'deflect'
+  | 'lucid' | 'hurl' | 'mender' | 'haste' | 'loot' | 'focus' | 'trapward' | 'first' | 'sever' | 'deflect' | 'wade'
 export type Effect =
   | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard'; power: number }
   | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
@@ -21,12 +22,13 @@ export const abilityNames: Record<Ability, string> = {
   haste: '一定ターンごとに敵の行動前に追加行動', loot: '敵が品を落としやすい',
   focus: '星弾ダメージ増加', trapward: '罠の発動率を半減', first: 'HP満タン時に攻撃上昇',
   sever: '回復役の敵への近接攻撃が強くなる', deflect: '敵の遠距離攻撃のダメージを軽減',
+  wade: '浅瀬を歩くときの星力消費を防ぐ',
 }
 
-type Loot = { id: string; name: string; art: number; min: number; weight: number }
+type Loot = { id: string; name: string; art: number; min: number; weight: number; onlyIn?: string }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
-  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot'
+  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt'
 }
 export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' }
 export type Bag = Loot & { kind: 'bag'; capacity: number }
@@ -64,6 +66,7 @@ export const relics = [
   { ...relic('orbit-shard', '星環の欠片', 1, 1, 4, [1, 3], 'focus', '守護者に宿った天球儀の一片。星弾を導き、発動すると周囲を鈍らせる。', { type: 'status', status: 'slow', power: 4, target: 'area' }, 0, 2), atlas: 'bossArt' },
   { ...relic('wake-needle', '星脈の針', 0, 2, 0, [2, 0], 'sever', '星の流れを縫い止める古い針。回復役の敵には深く刺さる。', { type: 'status', status: 'slow', power: 5, target: 'enemy' }, 6, 3), atlas: 'tideLoot' },
   { ...relic('ebb-mantle', '返潮の襟飾り', 1, 4, 2, [0, 3], 'deflect', '銀の波が飛び道具を逸らす。発動すると守りを固める。', { type: 'guard', power: 5 }, 3), atlas: 'tideLoot' },
+  undertowSigil,
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -165,6 +168,7 @@ export interface Dungeon {
   unlockAfter?: string
   reward?: { clear: number; first: number }
   bossId?: BossId
+  music?: 'drowned'
 }
 export const corridor: Dungeon = {
   id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, identification: 'all', boss: false,
@@ -183,7 +187,7 @@ export const astralSanctum: Dungeon = {
   id: 'astral-sanctum', name: '星環の祭殿', floors: 1, carry: true, identified: true, identification: 'all', boss: true,
   bossId: 'astral-warden', unlockAfter: corridor.id,
 }
-export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze, astralSanctum]
+export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze, astralSanctum, drownedSanctum]
 export const balance = {
   baseHP: 32, baseAttack: 6, baseDefense: 1, attackGrowth: 1, defenseGrowth: 1,
   initialStars: 100, accuracy: 95, critical: 7,

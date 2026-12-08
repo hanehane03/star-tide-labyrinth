@@ -1,12 +1,13 @@
 type Layout = {
   columns: number; rows: number; dx: number; dy: number; width: number; height: number
-  tile?: number
+  tile?: number; floodedTiles?: true
 }
 
 const old: Layout = { columns: 3, rows: 3, dx: 9, dy: 7, width: 29, height: 23 }
 const layouts: Record<string, Layout> = {
   'blue-ruins': { columns: 4, rows: 2, dx: 8, dy: 9, width: 35, height: 21, tile: 0 },
   'moon-maze': { columns: 2, rows: 4, dx: 12, dy: 6, width: 26, height: 27, tile: 1 },
+  'drowned-sanctum': { columns: 4, rows: 3, dx: 8, dy: 8, width: 35, height: 26, floodedTiles: true },
 }
 
 export const dungeonLayout = (id: string): Layout => layouts[id] ?? old

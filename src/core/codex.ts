@@ -10,6 +10,7 @@ export const terrain = {
   gate: ['帰還星門', '指定した道具を持って星灯の港へ戻れる。'],
   shop: ['灯商いの店', '床から商品を手に取り、店主に星貨で支払う。'],
   secret: ['隠し部屋', '刻印の近くで素振りするか、探索能力で見つける。'],
+  shallows: ['深星の浅瀬', '歩いて入ると星力を消費する。水辺の遺物があれば消費を防げる。'],
 } as const
 export type TerrainId = keyof typeof terrain
 export interface CataloguedItem { count: number; highest: number; used?: true; returned?: true }

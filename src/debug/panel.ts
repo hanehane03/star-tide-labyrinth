@@ -114,7 +114,8 @@ function world(profile: Profile) {
     ${select('移動先のダンジョン', 'id', options(debugDungeons.map(entry => [entry.id, entry.name]), dungeon.id))}
     ${number('階層', 'depth', run?.depth ?? 1, 1, Math.max(...debugDungeons.map(entry => entry.floors)))}</div>
     ${select('特殊フロア', 'special', options([['', '通常抽選'], ...Object.entries(specialFloors).map(([id, value]) => [id, value.name] as const)]))}
-    <label><input type="checkbox" name="secret"> 隠し部屋の入口へ</label>`, 'primary')
+    <label><input type="checkbox" name="secret"> 隠し部屋の入口へ</label>
+    <label><input type="checkbox" name="shallows"> 浅瀬の近くへ</label>`, 'primary')
   const coordinates = run ? `<div class="debug-grid">${number('X座標', 'x', undefined, 0, run.floor.width - 1, true)}
     ${number('Y座標', 'y', undefined, 0, run.floor.height - 1, true)}</div>` : ''
   const unlock = (kind: 'dungeon' | 'facility', entries: readonly { id: string; name: string }[], label: string) =>
@@ -180,7 +181,7 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'status': return { type, id: id as keyof typeof statusNames, turns: num('turns') }
     case 'boss-fight': return { type, id, seed: crypto.getRandomValues(new Uint32Array(1))[0] }
     case 'floor': return { type, id, depth: num('depth'), seed: crypto.getRandomValues(new Uint32Array(1))[0],
-      special: (text('special') || undefined) as SpecialFloorId | undefined, secret: values.has('secret') }
+      special: (text('special') || undefined) as SpecialFloorId | undefined, secret: values.has('secret'), shallows: values.has('shallows') }
     case 'spawn':
     case 'trap': return { type, id, point: text('x') || text('y') ? { x: num('x'), y: num('y') } : undefined,
       ...(type === 'trap' && { chance: optional('chance'), hidden: values.has('hidden') }) }

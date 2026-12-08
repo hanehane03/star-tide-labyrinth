@@ -1,8 +1,8 @@
 import { balance, corridor, enemies, forgeRules, items, relicRules, statusNames, tideEnemyRules, traps, type Ability, type Effect, type Status } from '../content/content.ts'
 import { type Action, type Actor, type Enemy, type Home, type Item, type Outcome, type Point, type Profile, type Run, type Slot, type TrapEvent, slots } from './model.ts'
 import { capacity, changeGear, enterFloor, hasDungeonClear, removeGear } from './profile.ts'
-import { choose, roll } from './random.ts'
-import { item, spawnEnemy, vacant } from '../world/generate.ts'
+import { choose, roll, weighted } from './random.ts'
+import { enemyPool, item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, closedChest, directions, distance, inRoom, index, occupied, offset, route, same, sight, walkable } from '../world/grid.ts'
 import { fighter, type CombatEvent } from './combat.ts'
 import { abilities, applyForge } from './forge.ts'
@@ -17,6 +17,7 @@ import { closeJourney, noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
 import { inBossDanger, sealClosed } from './boss.ts'
+import { shallowAt } from '../world/flood.ts'
 
 interface TurnEffects {
   home: Home; tuning: FloorBalance; combat: CombatEvent[]; traps: TrapEvent[]; number: number
@@ -392,6 +393,14 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     }
     face(run, offset(p, to))
     Object.assign(p, to)
+    if (shallowAt(floor, to)) {
+      catalogueTerrain(profile.home, 'shallows')
+      if (p.stars > 0 && turn.tuning.terrain.waterCost && !stats(p).passives.has('wade')) {
+        const loss = Math.min(p.stars, turn.tuning.terrain.waterCost)
+        p.stars -= loss
+        say(run, `浅瀬で星力が ${loss} 減った。`)
+      }
+    }
     trigger(run, p, turn, p.statuses.confuse ? '混乱して' : '')
     return true
   }
@@ -835,10 +844,11 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   }
   if (p.guard > 0) p.guard--
   if (!run.floor.boss && spawn.respawnEvery > 0 && run.floorTurn % spawn.respawnEvery === 0) {
+    const foes = enemyPool(run, spawn.weights)
     const points = run.floor.rooms.flatMap(({ x, y, w, h }) => Array.from({ length: w * h }, (_, n) =>
       ({ x: x + n % w, y: y + Math.floor(n / w) })))
       .filter(point => distance(p, point) > spawn.respawnDistance && vacant(run.floor, point) && !seen(run, point))
-    if (points.length) run.floor.enemies.push(spawnEnemy(run, choose(run, points)))
+    if (points.length && foes.length) run.floor.enemies.push(spawnEnemy(run, choose(run, points), weighted(run, foes).id))
   }
   return true
 }

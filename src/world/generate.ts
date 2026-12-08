@@ -1,12 +1,13 @@
-import { balance, enemies, enemyList, items, trapList } from '../content/content.ts'
+import { balance, enemies, enemyList, items, trapList, type EnemyDef } from '../content/content.ts'
 import type { Enemy, Floor, Item, Point, Room, Run } from '../core/model.ts'
 import { choose, roll, weighted } from '../core/random.ts'
 import { markFoundRelic } from '../core/relic-state.ts'
 import { placeDungeonShop } from '../core/dungeon-shop.ts'
 import { placeSpecial, type FloorPreview } from './special.ts'
 import { dungeonLayout } from '../content/dungeon-layouts.ts'
-import { floorCount, lootWeight, resolveFloorBalance } from '../content/dungeon-balance.ts'
+import { floorCount, lootWeight, resolveFloorBalance, type FloorBalance } from '../content/dungeon-balance.ts'
 import { generateArena } from './arena.ts'
+import { floodRooms } from './flood.ts'
 import { closedChest, distance, inRoom, index, occupied, same, walkable } from './grid.ts'
 
 export function item(uid: number, id: string, upgrade = 0): Item {
@@ -17,8 +18,13 @@ export function item(uid: number, id: string, upgrade = 0): Item {
 
 const center = (r: Room): Point => ({ x: r.x + Math.floor(r.w / 2), y: r.y + Math.floor(r.h / 2) })
 
-export function spawnEnemy(run: Pick<Run, 'depth' | 'serial' | 'rng'>, point: Point, id?: string): Enemy {
-  const def = id ? enemies[id] : weighted(run, enemyList.filter(entry => entry.min <= run.depth))
+export function enemyPool(run: Pick<Run, 'depth' | 'dungeon'>, weights: FloorBalance['enemies']['weights']) {
+  return (enemyList as readonly EnemyDef[]).filter(entry => entry.min <= run.depth && (!entry.onlyIn || entry.onlyIn === run.dungeon.id))
+    .map(entry => ({ ...entry, weight: weights[entry.id] ?? entry.weight })).filter(entry => entry.weight > 0)
+}
+
+export function spawnEnemy(run: Pick<Run, 'serial'>, point: Point, id: string): Enemy {
+  const def = enemies[id]
   return { ...point, id: def.id, uid: ++run.serial, hp: def.hp, statuses: {}, awake: def.trait !== 'mimic', stolen: 0 }
 }
 
@@ -90,7 +96,7 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
     roomLoot.set(choice.room, (roomLoot.get(choice.room) ?? 0) + 1)
     return choice.at
   }
-  const available = Object.values(items).filter(def => def.min <= run.depth)
+  const available = Object.values(items).filter(def => def.min <= run.depth && (!def.onlyIn || def.onlyIn === run.dungeon.id))
     .map(def => ({ ...def, weight: lootWeight(def, tuning.loot) })).filter(def => def.weight > 0)
   const loot = available.filter(def => def.id !== 'aurora')
   const commonRelics = loot.filter(def => def.kind === 'relic')
@@ -107,10 +113,11 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
       floor.ground.push({ ...at, item: drop(weighted(random, pool).id, random) })
     }
   }
-  for (let i = 0; i < floorCount(tuning.enemies.initial, tuning.enemies.depthStep, run.depth); i++) {
+  const foePool = enemyPool(run, tuning.enemies.weights)
+  for (let i = 0; foePool.length && i < floorCount(tuning.enemies.initial, tuning.enemies.depthStep, run.depth); i++) {
     const at = next()
     if (!at) break
-    floor.enemies.push(spawnEnemy(run, at))
+    floor.enemies.push(spawnEnemy(run, at, weighted(run, foePool).id))
   }
   placeLoot(tuning.loot.draws - reserved, loot)
   placeLoot(tuning.loot.guaranteedRelics, commonRelics)
@@ -140,6 +147,7 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
     floor.ground.push({ ...at, gold: gold.floorBase + run.depth * gold.perDepth + roll(run, gold.floorRandom) })
   }
   const eligibleTraps = trapList.filter(def => def.min <= run.depth)
+    .map(def => ({ ...def, weight: tuning.traps.weights[def.id] ?? def.weight })).filter(def => def.weight > 0)
   for (let i = 0; i < floorCount(tuning.traps.initial, tuning.traps.depthStep, run.depth); i++) {
     const at = next()
     if (!at || !eligibleTraps.length) break
@@ -159,5 +167,6 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
   const extras = { rng: (run.rng ^ 0x0ef64ae5) >>> 0 }
   placeLoot(reserved, supplies, extras)
   placeLoot(tuning.loot.bonusDraws, loot, extras)
+  if (tuning.terrain.pools > 0) floodRooms(floor, tuning.terrain.pools, { rng: (run.rng ^ 0xbae51058) >>> 0 })
   return floor
 }

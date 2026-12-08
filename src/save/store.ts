@@ -1,5 +1,6 @@
 import { abilityNames, forgeRules, items, enemies, traps, statusNames } from '../content/content.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
+import { shallowWater } from '../world/flood.ts'
 import type { Item, Profile } from '../core/model.ts'
 import { slots } from '../core/model.ts'
 import { capacity, newProfile } from '../core/profile.ts'
@@ -69,6 +70,7 @@ const dungeon = (x: unknown) => record(x) && namedId(x.id) && typeof x.name === 
   (x.specialFloors === undefined || specials(x.specialFloors)) &&
   (x.unlockAfter === undefined || typeof x.unlockAfter === 'string') &&
   (x.reward === undefined || (record(x.reward) && nonnegative(x.reward.clear) && nonnegative(x.reward.first))) &&
+  (x.music === undefined || x.music === 'drowned') &&
   (x.bossId === undefined || (x.boss === true && typeof x.bossId === 'string' && Object.hasOwn(bosses, x.bossId)))
 const specialId = (value: unknown) => typeof value === 'string' && Object.hasOwn(specialFloors, value)
 const specials = (value: unknown) => textList(value) && new Set(value).size === value.length && value.every(specialId)
@@ -161,7 +163,8 @@ function validRun(raw: unknown, debug: boolean) {
   } else if (raw.dungeon.bossId !== undefined && raw.depth === raw.dungeon.floors) return false
   return within(p) && within(f.start) && within(f.exit) &&
     (f.gate === undefined || (within(f.gate) && nonnegative(f.returnLimit))) &&
-    [f.tiles, f.known, f.visible].every(array => Array.isArray(array) && array.length === cells &&
+    Array.isArray(f.tiles) && f.tiles.length === cells && f.tiles.every(value => value === 0 || value === 1 || value === shallowWater) &&
+    [f.known, f.visible].every(array => Array.isArray(array) && array.length === cells &&
       array.every(value => value === 0 || value === 1)) &&
     Array.isArray(f.rooms) && f.rooms.every(roomInside) &&
     Array.isArray(f.enemies) && f.enemies.every(e => record(e) && within(e) && actor(e) && nonnegative(e.uid) &&

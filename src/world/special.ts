@@ -4,7 +4,7 @@ import { lootWeight, type FloorBalance } from '../content/dungeon-balance.ts'
 import type { Floor, Point, Profile, Room, Run } from '../core/model.ts'
 import { choose, roll, weighted } from '../core/random.ts'
 import { markFoundRelic } from '../core/relic-state.ts'
-import { item, spawnEnemy, vacant } from './generate.ts'
+import { enemyPool, item, spawnEnemy, vacant } from './generate.ts'
 import { add, directions, distance, inRoom, index, same, walkable } from './grid.ts'
 
 type Generation = Pick<Run, 'rng' | 'serial' | 'depth' | 'dungeon' | 'identification'>
@@ -20,7 +20,8 @@ function setSpecial(run: Generation, floor: Floor, id: SpecialFloorId, random: {
     (!floor.shop || !inRoom(floor.shop.room, point)))
   const treasure = (at: Point, id: string) => floor.chests.push({ ...at, item: markFoundRelic(run, item(++run.serial, id)) })
   if (id === 'treasure') {
-    const rare = Object.values(items).filter(def => def.kind === 'relic' && def.weight && def.rarity >= 2 && def.min <= run.depth)
+    const rare = Object.values(items).filter(def => def.kind === 'relic' && def.weight && def.rarity >= 2 && def.min <= run.depth &&
+      (!def.onlyIn || def.onlyIn === run.dungeon.id))
       .map(def => ({ id: def.id, weight: lootWeight({ ...def, weight: 1 }, tuning.loot) })).filter(def => def.weight > 0)
     for (const at of places.slice().sort((a, b) => distance(floor.start, b) - distance(floor.start, a)).slice(0, 2)) {
       if (rare.length) treasure(at, weighted(random, rare).id)
@@ -29,8 +30,9 @@ function setSpecial(run: Generation, floor: Floor, id: SpecialFloorId, random: {
     const room = floor.rooms.filter(room => !inRoom(room, floor.start) && !inRoom(room, floor.exit))
       .map(room => places.filter(at => inRoom(room, at))).sort((a, b) => b.length - a.length)[0]
     if (!room?.length) return
-    const extra = tuning.special.lairExtra
-    for (const at of room.slice(0, extra)) floor.enemies.push(spawnEnemy(run, at))
+    const foes = enemyPool(run, tuning.enemies.weights)
+    const extra = foes.length ? tuning.special.lairExtra : 0
+    for (const at of room.slice(0, extra)) floor.enemies.push(spawnEnemy(run, at, weighted(run, foes).id))
     if (room[extra]) treasure(room[extra], 'crown')
   } else if (id === 'forge' || id === 'phantom') {
     const at = places.filter(at => distance(at, floor.start) >= 4)

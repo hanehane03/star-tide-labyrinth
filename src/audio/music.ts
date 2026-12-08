@@ -16,14 +16,19 @@ const boss = [[73.42, 110, 146.83, 261.63, 311.13], [69.3, 103.83, 138.59, 233.0
   [65.41, 98, 130.81, 196, 261.63], [61.74, 92.5, 146.83, 220, 293.66],
   [73.42, 110, 164.81, 220, 329.63], [69.3, 103.83, 155.56, 207.65, 311.13],
   [55, 82.41, 130.81, 196, 261.63], [61.74, 92.5, 146.83, 233.08, 277.18]]
-export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss'
+const drowned = [[98, 146.83, 196, 293.66, 440], [87.31, 130.81, 174.61, 220, 349.23],
+  [82.41, 123.47, 164.81, 246.94, 392], [73.42, 110, 146.83, 220, 329.63],
+  [98, 146.83, 196, 246.94, 493.88], [87.31, 130.81, 174.61, 261.63, 440],
+  [82.41, 123.47, 164.81, 293.66, 392], [73.42, 110, 174.61, 220, 349.23]]
+export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss' | 'drowned'
 export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   title: { name: '星潮航路', scene: 'タイトル' },
   harbor: { name: '星灯の港', scene: '拠点' },
   dungeon: { name: '迷宮のしじま', scene: 'ダンジョン' },
   boss: { name: '星環の目覚め', scene: 'ボス戦' },
+  drowned: { name: '沈んだ星の水脈', scene: '深星の聖域' },
 }
-const scores = { title, harbor, dungeon, boss }
+const scores = { title, harbor, dungeon, boss, drowned }
 type TrapCue = `trap-${TrapDef['effect'] | 'missed' | 'blocked'}`
 type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | 'boss-warning' | TrapCue
 const cues: Record<Cue, number[]> = {
@@ -88,7 +93,7 @@ export class Soundtrack {
     this.music.gain.setTargetAtTime(volume, time + (transition ? 0.4 : 0), 0.18)
     if (volume && this.timer === undefined) {
       this.phrase(transition ? 0.5 : 0)
-      this.timer = setInterval(() => this.phrase(), scene === 'harbor' ? 3600 : scene === 'boss' ? 2450 : 3100)
+      this.timer = setInterval(() => this.phrase(), scene === 'drowned' ? 4200 : scene === 'harbor' ? 3600 : scene === 'boss' ? 2450 : 3100)
     }
   }
 
@@ -109,6 +114,11 @@ export class Soundtrack {
     if (!this.context || !this.music || document.hidden) return
     const score = scores[this.scene]
     const notes = score[this.bar++ % score.length]
+    if (this.scene === 'drowned') {
+      this.note(this.music, notes[0], delay, 4.0, 0.021, 'sine', 0.48)
+      notes.slice(1).forEach((note, i) => this.note(this.music!, note, delay + i * 0.62 + 0.3, 1.9, 0.023, 'sine', 0.16))
+      return
+    }
     if (this.scene === 'boss') {
       for (const beat of [0, 0.82, 1.63]) this.note(this.music, notes[0], delay + beat, 0.70, 0.028, 'triangle', 0.045)
       notes.slice(1).forEach((note, i) => this.note(this.music!, note, delay + 0.22 + i * 0.36, 1.68, 0.026, 'sine', 0.045))

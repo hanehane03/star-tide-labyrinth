@@ -13,6 +13,7 @@ import { exploration, recordSpecialFloor, type FloorPreview } from '../world/spe
 import { catalogueItem, codex } from '../core/codex.ts'
 import { journal, journalRules, noteJourney, recordAchievements } from '../core/adventure.ts'
 import { trainingRules, type TrainingStat } from '../core/training.ts'
+import { shallowAt, shallowWater } from '../world/flood.ts'
 
 export const debugDungeons: readonly Dungeon[] = [
   ...dungeons,
@@ -40,7 +41,7 @@ export type DebugAction =
   | { type: 'heal' }
   | { type: 'status'; id: Status; turns: number }
   | { type: 'clear-status' }
-  | ({ type: 'floor'; id: string; depth: number; seed: number } & FloorPreview)
+  | ({ type: 'floor'; id: string; depth: number; seed: number; shallows?: boolean } & FloorPreview)
   | { type: 'boss-fight'; id: string; seed: number }
   | { type: 'spawn'; id: string; point?: Point }
   | { type: 'trap'; id: string; point?: Point; chance?: number; hidden?: boolean }
@@ -269,6 +270,20 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
         if (beside) {
           Object.assign(moved.player, beside)
           sight(moved.floor, moved.player)
+        }
+      }
+      if (action.shallows) {
+        const { floor } = moved
+        const beside = floor.tiles.flatMap((tile, i) => {
+          if (tile !== shallowWater) return []
+          const water = { x: i % floor.width, y: Math.floor(i / floor.width) }
+          if (!vacant(floor, water)) return []
+          return directions.map(dir => add(water, dir)).filter(at => canStep(floor, at, water) &&
+            vacant(floor, at) && !shallowAt(floor, at) && !floor.traps.some(trap => same(at, trap)))
+        })[0]
+        if (beside) {
+          Object.assign(moved.player, beside)
+          sight(floor, moved.player)
         }
       }
       const { special } = resolveFloorBalance(moved.dungeon, moved.depth)

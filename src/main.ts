@@ -13,6 +13,7 @@ import { specialFloors } from './content/special-floors.ts'
 import { resolveFloorBalance } from './content/dungeon-balance.ts'
 import { bossMoves } from './content/bosses.ts'
 import { sealClosed } from './core/boss.ts'
+import { shallowAt } from './world/flood.ts'
 import { describeResonance, resonances, type Resonance } from './content/resonances.ts'
 import resonanceArt from './assets/resonance.webp?url'
 import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
@@ -88,7 +89,10 @@ let activeRunTime: number | undefined
 let previewMusic: MusicScene | undefined
 const shopSlots = slots.filter(slot => slot !== 'bag')
 const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'harbor' : 'title'
-const syncMusic = () => sound.sync(previewMusic ?? (profile.run && sealClosed(profile.run) ? 'boss' : screen()), profile.settings)
+const syncMusic = () => {
+  const run = profile.run
+  sound.sync(previewMusic ?? (run && sealClosed(run) ? 'boss' : run?.dungeon.music ?? screen()), profile.settings)
+}
 function endAudition() {
   if (!previewMusic) return
   previewMusic = undefined
@@ -390,7 +394,8 @@ function updateRun(run: Run) {
   if (!target) selected = undefined
   const attack = meleeTarget(run, selected)
   const conditions = app.querySelector<HTMLElement>('#conditions')!
-  conditions.innerHTML = statusBadges(p.statuses)
+  conditions.innerHTML = statusBadges(p.statuses) +
+    (shallowAt(floor, p) ? '<span class="condition" data-terrain="shallows" title="歩くと星力を消費する地形">浅瀬</span>' : '')
   conditions.hidden = !conditions.innerHTML
   const sleep = p.statuses.sleep ?? 0
   const sleeping = sleep > 0

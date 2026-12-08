@@ -176,3 +176,13 @@ One square transparent RPG resonance-discovery sigil for Star Tide Labyrinth. Us
 `calm-sand.png`
 
 > One isolated alpha transparent pixel art consumable inventory icon '歩調の星砂' for an original 2D retro star-ocean dungeon RPG. A little split-neck terracotta glass hourglass with a deep dusty rose frame and striking aquamarine powder flowing diagonally in mid-air. Readable chunky square pixel clusters at 26px, top-left lighting, oblique top-down view, centered with empty margin, no labels, no UI, no floor and no shadows.
+
+## 深星の聖域（v0.8.2）
+
++`sanctum-tiles.png`
+
+> An original tile atlas for a Japanese-style top-down fantasy pixel-art roguelike 'Star Tide Labyrinth', a drowned ancient observatory. Precisely three equally-sized square tile swatches in a single horizontal row, no margins, label or grid separation, top-down game camera, hard edged hand-pixelated blocky clusters and tileable borders. Left: walkable dark desaturated slate teal cobbled floor with one tiny pale turquoise inset. Middle: impassable raised dark blue stone wall, chunky cut stones with a readable top face and a vertical dark lip, contrasting with floor. Right: still shallow ankle-deep blue green floodwater with clear horizontal thin luminous blue ripples through which small floor cobbles are visible, distinct and brighter than floor. Readable at 32 by 32 pixels per tile, chunky square pixels, soft atmosphere with crisp edges, tiles fit seamlessly. Exactly 3-wide 1-high image with one tile in each third, no characters, no objects, no letters. Each tile fills its full square.
+
+`undertow-sigil.png`
+
+> One isolated alpha transparent pixel art inventory icon '淵潮の水晶' for original Japanese star-tide fantasy RPG featuring a flooded ancient observatory: a tilted pure aqua crystal split by a dark sapphire diagonal current, encased in thin dark silver coral prongs at the base only, bright crescent highlight. Strong airbrushed-free hand-pixelated game icon with opaque square pixel clusters, oblique top-down top-left lighting, readable at 26px, centered with generous margin, no title, no background, no floor shadow, no UI.
