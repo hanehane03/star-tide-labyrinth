@@ -4,7 +4,7 @@ import type { Action, Point, Run } from '../core/model.ts'
 import { directions, distance, index, inside, same, walkable } from '../world/grid.ts'
 import { actionsAtlas, art, attackAtlas, itemFrame, walkAtlas, type Atlas } from './art.ts'
 import type { CombatPlayback } from './combat-playback.ts'
-import { CombatScene } from './combat-scene.ts'
+import { CombatScene, hasEnemyProfileSprite } from './combat-scene.ts'
 import { attackFrame, mioAttackDuration, strikeDirection } from './attack-motion.ts'
 import { drawSlash } from './slash.ts'
 import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
@@ -33,6 +33,7 @@ class DungeonScene extends Phaser.Scene {
   private motion?: Phaser.Time.TimerEvent
   private playerSprite?: Phaser.GameObjects.Image
   private combatScene?: CombatScene
+  private rightFacingEnemies = new Set<number>()
   private emptySwing?: { graphics: Phaser.GameObjects.Graphics; start: number; origin: Point; direction: Point
     reduced: boolean; facing: number; atlas: Atlas; walk: Atlas }
 
@@ -78,9 +79,31 @@ class DungeonScene extends Phaser.Scene {
 
   updateBoard(state: BoardState) {
     if (state.combat && this.cursor?.combat === state.combat && this.cursor.run === state.run) return
-    if (this.cursor?.run.depth !== state.run.depth || state.action) this.pan = { x: 0, y: 0 }
+    const previous = this.cursor?.run
+    if (previous?.depth !== state.run.depth || state.action) this.pan = { x: 0, y: 0 }
+    if (previous !== state.run) this.faceEnemies(previous, state)
     this.cursor = state
     if (this.ready) this.draw()
+  }
+
+  private faceEnemies(previous: Run | undefined, { run, combat }: BoardState) {
+    const right = new Set<number>()
+    if (previous?.dungeon.id === run.dungeon.id && previous.depth === run.depth &&
+      (previous.turn === run.turn || previous.turn + 1 === run.turn)) {
+      const before = new Map(previous.floor.enemies.map(enemy => [enemy.uid, enemy]))
+      for (const enemy of run.floor.enemies) {
+        const from = before.get(enemy.uid)
+        if (from?.id !== enemy.id || !hasEnemyProfileSprite(enemy.id)) continue
+        if (enemy.x > from.x || (enemy.x === from.x && this.rightFacingEnemies.has(enemy.uid))) right.add(enemy.uid)
+      }
+      for (const { event } of combat?.beats ?? []) {
+        const { attacker, target } = event
+        if (!event.melee || attacker?.kind !== 'enemy' || !hasEnemyProfileSprite(attacker.id) || attacker.at.x === target.at.x) continue
+        if (target.at.x > attacker.at.x) right.add(attacker.uid)
+        else right.delete(attacker.uid)
+      }
+    }
+    this.rightFacingEnemies = right
   }
 
   update() {
@@ -181,7 +204,8 @@ class DungeonScene extends Phaser.Scene {
       if (!visible(enemy)) continue
       const def = enemies[enemy.id]
       if (!enemy.awake) paint(enemy, 'tiles', 6)
-      else fighters.set(enemy.uid, paint(enemy, def.atlas ?? 'foes', def.art).setAlpha(enemy.statuses.sleep ? 0.8 : 1))
+      else fighters.set(enemy.uid, paint(enemy, def.atlas ?? 'foes', def.art).setFlipX(this.rightFacingEnemies.has(enemy.uid))
+        .setAlpha(enemy.statuses.sleep ? 0.8 : 1))
       if (enemy.uid === selected) {
         overlay.lineStyle(1, 0xf5d290, 1).strokeRoundedRect(xAt(enemy) - 15, yAt(enemy) - 15, 30, 30, 4)
       }

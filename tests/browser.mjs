@@ -650,6 +650,14 @@ try {
     await page.addInitScript(() => {
       window.qaAttackFrames = []
       window.qaFrameImages = {}
+      window.qaFacings = []
+      window.qaWalkNoses = {}
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (value, ...keys) {
+        const run = value?.current?.run
+        if (this.name === 'slots' && run) window.qaFacings.push([run.player.x, run.player.y, run.player.facing])
+        return put.call(this, value, ...keys)
+      }
       const blobSources = new WeakMap()
       const imageSources = new Map()
       const xhrResponse = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response')
@@ -670,33 +678,85 @@ try {
           const src = imageSources.get(source.src) ?? source.src
           const atlas = src?.match(/\/(mio-(?:moon-)?(?:attack|walk)|enemies)-[^/]+\.webp$/)?.[1]
           if (atlas) {
-            const { e, f } = this.getTransform()
+            const { a, e, f } = this.getTransform()
             const attacking = atlas.endsWith('-attack')
             const size = attacking ? 40 : 32
-            const frame = args[0] / size + (attacking ? 8 : 4) * (args[1] / size)
-            window.qaAttackFrames.push({ atlas, frame, x: e, y: f })
-            const key = `${atlas}-${frame}`
-            if (attacking && !window.qaFrameImages[key]) {
+            const columns = attacking ? 8 : atlas === 'enemies' ? 5 : 4
+            const frame = args[0] / size + columns * (args[1] / size)
+            const flipped = a < 0
+            window.qaAttackFrames.push({ atlas, frame, x: e, y: f, flipped })
+            const key = atlas === 'enemies' ? `${atlas}-${frame}-${e}-${f}` : `${atlas}-${frame}`
+            if ((atlas !== 'enemies' || frame === 5 || frame === 8) && !window.qaFrameImages[key]) {
               queueMicrotask(() => { window.qaFrameImages[key] ??= this.canvas.toDataURL() })
+            }
+            if (atlas.endsWith('-walk') && [2, 3, 14, 15].includes(frame) && !(key in window.qaWalkNoses)) {
+              // Verify the actual atlas pixels drawn by Phaser, not just the facing ID.
+              const tile = document.createElement('canvas')
+              tile.width = tile.height = 32
+              const context = tile.getContext('2d')
+              drawImage.call(context, source, args[0], args[1], 32, 32, 0, 0, 32, 32)
+              const face = context.getImageData(0, 13, 32, 3).data
+              let x = 0, seen = 0
+              for (let i = 0; i < face.length; i += 4) {
+                const [r, g, b, alpha] = face.subarray(i, i + 4)
+                if (alpha && r >= 190 && b >= 100 && r > 1.08 * g && g > 1.1 * b) {
+                  x += (i / 4) % 32
+                  seen++
+                }
+              }
+              window.qaWalkNoses[key] = seen ? (flipped ? 31 - x / seen : x / seen) : null
             }
           }
         }
         return drawImage.call(this, source, ...args)
       }
     })
-    mkdirSync('.qa/mio-combat-frames', { recursive: true })
-    for (const [facing, { x: dx, y: dy }] of [...directions, directions[1]].entries()) {
-      const moon = facing === 8
-      const heading = moon ? 1 : facing
+    mkdirSync('.qa/mio-facing-frames', { recursive: true })
+    const capture = () => page.evaluate(() => { window.qaCaptureAttacks = true })
+    const waitFrame = (atlas, frame) => page.waitForFunction(
+      ({ atlas, frame }) => window.qaAttackFrames.some(sprite => sprite.atlas === atlas && sprite.frame === frame), { atlas, frame })
+    const saveFrame = async (key, label) => {
+      const image = await page.evaluate(key => window.qaFrameImages[key], key)
+      writeFileSync(`.qa/mio-facing-frames/${label}.png`, Buffer.from(image.split(',')[1], 'base64'))
+    }
+    const saveSettled = async label => {
+      const image = await page.locator('.board-host canvas').evaluate(canvas => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(canvas.toDataURL())))))
+      writeFileSync(`.qa/mio-facing-frames/${label}.png`, Buffer.from(image.split(',')[1], 'base64'))
+    }
+    for (const [index, { x: dx, y: dy }] of [...directions, ...directions].entries()) {
+      const moon = index >= 8
+      const heading = index % 8
+      const outfit = moon ? 'moon' : 'voyage'
       if (moon) {
         row.current.home.cleared = true
         row.current.home.costume = 'moon'
       }
       player.facing = (heading + 4) % 8
       row.current.run.rng = 17
+      const walking = moon ? 'mio-moon-walk' : 'mio-walk'
+      const idle = heading * 2
+      floor.enemies = []
+      await replaceSave(page, row)
+      await capture()
+      await tapBoard(page, 4 + dx, 5 + dy)
+      await turn(page, 1)
+      await waitFrame(walking, idle + 1)
+      await waitFrame(walking, idle)
+      assert.deepEqual(await page.evaluate(() => window.qaFacings), [[x + dx, y + dy, heading]])
+      if (heading === 1 || heading === 7) {
+        const noses = await page.evaluate(() => window.qaWalkNoses)
+        for (const frame of [idle, idle + 1]) {
+          const nose = noses[`${walking}-${frame}`]
+          assert.ok(Number.isFinite(nose) && (nose - 15.5) * dx > 0, `${walking} frame ${frame} faces the wrong way`)
+        }
+      }
+      await saveFrame(`${walking}-${idle + 1}`, `${outfit}-${heading}-step`)
+      await saveFrame(`${walking}-${idle}`, `${outfit}-${heading}-idle`)
+
       floor.enemies = [{ id: 'slime', uid: ++row.current.run.serial, x: x + dx, y: y + dy, hp: 20, awake: true, stolen: 0, statuses: {} }]
       await replaceSave(page, row)
-      await page.evaluate(() => { window.qaCaptureAttacks = true })
+      await capture()
       await page.getByRole('button', { name: '攻撃', exact: true }).tap()
       await turn(page, 1)
       await readyBoard(page)
@@ -706,18 +766,68 @@ try {
       for (const pose of poses) assert.ok(frames.some(frame => frame.atlas === mioAtlas && frame.frame === pose), `${mioAtlas} ${pose}`)
       assert.ok(frames.some(frame => frame.atlas === mioAtlas && frame.frame === poses[1] &&
         (frame.x - 144) * dx + (frame.y - 176) * dy > 3), `ミオの踏み込み ${heading}`)
-      assert.ok(frames.some(frame => frame.atlas === (moon ? 'mio-moon-walk' : 'mio-walk') && frame.frame === heading * 2))
+      await waitFrame(walking, idle)
       assert.ok(frames.some(frame => frame.atlas === 'enemies' &&
-        (144 + dx * 32 - frame.x) * dx + (176 + dy * 32 - frame.y) * dy > 3), `敵の踏み込み ${facing}`)
+        (144 + dx * 32 - frame.x) * dx + (176 + dy * 32 - frame.y) * dy > 3), `敵の踏み込み ${heading}`)
       assert.equal((await read(page)).current.run.player.facing, heading)
-      const images = await page.evaluate(() => window.qaFrameImages)
-      for (const pose of poses) {
-        const key = `${mioAtlas}-${pose}`
-        writeFileSync(`.qa/mio-combat-frames/${key}.png`, Buffer.from(images[key].split(',')[1], 'base64'))
+      for (const [phase, pose] of poses.entries()) {
+        await saveFrame(`${mioAtlas}-${pose}`, `${outfit}-${heading}-attack-${phase}`)
       }
+      await saveSettled(`${outfit}-${heading}-after-attack`)
     }
+    console.log('320×640 両衣装の8方向移動・待機・攻撃と復帰、南東と南西の実スプライト画素')
+
+    for (const dx of [1, -1]) {
+      const heading = dx > 0 ? 1 : 7
+      player.facing = 4
+      floor.enemies = []
+      await replaceSave(page, row)
+      await capture()
+      await tapBoard(page, 4 + dx * 3, 8)
+      await turn(page, 3)
+      await waitFrame('mio-moon-walk', heading * 2)
+      assert.deepEqual(await page.evaluate(() => window.qaFacings), [1, 2, 3].map(n => [x + dx * n, y + n, heading]))
+      assert.ok(await page.evaluate(frame => window.qaAttackFrames.some(sprite => sprite.atlas === 'mio-moon-walk' && sprite.frame === frame),
+        heading * 2 + 1))
+      await saveFrame(`mio-moon-walk-${heading * 2 + 1}`, `moon-${heading}-auto-step`)
+    }
+    for (const [id, frame, dx] of [['tick', 5, 1], ['thief', 8, -1]]) {
+      const shiftedX = 144 - dx * 32
+      const shiftedY = 176 - 32
+      floor.enemies = [{ id, uid: ++row.current.run.serial, x: x - dx * 2, y: y - 2, hp: 20, awake: true, stolen: 0, statuses: {} }]
+      await replaceSave(page, row)
+      await capture()
+      await page.getByRole('button', { name: '足踏み', exact: true }).tap()
+      await turn(page, 1)
+      const enemy = (await read(page)).current.run.floor.enemies[0]
+      assert.deepEqual([enemy.x, enemy.y], [x - dx, y - 1])
+      await page.waitForFunction(({ frame, shiftedX, shiftedY }) => window.qaAttackFrames.some(sprite =>
+        sprite.atlas === 'enemies' && sprite.frame === frame && sprite.x === shiftedX && sprite.y === shiftedY), { frame, shiftedX, shiftedY })
+      const step = await page.evaluate(({ frame, shiftedX, shiftedY }) => window.qaAttackFrames.find(sprite =>
+        sprite.atlas === 'enemies' && sprite.frame === frame && sprite.x === shiftedX && sprite.y === shiftedY), { frame, shiftedX, shiftedY })
+      assert.equal(step.flipped, dx > 0)
+      await saveFrame(`enemies-${frame}-${step.x}-${step.y}`, `${id}-step`)
+      await page.evaluate(() => { window.qaAttackFrames = []; window.qaFrameImages = {} })
+      await page.getByRole('button', { name: '足踏み', exact: true }).tap()
+      await turn(page, 2)
+      await readyBoard(page)
+      const frames = await page.evaluate(() => window.qaAttackFrames)
+      const strike = frames.find(sprite => sprite.atlas === 'enemies' && sprite.frame === frame &&
+        (sprite.x - shiftedX) * dx > 2 && sprite.y - shiftedY > 2)
+      assert.ok(strike, `${id} did not step toward Mio`)
+      assert.equal(strike.flipped, dx > 0)
+      await saveFrame(`enemies-${frame}-${strike.x}-${strike.y}`, `${id}-attack`)
+      const settled = frames.findLast(sprite => sprite.atlas === 'enemies' && sprite.frame === frame &&
+        sprite.x === shiftedX && sprite.y === shiftedY)
+      assert.ok(settled)
+      assert.equal(settled.flipped, dx > 0)
+    }
+    console.log('320×640 南東と南西の3マス自動移動、錆歯甲虫と影拾いの斜め追跡・斜め攻撃')
+
     player.xp = 8
-    floor.enemies[0].hp = 1
+    player.facing = 1
+    floor.enemies = [{ id: 'slime', uid: ++row.current.run.serial, x: x + 1, y: y + 1, hp: 1,
+      awake: true, stolen: 0, statuses: {} }]
     floor.enemies.push({ id: 'slime', uid: ++row.current.run.serial, x: x - 1, y,
       hp: 30, awake: true, stolen: 0, statuses: {} })
     floor.ground = [{ x, y, item: item(++row.current.run.serial, 'mirror') }]
@@ -741,7 +851,7 @@ try {
     await page.locator('#latest[data-event="rare"]').getByText(/白波鏡だ/).waitFor()
     assert.deepEqual(await panel.boundingBox(), panelBounds)
     await context.close()
-    console.log('320×640 8方向の専用3姿勢・月灯りの南東・会話の継続と固定レイアウト')
+    console.log('320×640 会話の継続と固定レイアウト')
   }
   {
     const { page, context } = await open(320, 640)

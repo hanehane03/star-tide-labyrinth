@@ -39,6 +39,14 @@ def sheet(name, frames, cols):
     atlas.save(ASSETS / f"{name}.webp", lossless=True)
 
 
+def walk_sheet(costume, original):
+    frames = [sprite(tile, 30, 31) for tile in split(load(original), 4, 4)]
+    # The original SE idle and step are both drawn facing screen-left. Keep SW intact.
+    for i in (2, 3):
+        frames[i] = ImageOps.mirror(frames[i])
+    sheet(f"mio{costume}-walk", frames, 4)
+
+
 def attack_sheet(costume):
     # Each column is a heading, each row is ready, strike or recovery.
     east = list(split(load(f"mio{costume}-attack-east"), 4, 3))
@@ -68,9 +76,9 @@ def attack_sheet(costume):
           [sprite(tile, 46, 48, 170, size=48) for tile in split(load(f"mio{costume}-dialogue"), 4, 2)], 4)
 
 
-sheet("mio-walk", [sprite(tile, 30, 31) for tile in split(load("mio"), 4, 4)], 4)
+walk_sheet("", "mio")
 sheet("mio-actions", [sprite(tile, 30, 31) for tile in split(load("actions"), 4, 2)], 4)
-sheet("mio-moon-walk", [sprite(tile, 30, 31) for tile in split(load("moon-walk"), 4, 4)], 4)
+walk_sheet("-moon", "moon-walk")
 sheet("mio-moon-actions", [sprite(tile, 30, 31) for tile in split(load("moon-actions"), 4, 2)], 4)
 attack_sheet("")
 attack_sheet("-moon")

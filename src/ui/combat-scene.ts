@@ -11,6 +11,8 @@ type FighterKey = number | 'mio'
 type Locate = (point: Point) => Point
 const key = (fighter: Fighter): FighterKey => fighter.kind === 'mio' ? 'mio' : fighter.uid
 const clamp = (value: number, ceiling: number) => Math.max(0, Math.min(ceiling, value))
+// Both side-on sprites face left in the original atlas.
+export const hasEnemyProfileSprite = (id: string) => id === 'thief' || id === 'tick'
 
 export class CombatScene {
   private actors = new Map<FighterKey, { sprite: Sprite; origin: Point; opacity: number; frame: string | number; texture: string; flipX: boolean }>()
@@ -79,8 +81,7 @@ export class CombatScene {
       const source = attacker && this.actors.get(key(attacker))
       if (event.melee && attacker && this.visible(attacker.at)) {
         const facing = attacker.kind === 'mio' ? strikeFacing(attacker.at, event.target.at) : -1
-        // These two side-on enemy sprites face left in the original atlas.
-        if (attacker.kind === 'enemy' && (attacker.id === 'thief' || attacker.id === 'tick') && age >= 0 && age < swingDuration) {
+        if (attacker.kind === 'enemy' && hasEnemyProfileSprite(attacker.id) && direction.x && age >= 0 && age < swingDuration) {
           source?.sprite.setFlipX(direction.x > 0)
         }
         this.drawSwing(source?.sprite, this.locate(attacker.at), direction, age, facing, event.critical)
