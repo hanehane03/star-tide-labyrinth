@@ -9,6 +9,7 @@ export interface CombatEvent {
   melee?: boolean
   critical?: boolean
   defeated?: boolean
+  trap?: true
 }
 
 export function fighter(actor: Actor | Enemy): Fighter {

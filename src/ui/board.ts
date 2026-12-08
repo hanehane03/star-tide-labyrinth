@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { enemies, traps } from '../content/content.ts'
+import { enemies, statusNames, traps, type Status } from '../content/content.ts'
 import type { Action, Point, Run } from '../core/model.ts'
 import { distance, index, inside, same, walkable } from '../world/grid.ts'
 import { actionsAtlas, art, itemFrame, walkAtlas, type Atlas } from './art.ts'
@@ -87,7 +87,9 @@ class DungeonScene extends Phaser.Scene {
     this.layer.removeAll(true)
     this.combatScene = undefined
     this.playerSprite = undefined
-    this.origin = { x: player.x - 4 + this.pan.x, y: player.y - 5 + this.pan.y }
+    const distantTrap = combat?.traps.find(event => event.player && traps[event.id].effect === 'warp' && distance(event.at, player) > 4)
+    const focus = distantTrap?.at ?? player
+    this.origin = { x: focus.x - 4 + this.pan.x, y: focus.y - 5 + this.pan.y }
     const xAt = (p: Point) => (p.x - this.origin.x) * TILE + TILE / 2
     const yAt = (p: Point) => (p.y - this.origin.y) * TILE + TILE / 2
     const paint = (p: Point, atlas: Atlas, frame: number, tint?: number) => {
@@ -160,6 +162,16 @@ class DungeonScene extends Phaser.Scene {
     const poses = actionsAtlas(costume)
     this.playerSprite = pose !== undefined ? paint(player, poses, pose) : paint(player, walk, step ? frame + 1 : frame)
     this.layer.add(overlay)
+    const conditions = (['sleep', 'poison', 'confuse', 'slow', 'haste', 'regen'] as const satisfies readonly Status[])
+      .filter(id => (player.statuses[id] ?? 0) > 0)
+    if (conditions.length && !combat) {
+      const label = conditions.slice(0, 2).map(id => statusNames[id]).join('・')
+      const mark = this.add.text(xAt(player), yAt(player) - 16, label, {
+        fontFamily: 'sans-serif', fontSize: '11px', fontStyle: 'bold', color: '#fff0fb',
+        backgroundColor: '#2e2349', stroke: '#231b35', strokeThickness: 2, padding: { x: 3, y: 1 },
+      }).setOrigin(0.5, 1)
+      this.layer.add(mark)
+    }
     if (ritual && !combat && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const ring = this.add.circle(xAt(player), yAt(player), 14).setStrokeStyle(1.5, action === 'cleanse' ? 0x9cead9 : 0xe4cbff)
       this.layer.add(ring)

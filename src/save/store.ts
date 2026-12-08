@@ -124,6 +124,13 @@ function validRun(raw: unknown, debug: boolean) {
   const cells = f.width * f.height
   const within = (value: unknown) => record(value) && point(value) &&
     Number(value.x) < Number(f.width) && Number(value.y) < Number(f.height)
+  const trapEvent = (value: unknown) => record(value) && point(value.at) && typeof value.id === 'string' &&
+    Object.hasOwn(traps, value.id) && (value.outcome === 'activated' || value.outcome === 'missed' || value.outcome === 'blocked') &&
+    typeof value.text === 'string' && typeof value.player === 'boolean' && nonnegative(value.turn) && value.turn <= Number(raw.turn)
+  if (raw.trapHistory !== undefined && (!Array.isArray(raw.trapHistory) || raw.trapHistory.length > 24 ||
+    !raw.trapHistory.every(trapEvent))) return false
+  if (raw.trapFeedback !== undefined && (!trapEvent(raw.trapFeedback) ||
+    !record(raw.trapFeedback) || raw.trapFeedback.player !== true || !within(raw.trapFeedback.at))) return false
   const roomInside = (room: unknown) => record(room) && within(room) && nonnegative(room.w) &&
     nonnegative(room.h) && Number(room.x) + room.w <= Number(f.width) && Number(room.y) + room.h <= Number(f.height)
   const shop = f.shop
@@ -146,7 +153,8 @@ function validRun(raw: unknown, debug: boolean) {
       typeof e.id === 'string' && Object.hasOwn(enemies, e.id) && nonnegative(e.stolen) && typeof e.awake === 'boolean') &&
     Array.isArray(f.ground) && f.ground.every(pile => record(pile) && within(pile) && (pile.item === undefined ? nonnegative(pile.gold) : isItem(pile.item))) &&
     Array.isArray(f.traps) && f.traps.every(t => record(t) && within(t) && typeof t.id === 'string' &&
-      Object.hasOwn(traps, t.id) && typeof t.shown === 'boolean') &&
+      Object.hasOwn(traps, t.id) && typeof t.shown === 'boolean' && (t.debugChance === undefined ||
+        (debug && nonnegative(t.debugChance) && t.debugChance <= 100))) &&
     Array.isArray(f.chests) && f.chests.every(c => record(c) && within(c) && isItem(c.item))
 }
 

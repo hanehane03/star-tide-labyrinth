@@ -25,7 +25,10 @@ export interface Player extends Actor {
 }
 export interface Enemy extends Actor { uid: number; id: string; stolen: number; awake: boolean }
 export interface Ground extends Point { item?: Item; gold?: number }
-export interface Trap extends Point { id: string; shown: boolean }
+export interface Trap extends Point { id: string; shown: boolean; debugChance?: number }
+export interface TrapEvent {
+  at: Point; id: string; outcome: 'activated' | 'missed' | 'blocked'; text: string; player: boolean; turn: number
+}
 export interface Chest extends Point { item: Item }
 export interface DungeonShop {
   room: Room
@@ -48,6 +51,8 @@ export interface Run {
   journey?: string
   elapsed?: number
   fall?: FallCause
+  trapHistory?: TrapEvent[]
+  trapFeedback?: TrapEvent
 }
 export type Outcome = 'death' | 'return' | 'clear'
 export interface Report { outcome: Outcome; depth: number; turn: number; items: number; gold: number; shards: number }

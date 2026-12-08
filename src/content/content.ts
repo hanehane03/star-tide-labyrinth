@@ -128,13 +128,13 @@ const shopEnemies: EnemyDef[] = [
 ]
 export const enemies: Record<string, EnemyDef> = Object.fromEntries([...enemyList, ...shopEnemies].map(def => [def.id, def]))
 
-export type TrapDef = Loot & { effect: 'damage' | 'sleep' | 'poison' | 'warp' | 'drain'; power: number }
+export type TrapDef = Loot & { effect: 'damage' | 'sleep' | 'poison' | 'warp' | 'drain'; power: number; chance: number }
 export const trapList = [
-  { id: 'spike', name: '古びた針床', art: 8, min: 1, weight: 12, effect: 'damage', power: 7 },
-  { id: 'lull', name: 'まどろみの印', art: 9, min: 2, weight: 10, effect: 'sleep', power: 4 },
-  { id: 'venom', name: '青毒の噴気孔', art: 10, min: 2, weight: 10, effect: 'poison', power: 5 },
-  { id: 'shift', name: '転移紋', art: 11, min: 3, weight: 8, effect: 'warp', power: 0 },
-  { id: 'hunger', name: '星喰いの印', art: 12, min: 4, weight: 8, effect: 'drain', power: 16 },
+  { id: 'spike', name: '古びた針床', art: 8, min: 1, weight: 12, effect: 'damage', power: 7, chance: 66 },
+  { id: 'lull', name: 'まどろみの印', art: 9, min: 2, weight: 10, effect: 'sleep', power: 4, chance: 66 },
+  { id: 'venom', name: '青毒の噴気孔', art: 10, min: 2, weight: 10, effect: 'poison', power: 5, chance: 66 },
+  { id: 'shift', name: '転移紋', art: 11, min: 3, weight: 8, effect: 'warp', power: 0, chance: 66 },
+  { id: 'hunger', name: '星喰いの印', art: 12, min: 4, weight: 8, effect: 'drain', power: 16, chance: 66 },
 ] satisfies TrapDef[]
 export const traps: Record<string, TrapDef> = Object.fromEntries(trapList.map(def => [def.id, def]))
 
@@ -163,7 +163,7 @@ export const moonMaze: Dungeon = {
 export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze]
 export const balance = {
   baseHP: 32, baseAttack: 6, baseDefense: 1, hpGrowth: 5, attackGrowth: 1, defenseGrowth: 1, xpBase: 9, xpGrowth: 6,
-  initialStars: 100, hungerEvery: 10, hpEvery: 6, accuracy: 95, critical: 7, trapChance: 66,
+  initialStars: 100, hungerEvery: 10, hpEvery: 6, accuracy: 95, critical: 7,
   bagCapacity: 20, warehouseCapacity: 200, reward: 3, firstClear: 4,
   returnMin: 5, returnMax: 10, spawnEvery: 45,
   starter: ['salve', 'salve', 'fruit', 'home', 'bolt'],

@@ -40,7 +40,8 @@ export type DebugAction =
   | { type: 'status'; id: Status; turns: number }
   | { type: 'clear-status' }
   | ({ type: 'floor'; id: string; depth: number; seed: number } & FloorPreview)
-  | { type: 'spawn' | 'trap'; id: string; point?: Point }
+  | { type: 'spawn'; id: string; point?: Point }
+  | { type: 'trap'; id: string; point?: Point; chance?: number; hidden?: boolean }
   | { type: 'unlock'; kind: 'dungeon' | 'facility'; id: string }
 
 export const debugLimit = { wallet: 9_999_999, amount: 20, level: 99, health: 9999, base: 999, status: 999 } as const
@@ -274,7 +275,11 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       const table = action.type === 'spawn' ? enemies : traps
       if (!point || !Object.hasOwn(table, action.id)) return '床の空きマスと種類を確認してください。'
       if (action.type === 'spawn') run.floor.enemies.push(spawnEnemy(run, point, action.id))
-      else run.floor.traps.push({ ...point, id: action.id, shown: true })
+      else {
+        if (action.chance !== undefined && !within(action.chance, 0, 100)) return '発動率は0〜100%で指定してください。'
+        run.floor.traps.push({ ...point, id: action.id, shown: !action.hidden,
+          ...(action.chance === undefined ? {} : { debugChance: action.chance }) })
+      }
       return
     }
     case 'unlock': {

@@ -1,6 +1,6 @@
 import './ui/style.css'
-import { abilityNames, balance, corridor, dungeons, enemies, forgeRules, items, rarities, relicRules, statusNames, type Ability } from './content/content.ts'
-import { slots, slotNames, type Action, type ForgeRequest, type Item, type Point, type Profile, type Run, type Slot } from './core/model.ts'
+import { abilityNames, balance, corridor, dungeons, enemies, forgeRules, items, rarities, relicRules, statusNames, traps, type Ability } from './content/content.ts'
+import { slots, slotNames, type Action, type ForgeRequest, type Item, type Point, type Profile, type Run, type Slot, type TrapEvent } from './core/model.ts'
 import type { CombatEvent } from './core/combat.ts'
 import { canAccess, capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
 import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
@@ -134,18 +134,20 @@ async function advanceSleep() {
   }
 }
 
-function present(events: CombatEvent[], old: Run | undefined, newest: Run | undefined) {
+function present(events: CombatEvent[], trapEvents: TrapEvent[], old: Run | undefined, newest: Run | undefined) {
   const visible = (run: Run | undefined, point: Point) => run?.floor.visible[index(run.floor, point)] === 1
   const shown = events.filter(({ target, attacker }) => target.kind === 'mio' || attacker?.kind === 'mio' ||
     visible(old, target.at) || visible(newest, target.at))
-  if (!shown.length) return
-  const sequence = combatPlayback(shown, performance.now())
+  if (!shown.length && !trapEvents.length) return
+  const sequence = combatPlayback(shown, trapEvents, performance.now())
   playback = sequence
   deathView = profile.run ? undefined : newest
   for (const { event, delay } of sequence.beats) {
     if (event.melee) sound.play('attack', delay / 1000)
-    sound.play(event.critical ? 'critical' : event.damage === 0 ? 'dodge' : 'hit', (delay + impactTime) / 1000)
+    if (!event.trap) sound.play(event.critical ? 'critical' : event.damage === 0 ? 'dodge' : 'hit', (delay + impactTime) / 1000)
   }
+  const trapSounds = trapEvents.some(event => event.player) ? trapEvents.filter(event => event.player) : trapEvents.slice(0, 1)
+  trapSounds.slice(0, 2).forEach((event, i) => sound.playTrap(traps[event.id].effect, event.outcome, i * 0.09))
   setTimeout(() => {
     if (playback !== sequence) return
     playback = undefined
@@ -244,6 +246,7 @@ async function commit(
   cue?: Parameters<Soundtrack['play']>[0],
   action?: Action['type'],
   combat: CombatEvent[] = [],
+  trapEvents: TrapEvent[] = [],
 ) {
   if (inputLocked()) return false
   const next = structuredClone(profile)
@@ -269,7 +272,7 @@ async function commit(
     if (action) flash = action
     if (db) storageStatus = 'オートセーブ'
     if (selected !== undefined && !profile.run?.floor.enemies.some(enemy => enemy.uid === selected)) selected = undefined
-    if (combat.length) present(combat, old, resolvedRun)
+    if (combat.length || trapEvents.length) present(combat, trapEvents, old, resolvedRun)
     if (old && !profile.run) {
       harborEntered = true
       harborWalk.place(rooms['star-gate'].door)
@@ -308,12 +311,13 @@ async function commit(
 function perform(action: Action, quiet = false) {
   if (inputLocked() || (sleepTurns() > 0 && action.type !== 'wait')) return Promise.resolve(false)
   const combat: CombatEvent[] = []
+  const trapEvents: TrapEvent[] = []
   const subject = action.type === 'equip' || action.type === 'use' ? inventory().find(value => value.uid === action.uid) : undefined
   const ritual = action.type === 'cleanse' ? 'cleanse' : action.type === 'appraise' ||
     (subject && isUnknown(profile.run, subject)) ? 'appraise' : undefined
   const cue = ritual ?? (action.type === 'move' ? 'move' : action.type === 'attack' || action.type === 'shot' || action.type === 'throw'
     ? 'attack' : action.type === 'wait' ? undefined : 'item')
-  return commit(next => applyAction(next, action, combat), cue, ritual ?? action.type, combat).then(ok => {
+  return commit(next => applyAction(next, action, combat, trapEvents), cue, ritual ?? action.type, combat, trapEvents).then(ok => {
     if (!ok && !quiet && !notice && !busy) toast('その操作はできません。')
     return ok
   })
@@ -332,7 +336,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.7.1</span><span data-save role="status"></span></footer>
+      <footer><span>v0.7.2</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -341,6 +345,7 @@ function mountRun() {
   app.innerHTML = `<section class="expedition">
     <header class="run-header"><div class="dungeon-name">${corridor.name}</div><div class="run-tools">${button('履歴', 'log', 'utility')}${button('設定', 'settings', 'utility')}</div></header>
     <div class="stats-bar" id="hud"></div>
+    <div id="conditions" class="conditions" aria-label="ミオの状態異常" hidden></div>
     <section class="play-window" aria-label="探索">
       <div class="map-frame"></div>
       <button class="mini" data-cmd="map" aria-label="地図を拡大"><canvas width="87" height="69" aria-hidden="true"></canvas></button>
@@ -380,8 +385,9 @@ function updateRun(run: Run) {
   const target = floor.enemies.find(enemy => enemy.uid === selected && floor.visible[index(floor, enemy)])
   if (!target) selected = undefined
   const attack = meleeTarget(run, selected)
-  const status = Object.entries(p.statuses).filter(([, turns]) => turns > 0)
-    .map(([key, turns]) => `${statusNames[key as keyof typeof statusNames]} ${turns}`).join('・')
+  const conditions = app.querySelector<HTMLElement>('#conditions')!
+  conditions.innerHTML = statusBadges(p.statuses)
+  conditions.hidden = !conditions.innerHTML
   const sleep = p.statuses.sleep ?? 0
   const sleeping = sleep > 0
   const context = app.querySelector('#context')!
@@ -413,15 +419,22 @@ function updateRun(run: Run) {
     const def = enemies[target.id]
     context.innerHTML = `<span>${enemyIcon(def)}${target.awake ? def.name : '宝箱'} ${target.awake ? `<small>HP ${target.hp}/${def.hp}</small>` : ''}</span><div class="context-actions">${button('詳細', 'enemy', 'context-button')}${shop}</div>`
   } else if (shop) {
-    context.innerHTML = `<span>${status || '灯商いの店'}</span>${shop}`
+    context.innerHTML = `<span>灯商いの店</span>${shop}`
   } else if (restore) {
     context.innerHTML = `<span>${special?.name}</span>${restore}`
-  } else if (status) {
-    context.innerHTML = `<span class="ailment">${status}</span>`
   } else {
     context.innerHTML = `<span>${travel.length ? '移動中' : '床をタップして移動'}</span>`
   }
-  app.querySelector('#latest')!.textContent = run.log.at(-1) ?? ''
+  const latest = app.querySelector<HTMLElement>('#latest')!
+  const feedback = run.trapFeedback
+  const line = run.log.at(-1) ?? ''
+  if (feedback) {
+    latest.dataset.trap = feedback.outcome
+    latest.textContent = line === 'ミオは目を覚ました。' ? `${feedback.text}（起床）` : feedback.text
+  } else {
+    delete latest.dataset.trap
+    latest.textContent = line
+  }
   app.querySelector('#turn')!.textContent = `${run.turn}ターン · 星貨 ${p.gold}${shopWanted(run) ? ' · 追跡中' : ''}`
   const pad = app.querySelector('#pad')!
   pad.innerHTML = !sleeping && (aim || profile.settings.pad) ? `<div class="pad" aria-label="方向">${asciiPad.map(n => n === -1
@@ -481,6 +494,7 @@ async function march() {
   const ok = await perform({ type: 'move', to }, true)
   const after = profile.run
   if (!ok || !after || playback || !same(to, after.player) || after.player.hp < before.player.hp ||
+    after.trapFeedback?.turn === after.turn ||
     hasStatus(after) || pressure(after).some(key => !known.has(key)) ||
     after.player.hp * 3 <= after.player.maxHp || after.player.stars <= 15 ||
     standingOnLoot(after) || same(after.player, after.floor.exit) ||
@@ -589,6 +603,11 @@ function resonanceList() {
     </section>`).join('') || '<p class="muted">発見した共鳴はありません。</p>'}`
 }
 
+function statusBadges(statuses: Run['player']['statuses']) {
+  return Object.entries(statuses).filter(([, turns]) => turns > 0).map(([key, turns]) =>
+    `<span class="condition" data-status="${key}">${statusNames[key as keyof typeof statusNames]} <strong>${turns}T</strong></span>`).join('')
+}
+
 function showStatus() {
   const p = profile.run?.player
   const s = p && stats(p)
@@ -603,7 +622,8 @@ function showStatus() {
     : `<i class="mio-portrait" style="--portrait:url('${art.portrait}')" aria-hidden="true"></i>`
   modal('ミオ', `${p && s ? `<div class="character-head">${portrait}
     <div><strong>Lv.${p.level}</strong><p>経験値 ${p.xp} / ${s.needXp}</p></div></div>
-    <div class="stat-grid"><div>攻撃 <strong>${s.attack}</strong></div><div>防御 <strong>${s.defense}</strong></div></div>` : ''}
+    <div class="stat-grid"><div>攻撃 <strong>${s.attack}</strong></div><div>防御 <strong>${s.defense}</strong></div></div>
+    ${Object.values(p.statuses).some(value => value > 0) ? `<div class="conditions">${statusBadges(p.statuses)}</div>` : ''}` : ''}
     ${title ? `<div class="stat-row"><span>称号</span><strong>${title}</strong></div>` : ''}${gear}
     ${s ? [...s.passives].map(flag => `<p class="muted">${abilityNames[flag]}</p>`).join('') : ''}${resonanceList()}`)
 }
@@ -1356,7 +1376,13 @@ async function command(raw: string) {
       return
     }
     case 'log':
-      if (profile.run) modal('行動履歴', `<ol class="history">${profile.run.log.map(line => `<li>${esc(line)}</li>`).join('')}</ol>`)
+      if (profile.run) {
+        const trapHistory = [...(profile.run.trapHistory ?? [])].reverse()
+        const regular = profile.run.log.filter(line => !trapHistory.some(event => event.text === line))
+        modal('行動履歴', `${trapHistory.length ? `<h3>罠の記録</h3><ol class="history">${trapHistory.map(event =>
+          `<li><small>${event.turn}T</small> ${esc(event.text)}</li>`).join('')}</ol><h3>その他の行動</h3>` : ''}
+          <ol class="history">${regular.map(line => `<li>${esc(line)}</li>`).join('')}</ol>`)
+      }
       return
     case 'enemy': {
       const enemy = profile.run?.floor.enemies.find(value => value.uid === selected)

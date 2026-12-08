@@ -116,6 +116,7 @@ export function start(profile: Profile, seed: number, dungeon: Dungeon = corrido
 }
 
 export function enterFloor(run: Run, preview?: FloorPreview): void {
+  delete run.trapFeedback
   run.floorTurn = 0
   if (!run.identification) {
     const state = startingIdentification(run.dungeon, run.rng)

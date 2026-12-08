@@ -1,3 +1,6 @@
+import type { TrapDef } from '../content/content.ts'
+import type { TrapEvent } from '../core/model.ts'
+
 // 星潮航路の航海BGMをタイトルに残し、港には別の小さなアルペジオを置く。
 const title = [[110, 164.81, 261.63, 329.63], [98, 146.83, 220, 293.66],
   [87.31, 130.81, 207.65, 261.63], [82.41, 123.47, 196, 293.66]]
@@ -16,12 +19,16 @@ export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   dungeon: { name: '迷宮のしじま', scene: 'ダンジョン' },
 }
 const scores = { title, harbor, dungeon }
-type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance'
+type TrapCue = `trap-${TrapDef['effect'] | 'missed' | 'blocked'}`
+type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | TrapCue
 const cues: Record<Cue, number[]> = {
   move: [294], attack: [384, 256], hit: [171, 119], dodge: [494, 370], critical: [622, 830, 1109],
   item: [659, 880], level: [523, 659, 784, 1047],
   appraise: [988, 1319], cleanse: [784, 1047, 1568],
   resonance: [698.46, 1046.5, 1396.91, 1760],
+  'trap-damage': [146.83, 98], 'trap-sleep': [523.25, 415.3, 311.13],
+  'trap-poison': [277.18, 220, 196], 'trap-warp': [392, 659.25, 880], 'trap-drain': [440, 293.66, 185],
+  'trap-missed': [240], 'trap-blocked': [659.25, 987.77],
   floor: [523, 392, 330], return: [392, 523, 659], death: [330, 247, 165], clear: [392, 523, 659, 784, 1047],
 }
 
@@ -86,6 +93,10 @@ export class Soundtrack {
     const volume = cue === 'move' ? 0.018 : combat ? 0.048 : 0.062
     cues[cue].forEach((frequency, index) => this.note(this.effects!, frequency, delay + index * (combat ? 0.025 : 0.065),
       combat ? 0.10 : 0.19, volume, type, combat ? 0.009 : 0.022))
+  }
+
+  playTrap(effect: TrapDef['effect'], outcome: TrapEvent['outcome'], delay = 0) {
+    this.play(`trap-${outcome === 'activated' ? effect : outcome}`, delay)
   }
 
   private phrase(delay = 0) {

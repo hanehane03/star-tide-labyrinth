@@ -1,5 +1,5 @@
 import { balance, corridor, enemies, forgeRules, items, relicRules, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
-import { type Action, type Actor, type Enemy, type Home, type Item, type Outcome, type Point, type Profile, type Run, type Slot, slots } from './model.ts'
+import { type Action, type Actor, type Enemy, type Home, type Item, type Outcome, type Point, type Profile, type Run, type Slot, type TrapEvent, slots } from './model.ts'
 import { capacity, changeGear, enterFloor, hasDungeonClear, removeGear } from './profile.ts'
 import { choose, roll } from './random.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
@@ -15,7 +15,10 @@ import { catalogueDefeat, catalogueFloor, catalogueItem, catalogueTerrain } from
 import { closeJourney, noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
 
-interface TurnEffects { home: Home; combat: CombatEvent[]; refreshed: Map<Actor, Set<Status>>; invincible: boolean }
+interface TurnEffects {
+  home: Home; combat: CombatEvent[]; traps: TrapEvent[]; number: number
+  refreshed: Map<Actor, Set<Status>>; invincible: boolean
+}
 
 export interface PlayerStats { attack: number; defense: number; passives: Set<Ability>; needXp: number }
 export function stats(player: Run['player']): PlayerStats {
@@ -117,7 +120,7 @@ function kill(run: Run, enemy: Enemy, home: Home): void {
 }
 
 function hurtEnemy(run: Run, enemy: Enemy, power: number, turn: TurnEffects,
-  strike: Pick<CombatEvent, 'attacker' | 'melee' | 'critical'> = {}) {
+  strike: Pick<CombatEvent, 'attacker' | 'melee' | 'critical' | 'trap'> = {}) {
   if (strike.attacker?.kind === 'mio' && isNeutralKeeper(run, enemy) && raiseAlarm(run)) {
     say(run, '店主を攻撃した。追徴の衛兵が現れた。')
   }
@@ -128,13 +131,13 @@ function hurtEnemy(run: Run, enemy: Enemy, power: number, turn: TurnEffects,
   if (enemy.hp <= 0) kill(run, enemy, turn.home)
 }
 
+const resistsStatus = (passives: ReadonlySet<Ability>, status: Status) =>
+  (status === 'sleep' && passives.has('lucid')) || (status === 'poison' && passives.has('antidote'))
+
 function grant(run: Run, actor: Actor, status: Status, turns: number, turn: TurnEffects): void {
-  if (actor === run.player) {
-    const passive = stats(run.player).passives
-    if ((status === 'sleep' && passive.has('lucid')) || (status === 'poison' && passive.has('antidote'))) {
-      say(run, statusNames[status] + 'を防いだ。')
-      return
-    }
+  if (actor === run.player && resistsStatus(stats(run.player).passives, status)) {
+    say(run, statusNames[status] + 'を防いだ。')
+    return
   }
   if (turns >= (actor.statuses[status] ?? 0)) {
     actor.statuses[status] = turns
@@ -154,33 +157,67 @@ function warp(run: Run, actor: Actor) {
   if (spots.length) Object.assign(actor, choose(run, spots))
 }
 
-function trigger(run: Run, actor: Actor, turn: TurnEffects) {
-  const { combat } = turn
+function trigger(run: Run, actor: Actor, turn: TurnEffects, cause = '') {
   const trap = run.floor.traps.find(value => same(value, actor))
   if (!trap) return
   const p = run.player
-  const ward = actor === p && stats(p).passives.has('trapward')
-  if (roll(run, 100) >= (ward ? Math.floor(balance.trapChance / 2) : balance.trapChance)) return
-  if (actor === p || run.floor.visible[index(run.floor, actor)]) {
+  const player = actor === p
+  const at = { x: trap.x, y: trap.y }
+  const cell = index(run.floor, at)
+  const notify = player || run.floor.visible[cell] === 1
+  if (notify) {
     trap.shown = true
-    say(run, traps[trap.id].name + 'が作動した。')
+    run.floor.known[cell] = 1
   }
   const def = traps[trap.id]
+  const effect = def.effect
+  const passives = player ? stats(p).passives : undefined
+  const chance = (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? trap.debugChance ?? def.chance : def.chance
+  const result = (outcome: TrapEvent['outcome'], message: string) => {
+    if (!notify) return
+    const name = player ? 'ミオ' : enemies[(actor as Enemy).id].name
+    const event: TrapEvent = { at, id: trap.id, outcome, player, turn: turn.number,
+      text: `${cause}${name}が${def.name}を踏んだ。${message}` }
+    turn.traps.push(event)
+    run.trapHistory = [...(run.trapHistory ?? []).slice(-23), event]
+    if (player) run.trapFeedback = event
+    say(run, event.text)
+  }
+  const rolled = roll(run, 100)
+  if (rolled >= chance) return result('missed', '不発だった。')
+  if (passives?.has('trapward') && rolled >= Math.floor(chance / 2)) {
+    return result('blocked', '遺物の罠よけで作動を防いだ。')
+  }
+  if (passives && (effect === 'sleep' || effect === 'poison') && resistsStatus(passives, effect)) {
+    return result('blocked', `遺物の${statusNames[effect]}耐性で効果を防いだ。`)
+  }
   switch (def.effect) {
     case 'damage':
-      if (actor === p) {
-        if ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && turn.invincible) break
-        const hp = Math.max(1, actor.hp - def.power)
-        if (hp < actor.hp) combat.push({ target: fighter(actor), damage: actor.hp - hp })
-        actor.hp = hp
-      } else hurtEnemy(run, actor as Enemy, def.power, turn)
-      break
+      if (player && turn.invincible) return result('blocked', '無敵モードでダメージを防いだ。')
+      if (!player) {
+        hurtEnemy(run, actor as Enemy, def.power, turn, { trap: true })
+        return result('activated', `発動し、${def.power}ダメージを受けた。`)
+      }
+      const damage = Math.min(def.power, Math.max(0, p.hp - 1))
+      p.hp -= damage
+      if (damage) turn.combat.push({ target: fighter(p), damage, trap: true })
+      return result('activated', damage ? `発動し、${damage}ダメージを受けた。` : '発動したが、HP1で踏みとどまった。')
     case 'sleep':
-    case 'poison': grant(run, actor, def.effect, def.power, turn); break
-    case 'warp': warp(run, actor); break
-    case 'drain':
-      if (actor === p) p.stars = Math.max(0, p.stars - def.power)
-      else grant(run, actor, 'slow', 4, turn)
+    case 'poison':
+      grant(run, actor, def.effect, def.power, turn)
+      return result('activated', `発動し、${statusNames[def.effect]}になった（残り${actor.statuses[def.effect]}ターン）。`)
+    case 'warp':
+      warp(run, actor)
+      return result('activated', same(at, actor) ? '発動したが、転移先がなかった。' : '発動し、別の場所へ転移した。')
+    case 'drain': {
+      if (!player) {
+        grant(run, actor, 'slow', 4, turn)
+        return result('activated', `発動し、鈍足になった（残り${actor.statuses.slow}ターン）。`)
+      }
+      const loss = Math.min(p.stars, def.power)
+      p.stars -= loss
+      return result('activated', `発動し、星力が${loss}減った。`)
+    }
   }
 }
 
@@ -336,7 +373,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     }
     face(run, offset(p, to))
     Object.assign(p, to)
-    trigger(run, p, turn)
+    trigger(run, p, turn, p.statuses.confuse ? '混乱して' : '')
     return true
   }
   if (action.type === 'attack') {
@@ -601,7 +638,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
         const to = add(p, offset(enemy, p))
         if (canStep(floor, p, to) && !occupied(floor, to) && !closedChest(floor, to)) {
           Object.assign(p, to)
-          trigger(run, p, turn)
+          trigger(run, p, turn, '吹き飛ばされて')
         }
         break
       }
@@ -631,7 +668,7 @@ function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, num
   }
 }
 
-export function applyAction(profile: Profile, action: Action, combat: CombatEvent[] = []): boolean {
+export function applyAction(profile: Profile, action: Action, combat: CombatEvent[] = [], traps: TrapEvent[] = []): boolean {
   const run = profile.run
   if (!run) return false
   const p = run.player
@@ -639,7 +676,8 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const depth = run.depth
   const sleeping = (before.sleep ?? 0) > 0
   const secretWasOpen = run.floor.secret?.opened
-  const turn: TurnEffects = { home: profile.home, combat, refreshed: new Map(), invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
+  const turn: TurnEffects = { home: profile.home, combat, traps, number: run.turn + 1, refreshed: new Map(),
+    invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
   if (sleeping && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
   if (profile.run) noteJourney(profile, profile.run)
@@ -682,6 +720,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     if (enemy.hp <= 0) kill(run, enemy, turn.home)
   }
   if (p.hp > 0) tickStatus(run, p, before, turn)
+  if (!sleeping && run.trapFeedback?.turn !== turn.number) delete run.trapFeedback
   if (p.hp > 0) checkTheft()
   sight(run.floor, p)
   catalogueFloor(profile, run)

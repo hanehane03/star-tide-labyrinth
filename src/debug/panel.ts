@@ -122,7 +122,9 @@ function world(profile: Profile) {
   return `${move}${run ? `<h3>出現・設置</h3><p class="muted">座標を空欄にするとミオの隣に配置します。ミオは X ${run.player.x} / Y ${run.player.y}。</p>
     ${form('dungeon-shop-kit', '迷宮の道具屋を試す準備', '<small>売り場の商品前へ移動し、星貨を100以上にします。</small>')}
     ${form('spawn', '敵を出現させる', select('敵', 'id', options(definitions(enemies))) + coordinates)}
-    ${form('trap', '罠を設置する', select('罠', 'id', options(definitions(traps))) + coordinates)}` : ''}
+    ${form('trap', '罠を設置する', select('罠', 'id', options(definitions(traps))) + coordinates +
+      select('罠の発動率', 'chance', options([['', '定義どおり'], ['100', '100％'], ['0', '0％']])) +
+      '<label><input type="checkbox" name="hidden"> 未発見で設置</label>')}` : ''}
     <h3>解放</h3>${unlock('dungeon', dungeons, 'ダンジョン')}${unlock('facility', facilitySites, '施設')}`
 }
 
@@ -174,7 +176,8 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'floor': return { type, id, depth: num('depth'), seed: crypto.getRandomValues(new Uint32Array(1))[0],
       special: (text('special') || undefined) as SpecialFloorId | undefined, secret: values.has('secret') }
     case 'spawn':
-    case 'trap': return { type, id, point: text('x') || text('y') ? { x: num('x'), y: num('y') } : undefined }
+    case 'trap': return { type, id, point: text('x') || text('y') ? { x: num('x'), y: num('y') } : undefined,
+      ...(type === 'trap' && { chance: optional('chance'), hidden: values.has('hidden') }) }
     case 'unlock': return { type, kind: text('kind') === 'facility' ? 'facility' : 'dungeon', id }
   }
 }

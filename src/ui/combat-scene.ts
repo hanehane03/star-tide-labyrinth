@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { enemies } from '../content/content.ts'
+import { enemies, traps } from '../content/content.ts'
 import type { Fighter } from '../core/combat.ts'
 import type { Point } from '../core/model.ts'
 import { offset } from '../world/grid.ts'
@@ -53,6 +53,7 @@ export class CombatScene {
   draw(now: number) {
     const elapsed = now - this.playback.start
     this.effects.clear()
+    this.drawTraps(elapsed)
     for (const { sprite, origin, opacity, frame, texture } of this.actors.values()) {
       sprite.setPosition(origin.x, origin.y).setAlpha(opacity)
       if (sprite.texture.key !== texture || sprite.frame.name !== frame) sprite.setTexture(texture, frame)
@@ -105,5 +106,32 @@ export class CombatScene {
           Math.max(11, Math.min(y, this.height - 11))).setAlpha(Math.min(1, (captionTime - hitAge) / 38))
       }
     })
+  }
+
+  private drawTraps(age: number) {
+    const duration = 240
+    if (age < 0 || age >= duration) return
+    const progress = this.reduced ? 0 : age / duration
+    const palette = { damage: 0xffad75, sleep: 0xbfa9ff, poison: 0xa8ec96, warp: 0x99ebff, drain: 0xe599d9 }
+    for (const event of this.playback.traps) {
+      const { x, y } = this.locate(event.at)
+      if (x <= 0 || x >= this.width || y <= 0 || y >= this.height) continue
+      const effect = traps[event.id].effect
+      const fade = 1 - progress
+      const color = event.outcome === 'blocked' ? 0xa3efdc : event.outcome === 'missed' ? 0xd2c8de : palette[effect]
+      this.effects.fillStyle(color, 0.23 * fade).fillRoundedRect(x - 14, y - 14, 28, 28, 4)
+        .lineStyle(2, color, 0.95 * fade).strokeRoundedRect(x - 14, y - 14, 28, 28, 4)
+      if (event.outcome === 'blocked') this.effects.strokeCircle(x, y, 10)
+      if (event.outcome !== 'activated' || this.reduced) continue
+      const rise = progress * 11
+      if (effect === 'warp') this.effects.strokeCircle(x, y, 6 + progress * 14).strokeCircle(x, y, 3 + progress * 8)
+      else if (effect === 'damage') {
+        this.effects.lineBetween(x - 9, y + 7, x - 3, y - 7 - rise).lineBetween(x + 2, y + 7, x + 8, y - 7 - rise)
+      } else if (effect === 'drain') {
+        this.effects.lineBetween(x - 14 + rise, y, x - 4 + rise, y).lineBetween(x + 14 - rise, y, x + 4 - rise, y)
+      } else {
+        for (const dx of [-7, 0, 7]) this.effects.strokeCircle(x + dx, y - rise + Math.abs(dx) / 3, effect === 'sleep' ? 2 : 3)
+      }
+    }
   }
 }
