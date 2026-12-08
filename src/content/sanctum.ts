@@ -2,7 +2,7 @@ import type { Dungeon, Relic } from './content.ts'
 
 export const drownedSanctum = {
   id: 'drowned-sanctum', name: '深星の聖域', floors: 50, carry: true, identified: false, identification: 'partial',
-  boss: false, unlockAfter: 'moon-maze', specialFloors: ['treasure', 'lair', 'spring', 'rest', 'phantom'],
+  boss: false, unlockAfter: 'moon-maze', specialFloors: ['treasure', 'lair', 'spring', 'rest', 'phantom', 'tidepool', 'erosion'],
   music: 'drowned',
 } as const satisfies Dungeon
 

@@ -1,7 +1,7 @@
 import { balance, enemies, enemyList, items, trapList, type EnemyDef } from '../content/content.ts'
 import type { Enemy, Floor, Item, Point, Room, Run } from '../core/model.ts'
 import { choose, roll, weighted } from '../core/random.ts'
-import { markFoundRelic } from '../core/relic-state.ts'
+import { markFoundRelic, startingIdentification } from '../core/relic-state.ts'
 import { placeDungeonShop } from '../core/dungeon-shop.ts'
 import { placeSpecial, type FloorPreview } from './special.ts'
 import { dungeonLayout } from '../content/dungeon-layouts.ts'
@@ -162,11 +162,25 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
   // Reserve vital supplies outside the shop, using a separate random stream.
   for (let i = candidates.length - 1; i >= 0; i--) {
     const { at } = candidates[i]
-    if ((floor.shop && inRoom(floor.shop.room, at)) || occupied(floor, at) || closedChest(floor, at)) candidates.splice(i, 1)
+    if ((floor.shop && inRoom(floor.shop.room, at)) || occupied(floor, at) || closedChest(floor, at) ||
+      floor.ground.some(pile => same(pile, at))) candidates.splice(i, 1)
   }
   const extras = { rng: (run.rng ^ 0x0ef64ae5) >>> 0 }
   placeLoot(reserved, supplies, extras)
   placeLoot(tuning.loot.bonusDraws, loot, extras)
-  if (tuning.terrain.pools > 0) floodRooms(floor, tuning.terrain.pools, { rng: (run.rng ^ 0xbae51058) >>> 0 })
+  const kind = floor.special?.id
+  const pools = kind === 'tidepool' ? tuning.special.tidePools : tuning.terrain.pools
+  if (pools > 0) floodRooms(floor, pools, { rng: (run.rng ^ 0xbae51058) >>> 0 })
+  if (kind === 'veil' || kind === 'erosion') {
+    const shopStock = new Set(floor.shop?.stock.map(value => value.uid))
+    const relics = [...floor.ground, ...floor.chests].flatMap(pile =>
+      pile.item && items[pile.item.id].kind === 'relic' && !shopStock.has(pile.item.uid) ? [pile.item] : [])
+    if (kind === 'veil') {
+      run.identification ??= startingIdentification({ ...run.dungeon, identification: 'none' }, run.rng)
+      for (const value of relics) if (!run.identification!.known.includes(value.id)) value.unidentified = true
+    } else {
+      for (const value of relics.filter(value => !value.eroded).slice(0, 2)) value.eroded = true
+    }
+  }
   return floor
 }

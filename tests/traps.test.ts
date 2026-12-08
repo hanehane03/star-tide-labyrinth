@@ -32,7 +32,7 @@ function fixture(id: string, seed = 17, debug = false) {
 }
 
 test('既存の5種類は個別の発動率で処理し、発動結果・踏んだマス・ダメージを通知する', () => {
-  for (const def of trapList) {
+  for (const def of trapList.filter(value => !('atlas' in value))) {
     const { run, player, to, combat, events, step } = fixture(def.id)
     assert.equal(def.chance, 66)
     assert.ok(step())
@@ -55,6 +55,31 @@ test('既存の5種類は個別の発動率で処理し、発動結果・踏ん�
       case 'warp': assert.ok(!same(player, to)); break
       case 'drain': assert.equal(player.stars, player.maxStars - 16); break
     }
+  }
+})
+
+test('追加の4種の罠は装備・混乱・出現・落とし物を更新し、履歴を保存する', () => {
+  for (const id of ['rust-bed', 'mist-rune', 'calling-bell', 'spill-rune']) {
+    const { profile, run, player, to, events, step } = fixture(id)
+    run.floor.ground = []
+    run.floor.rooms.push({ x: 7, y: 7, w: 3, h: 3 })
+    const relic = item(++run.serial, 'flint', 3)
+    player.inventory.push(relic)
+    player.gear.attack = relic.uid
+    player.inventory.push({ ...item(++run.serial, 'mirror'), locked: true })
+    assert.ok(step())
+    assert.equal(events[0].outcome, 'activated')
+    if (id === 'rust-bed') assert.equal(relic.upgrade, 2)
+    if (id === 'mist-rune') assert.equal(player.statuses.confuse, 3)
+    if (id === 'calling-bell') assert.equal(run.floor.enemies.length, 1)
+    if (id === 'spill-rune') {
+      assert.equal(run.floor.ground.length, 1)
+      assert.ok(!player.inventory.some(value => value.uid === run.floor.ground[0].item?.uid))
+      assert.ok(player.inventory.includes(relic))
+      assert.ok(player.inventory.some(value => value.locked))
+      assert.ok(!same(run.floor.ground[0], to))
+    }
+    assert.equal(decode(structuredClone(profile)).run?.trapHistory?.at(-1)?.id, id)
   }
 })
 

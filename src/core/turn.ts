@@ -117,6 +117,7 @@ function kill(run: Run, enemy: Enemy, turn: TurnEffects): void {
   if (passives.has('leech')) heal(run, 3)
   for (const { effect } of equippedResonances(p.inventory, p.gear, run)) {
     if (effect.kind === 'on-kill') heal(run, effect.hp)
+    if (effect.kind === 'kill-stars' && turn.number % effect.every === 0) p.stars = Math.min(p.maxStars, p.stars + effect.stars)
   }
   if (enemy.stolen || roll(run, 100) < gold.enemyChance) {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, gold: enemy.stolen + gold.enemyBase + roll(run, gold.enemyRandom) })
@@ -175,7 +176,12 @@ function warp(run: Run, actor: Actor) {
     ({ x: x + n % w, y: y + Math.floor(n / w) })))
     .filter(p => vacant(floor, p) && !same(p, run.player) && distance(p, actor) > 3 &&
       !floor.traps.some(trap => same(trap, p)))
-  if (spots.length) Object.assign(actor, choose(run, spots))
+  if (spots.length) {
+    Object.assign(actor, choose(run, spots))
+    if (actor === run.player) for (const { effect } of equippedResonances(run.player.inventory, run.player.gear, run)) {
+      if (effect.kind === 'on-warp') heal(run, effect.hp)
+    }
+  }
 }
 
 function trigger(run: Run, actor: Actor, turn: TurnEffects, cause = '') {
@@ -228,6 +234,7 @@ function trigger(run: Run, actor: Actor, turn: TurnEffects, cause = '') {
       return result('activated', damage ? `発動し、${damage}ダメージを受けた。` : '発動したが、HP1で踏みとどまった。')
     case 'sleep':
     case 'poison':
+    case 'confuse':
       grant(run, actor, def.effect, def.power, turn)
       return result('activated', `発動し、${statusNames[def.effect]}になった（残り${actor.statuses[def.effect]}ターン）。`)
     case 'warp':
@@ -241,6 +248,49 @@ function trigger(run: Run, actor: Actor, turn: TurnEffects, cause = '') {
       const loss = Math.min(p.stars, def.power)
       p.stars -= loss
       return result('activated', `発動し、星力が${loss}減った。`)
+    }
+    case 'rust': {
+      if (!player) {
+        grant(run, actor, 'slow', 3, turn)
+        return result('activated', '錆がまとわりつき、鈍足になった。')
+      }
+      const worn = p.inventory.filter(value => Object.values(p.gear).includes(value.uid) &&
+        items[value.id].kind === 'relic' && value.upgrade > forgeRules.minUpgrade)
+      if (!worn.length) return result('activated', '劣化する装備がなかった。')
+      const target = choose(run, worn)
+      target.upgrade = Math.max(forgeRules.minUpgrade, target.upgrade - def.power)
+      return result('activated', `発動し、${relicName(run, target)}が劣化した。`)
+    }
+    case 'summon': {
+      const pool = enemyPool(run, turn.tuning.enemies.weights)
+      const places = run.floor.rooms.flatMap(room => Array.from({ length: room.w * room.h }, (_, n) =>
+        ({ x: room.x + n % room.w, y: room.y + Math.floor(n / room.w) })))
+        .filter(at => distance(at, p) >= 3 && distance(at, actor) <= 5 && vacant(run.floor, at) &&
+          (!run.floor.shop || !inRoom(run.floor.shop.room, at)))
+      if (!pool.length || !places.length) return result('activated', '呼び寄せられる魔物がいなかった。')
+      for (let i = 0; i < def.power && places.length; i++) {
+        const at = places.splice(roll(run, places.length), 1)[0]
+        run.floor.enemies.push(spawnEnemy(run, at, weighted(run, pool).id))
+      }
+      return result('activated', '鐘に引き寄せられた魔物が現れた。')
+    }
+    case 'scatter': {
+      if (!player) {
+        grant(run, actor, 'slow', 2, turn)
+        return result('activated', '足元を取られ、鈍足になった。')
+      }
+      const packed = p.inventory.filter(value => !value.locked && !Object.values(p.gear).includes(value.uid) &&
+        unpaidPrice(run, value.uid) === undefined)
+      const places = directions.map(dir => add(p, dir)).filter(at => canStep(run.floor, p, at) &&
+        vacant(run.floor, at) && !run.floor.ground.some(pile => same(pile, at)))
+      if (!packed.length || !places.length) return result('activated', '周囲に散らばる道具はなかった。')
+      for (let i = 0; i < def.power && packed.length && places.length; i++) {
+        const [value] = packed.splice(roll(run, packed.length), 1)
+        const [at] = places.splice(roll(run, places.length), 1)
+        takeAway(run, value.uid)
+        run.floor.ground.push({ ...at, item: value })
+      }
+      return result('activated', '手荷物が周囲に散らばった。')
     }
   }
 }
@@ -406,8 +456,9 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       const equipped = p.inventory.find(value => value.uid === p.gear.bag)
       const bag = equipped && items[equipped.id]
       const floating = bag?.kind === 'bag' && bag.floatLimit !== undefined && p.inventory.length <= bag.floatLimit
-      if (p.stars > 0 && turn.tuning.terrain.waterCost && !floating && !stats(p).passives.has('wade')) {
-        const loss = Math.min(p.stars, turn.tuning.terrain.waterCost)
+      const waterCost = floor.special?.id === 'tidepool' ? turn.tuning.special.tideCost : turn.tuning.terrain.waterCost
+      if (p.stars > 0 && waterCost && !floating && !stats(p).passives.has('wade')) {
+        const loss = Math.min(p.stars, waterCost)
         p.stars -= loss
         say(run, `浅瀬で星力が ${loss} 減った。`)
       }
@@ -586,8 +637,14 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       held.charges--
       if (!held.charges) takeAway(run, held.uid)
       if (enemy) {
-        hurtEnemy(run, enemy, def.effect.power + (stats(p).passives.has('focus') ? 4 : 0), turn, { attacker: fighter(p) })
+        const modifiers = equippedResonances(p.inventory, p.gear, run)
+        const bonus = modifiers.reduce((total, { effect }) =>
+          total + (effect.kind === 'long-shot' && distance(p, enemy) >= effect.distance ? effect.damage : 0), 0)
+        hurtEnemy(run, enemy, def.effect.power + (stats(p).passives.has('focus') ? 4 : 0) + bonus, turn, { attacker: fighter(p) })
         if (def.effect.status && enemy.hp > 0) grant(run, enemy, def.effect.status, 5, turn)
+        if (enemy.hp > 0) for (const { effect } of modifiers) {
+          if (effect.kind === 'shot-slow' && turn.number % effect.every === 0) grant(run, enemy, 'slow', effect.turns, turn)
+        }
       } else say(run, '星弾は闇に消えた。')
     } else {
       takeAway(run, held.uid)

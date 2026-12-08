@@ -28,7 +28,7 @@ export const abilityNames: Record<Ability, string> = {
 type Loot = { id: string; name: string; art: number; min: number; weight: number; onlyIn?: string }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
-  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt'
+  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt' | 'craftArt'
 }
 export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' }
 export type Bag = Loot & { kind: 'bag'; capacity: number; floatLimit?: number; atlas?: 'depthsArt' }
@@ -69,6 +69,9 @@ export const relics = [
   undertowSigil,
   { ...relic('undertide-comb', '隠潮の櫛', 1, 18, 5, [1, 2], 'mender', '波織りの古クラゲが抱えていた真珠の櫛。濁った潮を敵へ返す。',
     { type: 'status', status: 'poison', power: 6, target: 'area' }, 0, 2), atlas: 'depthsArt', onlyIn: drownedSanctum.id },
+  { ...relic('forge-spindle', '貫星の紡ぎ針', 0, 1, 2, [3, 0], 'sever', '星火を針に通し、遠くの星を導く。狙った敵の動きを止めやすい。',
+    { type: 'status', status: 'slow', power: 6, target: 'enemy' }, 0, 3), atlas: 'craftArt' },
+  { ...relic('forge-mariner', '白潮の航針', 1, 1, 2, [1, 3], 'scout', '鏡を羅針盤に収めると、進むべき道が光る。', { type: 'reveal' }, 0, 4), atlas: 'craftArt' },
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -115,7 +118,11 @@ export const forgeRules = {
   normalCost: 2, specialCost: 3, maxExpansion: 2,
   crucible: 'forge-crucible', socketStone: 'forge-slot',
 } as const
-export const forgeRecipes = [{ pair: ['lantern', 'lens'], result: 'dream-beacon' }] as const
+export const forgeRecipes = [
+  { pair: ['lantern', 'lens'], result: 'dream-beacon' },
+  { pair: ['wake-needle', 'flint'], result: 'forge-spindle' },
+  { pair: ['compass', 'mirror'], result: 'forge-mariner' },
+] as const
 export const relicRules = {
   erosionDepth: 2, erosionChance: 5, workshopCleanse: 2, partialDivisor: 2,
   appraisal: 'appraisal', purification: 'purification',
@@ -159,13 +166,20 @@ const bossEnemies: EnemyDef[] = [
 ]
 export const enemies: Record<string, EnemyDef> = Object.fromEntries([...enemyList, ...shopEnemies, ...bossEnemies].map(def => [def.id, def]))
 
-export type TrapDef = Loot & { effect: 'damage' | 'sleep' | 'poison' | 'warp' | 'drain'; power: number; chance: number }
+export type TrapDef = Loot & {
+  effect: 'damage' | 'sleep' | 'poison' | 'warp' | 'drain' | 'rust' | 'confuse' | 'summon' | 'scatter'
+  power: number; chance: number; atlas?: 'trapArt'
+}
 export const trapList = [
   { id: 'spike', name: '古びた針床', art: 8, min: 1, weight: 12, effect: 'damage', power: 7, chance: 66 },
   { id: 'lull', name: 'まどろみの印', art: 9, min: 2, weight: 10, effect: 'sleep', power: 4, chance: 66 },
   { id: 'venom', name: '青毒の噴気孔', art: 10, min: 2, weight: 10, effect: 'poison', power: 5, chance: 66 },
   { id: 'shift', name: '転移紋', art: 11, min: 3, weight: 8, effect: 'warp', power: 0, chance: 66 },
   { id: 'hunger', name: '星喰いの印', art: 12, min: 4, weight: 8, effect: 'drain', power: 16, chance: 66 },
+  { id: 'rust-bed', name: '錆潮の床', art: 0, min: 7, weight: 4, effect: 'rust', power: 1, chance: 55, atlas: 'trapArt' },
+  { id: 'mist-rune', name: '迷霧の印', art: 1, min: 4, weight: 6, effect: 'confuse', power: 3, chance: 55, atlas: 'trapArt' },
+  { id: 'calling-bell', name: '招潮の鐘', art: 2, min: 8, weight: 4, effect: 'summon', power: 1, chance: 50, atlas: 'trapArt' },
+  { id: 'spill-rune', name: '散荷の印', art: 3, min: 5, weight: 4, effect: 'scatter', power: 1, chance: 55, atlas: 'trapArt' },
 ] satisfies TrapDef[]
 export const traps: Record<string, TrapDef> = Object.fromEntries(trapList.map(def => [def.id, def]))
 
@@ -186,12 +200,12 @@ export const corridor: Dungeon = {
 export const blueRuins: Dungeon = {
   id: 'blue-ruins', name: '蒼潮の遺跡', floors: 30, carry: true, identified: false, identification: 'partial', boss: false,
   unlockAfter: corridor.id,
-  specialFloors: ['treasure', 'spring', 'lair', 'forge', 'phantom'],
+  specialFloors: ['treasure', 'spring', 'lair', 'forge', 'phantom', 'veil', 'mimics'],
 }
 export const moonMaze: Dungeon = {
   id: 'moon-maze', name: '月影の迷宮', floors: 30, carry: false, identified: false, identification: 'none', boss: false,
   unlockAfter: blueRuins.id,
-  specialFloors: ['treasure', 'rest', 'lair', 'forge', 'phantom'],
+  specialFloors: ['treasure', 'rest', 'lair', 'forge', 'phantom', 'veil', 'erosion', 'mimics'],
 }
 export const astralSanctum: Dungeon = {
   id: 'astral-sanctum', name: '星環の祭殿', floors: 1, carry: true, identified: true, identification: 'all', boss: true,

@@ -1,5 +1,5 @@
 import './panel.css'
-import { abilityNames, balance, dungeons, enemies, forgeRules, items, statusNames, traps, type ItemDef } from '../content/content.ts'
+import { abilityNames, balance, dungeons, enemies, forgeRecipes, forgeRules, items, statusNames, traps, type ItemDef } from '../content/content.ts'
 import type { Item, Profile } from '../core/model.ts'
 import { facilitySites } from '../world/harbor.ts'
 import { debugDungeons, debugItems, debugLimit, type DebugAction } from './actions.ts'
@@ -140,7 +140,10 @@ export function debugView(profile: Profile, panel: Panel, message = '', selected
       `<p>遺物を受け取ったら、手荷物から各枠に装備できます。</p>${resonances.map(entry =>
         form('resonance-kit', '検証用の遺物を入手', `<h3>${entry.name}</h3>
           <span>${entry.relics.map(id => items[id].name).join(' ＋ ')}</span>
-          <p>${describeResonance(entry)}</p><input type="hidden" name="id" value="${entry.id}">`)).join('')}` :
+          <p>${describeResonance(entry)}</p><input type="hidden" name="id" value="${entry.id}">`)).join('')}
+        <h3>特殊合成</h3>${forgeRecipes.map(recipe => form('forge-kit', '素材を入手',
+          `<span>${recipe.pair.map(id => items[id].name).join(' ＋ ')} → ${items[recipe.result].name}</span>
+          <input type="hidden" name="id" value="${recipe.result}">`)).join('')}` :
       panel === 'records' ? form('codex-sample', '図鑑の見本を記録', '<small>遺物・道具・敵・罠・共鳴・地形の閲覧を試せます。</small>') +
         form('achievement-sample', '実績と冒険記録の見本を作る', '<small>途中帰還・死亡の履歴と称号を確認できます。</small>') :
       `<p>この枠はデバッグ専用です。</p><div class="debug-stack">${button('通常プレイに戻る', 'debug-exit', 'primary')}
@@ -161,7 +164,8 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'currency': return { type, currency: text('currency') === 'gold' ? 'gold' : 'shards',
       operation: text('operation') === 'set' ? 'set' : 'add', amount: num('amount') }
     case 'give': return { type, id, amount: num('amount'), where: text('where') === 'warehouse' ? 'warehouse' : 'carry' }
-    case 'resonance-kit': return { type, id }
+    case 'resonance-kit':
+    case 'forge-kit': return { type, id }
     case 'harbor-shop-kit':
     case 'codex-sample':
     case 'achievement-sample':

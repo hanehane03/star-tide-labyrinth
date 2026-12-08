@@ -204,3 +204,29 @@ One square transparent RPG resonance-discovery sigil for Star Tide Labyrinth. Us
 `flare-salt.png`
 
 > Single transparent original game inventory icon '潮照らしの灯塩' as hard edged pixel art for Japanese top-down fantasy dungeon. An open palm-sized dark blue triangular packet of golden-white glowing grains and a short coral tie; a few immediately adjacent sharp glints with no background. Strong chunky square clusters, tilted oblique view with top-left light, readable at 26px, isolated centered wide margins, no text, no floor/no cast shadow.
+
+## 特殊合成と罠（v0.8.4）
+
++`forge-spindle.png`
+
+> One isolated crisp hard-edged alpha transparent pixel art collectible icon for original retro Japanese star-tide fantasy game, '貫星の紡ぎ針'. A narrow gold star-metal threading spindle, streaked turquoise groove and a tiny fin, diagonal clear silhouette, wrapped one loop of bright crimson ribbon. Tiny 2D top-down oblique 26px inventory sprite, chunky square pixel clusters, top-left lighting, centered wide margins, no shadow, no text or background.
+
+`forge-mariner.png`
+
+> One crisp original isolated alpha transparent pixel art relic icon '白潮の航針', hexagonal pale ocean-silver compass with nacre face, midnight violet line around it, one bright chartreuse triangular needle, a ring of two wave motifs. Chunky square pixel clusters hand-placed, top-left 2D game lighting, oblique orthographic, readable at 26px. Centered with clear margins, no characters, no writing, no floor or shadow.
+
+`trap-rust.png`
+
+> One crisp isolated alpha transparent pixel art dungeon trap decal, top-down 32px game tileset. Design is a short three pronged dark rusty iron comb over an orange scar, ominous orange angular etch marks and chipped oxide style, clear high contrast against blue stone floor. Hand-pixeled opaque chunky blocks, centered, no floor tile square, no text, no cast shadow.
+
+`trap-haze.png`
+
+> One crisp alpha transparent original tile trap decal for top down pixel-art game. A curled large deep lavender crescent carved in the shape of two intersecting spirals, one bright lilac dot, smoky purple outline, hint of confusion. Centered strong opaque crisp square clusters and translucent only outside the mark, target 32px square, no background floor square or words.
+
+`trap-call.png`
+
+> One crisp alpha transparent game tile trap decal for retro pixel art Japanese star tide dungeon. A bright amber glyph in the shape of an antique gong encircled by two close radiating angular rings, in bronze and pale yellow. Skinny areas still read at 32 pixels, top-down, centered hand-pixel square clusters, no floor or square frame, no characters or text.
+
+`trap-spill.png`
+
+> One isolated alpha-transparent 2D crisp pixel art game trap mark for a dungeon floor. Diagonal dark teal open traveling satchel outline with three small bright coral squares spilling out, central teal glyph spare but clearly contrasting, no actual floor tile or outer border, centered top-down orthographic 32px square decal, hand-pixellated chunky clusters, no text.

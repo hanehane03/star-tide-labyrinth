@@ -39,6 +39,8 @@ const cues: Record<Cue, number[]> = {
   'boss-warning': [196, 293.66, 440],
   'trap-damage': [146.83, 98], 'trap-sleep': [523.25, 415.3, 311.13],
   'trap-poison': [277.18, 220, 196], 'trap-warp': [392, 659.25, 880], 'trap-drain': [440, 293.66, 185],
+  'trap-rust': [164.81, 138.59], 'trap-confuse': [349.23, 466.16, 293.66],
+  'trap-summon': [220, 293.66, 220], 'trap-scatter': [523.25, 392, 587.33],
   'trap-missed': [240], 'trap-blocked': [659.25, 987.77],
   floor: [523, 392, 330], return: [392, 523, 659], death: [330, 247, 165], clear: [392, 523, 659, 784, 1047],
 }

@@ -38,6 +38,16 @@ function setSpecial(run: Generation, floor: Floor, id: SpecialFloorId, random: {
     const at = places.filter(at => distance(at, floor.start) >= 4)
     if (!at.length) return
     treasure(choose(random, at), id === 'forge' ? forgeRules.crucible : 'astrolabe')
+  } else if (id === 'veil' || id === 'erosion' || id === 'tidepool') {
+    const supply = id === 'veil' ? 'appraisal' : id === 'erosion' ? 'purification' : 'flare-salt'
+    const at = places.slice().sort((a, b) => distance(a, floor.start) - distance(b, floor.start))[0]
+    if (at) floor.ground.push({ ...at, item: item(++run.serial, supply) })
+  } else if (id === 'mimics') {
+    const candidates = places.filter(at => distance(at, floor.start) >= 4)
+    for (let i = 0; candidates.length && i < tuning.special.mimics; i++) {
+      const at = candidates.splice(roll(random, candidates.length), 1)[0]
+      floor.enemies.push(spawnEnemy(run, at, 'mimic'))
+    }
   }
   floor.special = { id }
 }

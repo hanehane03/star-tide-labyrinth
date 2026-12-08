@@ -36,7 +36,7 @@ class DungeonScene extends Phaser.Scene {
 
   preload() {
     for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'bossArt', 'tideFoes', 'tideLoot',
-      'sanctumArt', 'depthsArt', 'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
+      'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
   }
@@ -114,7 +114,7 @@ class DungeonScene extends Phaser.Scene {
         const pattern = Math.abs((p.x * 17 + p.y * 11) % 7)
         const frame = !floor.tiles[k] ? 1 : run.depth >= 6 ? (pattern === 0 ? 2 : 3) : pattern < 2 ? 2 : 0
         const tint = shopInside(run, p) ? (shopWanted(run) ? 0xc87d80 : 0xe5c79e) : specialTint
-        if (floodedTiles) {
+        if (floodedTiles || floor.tiles[k] === shallowWater) {
           const frame = floor.tiles[k] === shallowWater ? 2 : floor.tiles[k] ? 0 : 1
           paint(p, 'sanctumArt', frame, bright ? tint : 0x4b5569)
         } else if (floor.tiles[k] && dungeonTile !== undefined) paint(p, 'dungeonTiles', dungeonTile, bright ? tint : 0x4b5569)
@@ -136,7 +136,10 @@ class DungeonScene extends Phaser.Scene {
     if (floor.special && !floor.special.spent && (floor.special.id === 'spring' || floor.special.id === 'rest') && known(floor.start)) {
       paint(floor.start, 'tiles', 7, specialTint).setAlpha(visible(floor.start) ? 0.65 : 0.3)
     }
-    for (const trap of floor.traps) if (trap.shown && known(trap)) paint(trap, 'tiles', traps[trap.id].art, visible(trap) ? undefined : 0x686287)
+    for (const trap of floor.traps) if (trap.shown && known(trap)) {
+      const def = traps[trap.id]
+      paint(trap, def.atlas ?? 'tiles', def.art, visible(trap) ? undefined : 0x686287)
+    }
     for (const chest of floor.chests) if (walkable(floor, chest) && visible(chest)) paint(chest, 'tiles', 6)
     const drawn = new Set<number>()
     const priorities = [...floor.ground].sort((a, b) => Number(!!b.item) - Number(!!a.item))

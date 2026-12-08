@@ -1,10 +1,10 @@
-import { abilityNames, balance, dungeons, enemies, forgeRules, items, statusNames, traps, type Ability, type Dungeon, type Status } from '../content/content.ts'
+import { abilityNames, balance, dungeons, enemies, forgeRecipes, forgeRules, items, statusNames, traps, type Ability, type Dungeon, type Status } from '../content/content.ts'
 import type { Item, Point, Profile, Run } from '../core/model.ts'
 import { capacity, enterFloor, start } from '../core/profile.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, directions, same, sight } from '../world/grid.ts'
 import { facilitySites } from '../world/harbor.ts'
-import { revealRelic, startingIdentification } from '../core/relic-state.ts'
+import { bound, revealRelic, startingIdentification } from '../core/relic-state.ts'
 import { resonances } from '../content/resonances.ts'
 import { placeDungeonShop, unpaidPrice } from '../core/dungeon-shop.ts'
 import { specialFloors } from '../content/special-floors.ts'
@@ -27,6 +27,7 @@ export type DebugAction =
   | { type: 'currency'; currency: 'shards' | 'gold'; operation: 'add' | 'set'; amount: number }
   | { type: 'give'; id: string; amount: number; where: 'carry' | 'warehouse' }
   | { type: 'resonance-kit'; id: string }
+  | { type: 'forge-kit'; id: string }
   | { type: 'harbor-shop-kit' }
   | { type: 'dungeon-shop-kit' }
   | { type: 'codex-sample' }
@@ -90,14 +91,21 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       if (run) run.serial = serial
       return
     }
-    case 'resonance-kit': {
-      const recipe = resonances.find(entry => entry.id === action.id)
-      if (!recipe) return '共鳴の組み合わせを確認してください。'
-      const wanted = recipe.relics.filter(id => !held.some(entry => entry.id === id && !entry.unidentified))
-      if (held.length + wanted.length > capacity(held, player?.gear ?? profile.home.gear)) return '手荷物の空きを作ってください。'
+    case 'resonance-kit':
+    case 'forge-kit': {
+      const gear = player?.gear ?? profile.home.gear
+      const crafting = action.type === 'forge-kit'
+      const recipe = crafting ? forgeRecipes.find(entry => entry.result === action.id)?.pair
+        : resonances.find(entry => entry.id === action.id)?.relics
+      if (!recipe) return '組み合わせを確認してください。'
+      const needs = crafting && run ? [...recipe, forgeRules.crucible] : recipe
+      const wanted = needs.filter(id => !held.some(entry => entry.id === id && !entry.unidentified &&
+        (!crafting || (!entry.locked && !bound(gear, entry)))))
+      if (held.length + wanted.length > capacity(held, gear)) return '手荷物の空きを作ってください。'
       const serial = run?.serial ?? Math.max(0, ...debugItems(profile).map(value => value.uid))
       if (!within(serial + wanted.length, 0, Number.MAX_SAFE_INTEGER)) return '個体番号の上限に達しています。'
       for (const id of wanted) applyDebug(profile, { type: 'give', id, amount: 1, where: 'carry' })
+      if (crafting && !run) profile.home.shards = Math.max(profile.home.shards, forgeRules.specialCost)
       return
     }
     case 'harbor-shop-kit': {

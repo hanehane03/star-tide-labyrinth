@@ -17,6 +17,7 @@ export type FloorBalance = {
   special: {
     minDepth: number; chance: number; secretChance: number; weights: Readonly<Partial<Record<SpecialFloorId, number>>>
     lairExtra: number; starRecovery: number; restRecovery: number; secretRelicChance: number
+    tidePools: number; tideCost: number; mimics: number
   }
   progression: { xpBase: number; xpGrowth: number; levelCap: number; hpGrowth: number }
   recovery: { hpEvery: number; hpBase: number; hpLevelStep: number; menderBonus: number }
@@ -40,7 +41,7 @@ export const defaultFloorBalance: FloorBalance = {
   drops: { normal: 26, scavenging: 52, normalByEnemy: {}, scavengingByEnemy: {} },
   traps: { initial: 3, depthStep: 3, activationById: {}, weights: {} },
   special: { minDepth: 3, chance: 12, secretChance: 9, weights: {},
-    lairExtra: 4, starRecovery: 32, restRecovery: 20, secretRelicChance: 12 },
+    lairExtra: 4, starRecovery: 32, restRecovery: 20, secretRelicChance: 12, tidePools: 4, tideCost: 1, mimics: 3 },
   progression: { xpBase: 9, xpGrowth: 6, levelCap: 99, hpGrowth: 5 },
   recovery: { hpEvery: 6, hpBase: 1, hpLevelStep: 4, menderBonus: 2 },
   hunger: { every: 10, cost: 1, rationIntervalMultiplier: 2, emptyDamage: 1, enemyDrain: 9 },

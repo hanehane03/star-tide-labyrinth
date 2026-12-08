@@ -17,7 +17,9 @@ function entry(title: string, body: string, image = '', summary = '') {
 
 const category = (def: Relic) => def.attack === def.defense ? '能力向き' : def.attack > def.defense ? '攻撃向き' : '防御向き'
 const trapHints = { damage: '踏むと傷を負う。', sleep: '眠りで行動できなくなる。', poison: '毒で時間とともにHPを失う。',
-  warp: '離れた部屋へ転移する。', drain: '残りの星力を奪う。' } as const
+  warp: '離れた部屋へ転移する。', drain: '残りの星力を奪う。', rust: '装備した遺物を劣化させる。',
+  confuse: '移動がままならなくなる。', summon: '近くへ魔物を呼び寄せる。',
+  scatter: '装備・保護していない手荷物が周囲に散らばる。' } as const
 const enemyAbilities: Record<NonNullable<EnemyDef['trait']>, string> = {
   guard: '硬い殻でダメージを抑える',
   fast: 'ときどき2回行動する',
@@ -88,7 +90,7 @@ export function archiveView(home: Home, tab: ArchiveTab) {
     content = Object.values(items).filter((def): def is Bag | Supply => def.kind !== 'relic' && !!book.items[def.id]).map(def =>
       entry(def.name, `<p>${def.kind === 'supply' ? def.label : `収納上限 ${def.capacity} 枠${def.floatLimit ? `。手荷物が${def.floatLimit}個以下なら浅瀬で星力を消費しない。` : ''}`}</p>`, itemIcon(def), `入手 ${book.items[def.id].count}`)).join('')
   } else {
-    content = book.traps.map(id => entry(traps[id].name, `<p>${trapHints[traps[id].effect]}</p>`, icon('tiles', traps[id].art))).join('')
+    content = book.traps.map(id => entry(traps[id].name, `<p>${trapHints[traps[id].effect]}</p>`, icon(traps[id].atlas ?? 'tiles', traps[id].art))).join('')
     content += book.terrain.map((id: TerrainId) => entry(terrain[id][0], `<p>${terrain[id][1]}</p>`)).join('')
     content += (home.exploration?.floors ?? []).map(id => entry(specialFloors[id].name, `<p>${specialFloors[id].hint}</p>`)).join('')
     if (home.exploration?.secretRooms) content += `<p>隠し部屋の発見 ${home.exploration.secretRooms} 回</p>`
