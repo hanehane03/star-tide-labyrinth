@@ -1776,6 +1776,40 @@ try {
     await context.close()
     console.log('390×844 無限回廊120F・定期帰還・限定遺物・最高階記録と再開')
   }
+  if (process.env.LABYRINTH_STRESS) {
+    const { page, context } = await open(320, 640)
+    await depart(page)
+    await readyBoard(page)
+    const row = await read(page)
+    row.current.run.floor.enemies = []
+    row.current.run.floor.traps = []
+    row.current.run.floor.rooms = []
+    await replaceSave(page, row)
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('HeapProfiler.collectGarbage')
+    const before = (await cdp.send('Runtime.getHeapUsage')).usedSize
+    const samples = []
+    const wait = page.getByRole('button', { name: '足踏み', exact: true })
+    for (let t = 1; t <= 120; t++) {
+      const start = performance.now()
+      await wait.tap()
+      await turn(page, t)
+      samples.push(performance.now() - start)
+    }
+    await cdp.send('HeapProfiler.collectGarbage')
+    const after = (await cdp.send('Runtime.getHeapUsage')).usedSize
+    await cdp.detach()
+    await page.reload()
+    await readyBoard(page)
+    await turn(page, 120)
+    assert.equal((await read(page)).current.run.turn, 120)
+    assert.ok((await read(page)).current.run.log.length <= 12)
+    await context.close()
+    samples.sort((a, b) => a - b)
+    console.log('320×640 120ターン連続入力と再開', JSON.stringify({
+      turnP95Ms: Math.round(samples[Math.floor(samples.length * 0.95)]), heapBefore: before, heapAfter: after,
+    }))
+  }
   if (process.env.LABYRINTH_LEGACY_SAVE) {
     const { page, context } = await open(390, 844)
     const legacy = JSON.parse(readFileSync(process.env.LABYRINTH_LEGACY_SAVE, 'utf8'))

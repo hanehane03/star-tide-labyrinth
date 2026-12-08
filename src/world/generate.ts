@@ -146,7 +146,7 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
   for (let i = 0; i < gold.floorPiles; i++) {
     const at = next()
     if (!at) break
-    floor.ground.push({ ...at, gold: gold.floorBase + run.depth * gold.perDepth + roll(run, gold.floorRandom) })
+    floor.ground.push({ ...at, gold: gold.floorBase + Math.min(run.depth, gold.depthCap) * gold.perDepth + roll(run, gold.floorRandom) })
   }
   const eligibleTraps = trapList.filter(def => def.min <= run.depth)
     .map(def => ({ ...def, weight: tuning.traps.weights[def.id] ?? def.weight })).filter(def => def.weight > 0)

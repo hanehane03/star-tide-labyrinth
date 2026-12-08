@@ -23,7 +23,7 @@ export type FloorBalance = {
   recovery: { hpEvery: number; hpBase: number; hpLevelStep: number; menderBonus: number }
   hunger: { every: number; cost: number; rationIntervalMultiplier: number; emptyDamage: number; enemyDrain: number }
   gold: {
-    floorPiles: number; floorBase: number; perDepth: number; floorRandom: number
+    floorPiles: number; floorBase: number; perDepth: number; depthCap: number; floorRandom: number
     enemyChance: number; enemyBase: number; enemyRandom: number; theftLimit: number
   }
   shards: { clear: number; first: number }
@@ -45,7 +45,7 @@ export const defaultFloorBalance: FloorBalance = {
   progression: { xpBase: 9, xpGrowth: 6, levelCap: 99, hpGrowth: 5 },
   recovery: { hpEvery: 6, hpBase: 1, hpLevelStep: 4, menderBonus: 2 },
   hunger: { every: 10, cost: 1, rationIntervalMultiplier: 2, emptyDamage: 1, enemyDrain: 9 },
-  gold: { floorPiles: 3, floorBase: 3, perDepth: 1, floorRandom: 9,
+  gold: { floorPiles: 3, floorBase: 3, perDepth: 1, depthCap: Number.MAX_SAFE_INTEGER, floorRandom: 9,
     enemyChance: 34, enemyBase: 2, enemyRandom: 5, theftLimit: 12 },
   shards: { clear: 3, first: 4 },
   terrain: { pools: 0, waterCost: 0 },
@@ -82,6 +82,7 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
       enemies: { initial: 6, depthStep: 7, respawnEvery: 40, weights: { bat: 20, wisp: 6, 'needle-fish': 12 } },
       traps: { initial: 3, depthStep: 8, weights: { 'calling-bell': 8, 'rust-bed': 9 } },
       loot: { draws: 5, itemWeights: { fruit: 19, berry: 12 } },
+      gold: { depthCap: 18 },
       shards: { clear: 26, first: 14 },
     },
     floors: [
@@ -95,6 +96,7 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
       enemies: { initial: 4, depthStep: 8, respawnEvery: 44, weights: { slime: 20, crab: 9, bat: 7 } },
       traps: { initial: 2, depthStep: 9, weights: { 'mist-rune': 10, hunger: 10 } },
       loot: { draws: 6, fixedSupplies: ['fruit'], itemWeights: { salve: 20, fruit: 22, appraisal: 10, purification: 9 } },
+      gold: { depthCap: 16 },
       shards: { clear: 30, first: 18 },
     },
     floors: [
@@ -110,7 +112,8 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
     floors: [
       { from: 40, through: Number.MAX_SAFE_INTEGER, values: {
         enemies: { initial: 12, depthStep: 0, respawnEvery: 32, weights: { armor: 20, ink: 20, 'tide-healer': 14, 'needle-fish': 16 } },
-        traps: { initial: 8, depthStep: 0 }, loot: { rarityWeights: { 2: 2, 3: 2 } } } },
+        traps: { initial: 8, depthStep: 0 },
+        loot: { supportDraws: 2, rarityWeights: { 2: 2, 3: 2 }, itemWeights: { salve: 22, tonic: 14 } } } },
     ],
   },
   'silent-sanctum': {

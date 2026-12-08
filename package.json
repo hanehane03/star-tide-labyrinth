@@ -1,6 +1,6 @@
 {
   "name": "star-tide-labyrinth",
-  "version": "0.8.8",
+  "version": "0.8.9",
   "private": true,
   "type": "module",
   "engines": {
@@ -12,7 +12,8 @@
     "build:release": "tsc --noEmit && vite build --configLoader native --mode release",
     "preview": "vite preview --configLoader native --host 127.0.0.1",
     "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.ts",
-    "test:browser": "node tests/browser.mjs"
+    "test:browser": "node tests/browser.mjs",
+    "audit:balance": "node --disable-warning=ExperimentalWarning --expose-gc scripts/audit-balance.mjs"
   },
   "dependencies": {
     "phaser": "3.90.0"
