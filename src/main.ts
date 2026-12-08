@@ -704,7 +704,7 @@ function showItem(uid: number) {
     <dl><dt>発動</dt><dd>${describeEffect(def.effect)} ${value.upgrade === 0 ?
       fixed ? '消滅を伴う発動は侵蝕解除後に使えます。' : '発動すると消滅します。' :
       value.upgrade < 0 ? '強化値が負のため発動できません。' : '強化値を1消費。'}</dd></dl>`
-    : def.kind === 'supply' ? `<p>${def.label}</p>` : `<p>所持上限を ${def.capacity} 枠に拡張。</p>`
+    : def.kind === 'supply' ? `<p>${def.label}</p>` : `<p>所持上限を ${def.capacity} 枠に拡張。${def.floatLimit ? `手荷物が${def.floatLimit}個以下なら浅瀬で星力を消費しない。` : ''}</p>`
   const equip = (def.kind === 'relic' ? shopSlots : def.kind === 'bag' ? ['bag'] as const : []).map(key => {
     const previous = inventory().find(entry => entry.uid === gear[key])
     const oldDef = previous && items[previous.id]

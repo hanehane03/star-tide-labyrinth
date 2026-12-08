@@ -8,6 +8,7 @@ import bossArt from '../assets/boss.webp?url'
 import tideFoes from '../assets/tide-foes.webp?url'
 import tideLoot from '../assets/tide-loot.webp?url'
 import sanctumArt from '../assets/sanctum.webp?url'
+import depthsArt from '../assets/depths.webp?url'
 import special from '../assets/special.webp?url'
 import dungeonTiles from '../assets/dungeon-tiles.webp?url'
 import loot from '../assets/loot.webp?url'
@@ -27,10 +28,10 @@ import type { Item, Run } from '../core/model.ts'
 import { isUnknown } from '../core/relic-state.ts'
 import type { Costume } from '../core/wardrobe.ts'
 
-export const art = { walk, actions, moonWalk, moonActions, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
+export const art = { walk, actions, moonWalk, moonActions, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, depthsArt, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
 export const atlasSizes = {
   walk: [4, 4], actions: [4, 2], moonWalk: [4, 4], moonActions: [4, 2], foes: [5, 2], shopFoes: [2, 1], bossArt: [2, 1],
-  tideFoes: [2, 1], tideLoot: [3, 1], sanctumArt: [4, 1], special: [2, 1], dungeonTiles: [2, 1], loot: [8, 3], supplies: [4, 4],
+  tideFoes: [2, 1], tideLoot: [3, 1], sanctumArt: [4, 1], depthsArt: [4, 1], special: [2, 1], dungeonTiles: [2, 1], loot: [8, 3], supplies: [4, 4],
   forge: [3, 1], ritual: [3, 1], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
 } as const
 export type Atlas = keyof typeof atlasSizes
@@ -43,7 +44,7 @@ export function icon(atlas: Atlas, frame: number) {
   return `<i aria-hidden="true" class="sprite-icon" style="background-image:url('${art[atlas]}');background-size:${cols * 100}% ${rows * 100}%;background-position:${x}% ${y}%"></i>`
 }
 export function itemAtlas(def: ItemDef): Atlas {
-  return def.kind === 'bag' ? 'loot' : def.atlas ?? (def.kind === 'supply' ? 'supplies' : 'loot')
+  return def.atlas ?? (def.kind === 'supply' ? 'supplies' : 'loot')
 }
 export function itemIcon(def: ItemDef) { return icon(itemAtlas(def), def.art) }
 export function enemyIcon(def: EnemyDef) { return icon(def.atlas ?? 'foes', def.art) }

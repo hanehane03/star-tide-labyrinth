@@ -30,6 +30,7 @@ const enemyAbilities: Record<NonNullable<EnemyDef['trait']>, string> = {
   knock: '攻撃でミオを吹き飛ばす',
   support: '同じ部屋の傷ついた仲間を回復する',
   ranged: '一直線に飛び針を放つ',
+  weft: '浅瀬で被ダメージを抑え、ときどき2回行動する',
 }
 
 function floorRanges(floors: number[]) {
@@ -85,7 +86,7 @@ export function archiveView(home: Home, tab: ArchiveTab) {
       entry(recipe.name, `<p>${describeResonance(recipe)}</p><p>${recipe.relics.map(id => items[id].name).join(' ＋ ')}</p>`, '', '発見済み')).join('')
   } else if (tab === 'item') {
     content = Object.values(items).filter((def): def is Bag | Supply => def.kind !== 'relic' && !!book.items[def.id]).map(def =>
-      entry(def.name, `<p>${def.kind === 'supply' ? def.label : `収納上限 ${def.capacity} 枠`}</p>`, itemIcon(def), `入手 ${book.items[def.id].count}`)).join('')
+      entry(def.name, `<p>${def.kind === 'supply' ? def.label : `収納上限 ${def.capacity} 枠${def.floatLimit ? `。手荷物が${def.floatLimit}個以下なら浅瀬で星力を消費しない。` : ''}`}</p>`, itemIcon(def), `入手 ${book.items[def.id].count}`)).join('')
   } else {
     content = book.traps.map(id => entry(traps[id].name, `<p>${trapHints[traps[id].effect]}</p>`, icon('tiles', traps[id].art))).join('')
     content += book.terrain.map((id: TerrainId) => entry(terrain[id][0], `<p>${terrain[id][1]}</p>`)).join('')

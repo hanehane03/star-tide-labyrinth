@@ -10,7 +10,7 @@ export const statusNames: Record<Status, string> = {
 export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect' | 'antidote'
   | 'lucid' | 'hurl' | 'mender' | 'haste' | 'loot' | 'focus' | 'trapward' | 'first' | 'sever' | 'deflect' | 'wade'
 export type Effect =
-  | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard'; power: number }
+  | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard' | 'dry'; power: number }
   | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
   | { type: 'cure' | 'return' | 'upgrade' | 'reveal' | 'fuse' | 'expand' | 'appraise' | 'cleanse' }
   | { type: 'shot'; power: number; status?: Status }
@@ -28,10 +28,10 @@ export const abilityNames: Record<Ability, string> = {
 type Loot = { id: string; name: string; art: number; min: number; weight: number; onlyIn?: string }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
-  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt'
+  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt'
 }
-export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' }
-export type Bag = Loot & { kind: 'bag'; capacity: number }
+export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' }
+export type Bag = Loot & { kind: 'bag'; capacity: number; floatLimit?: number; atlas?: 'depthsArt' }
 export type ItemDef = Relic | Supply | Bag
 export const rarities = ['一般', '良質', '希少', '極稀', '伝説', '幻']
 
@@ -67,6 +67,8 @@ export const relics = [
   { ...relic('wake-needle', '星脈の針', 0, 2, 0, [2, 0], 'sever', '星の流れを縫い止める古い針。回復役の敵には深く刺さる。', { type: 'status', status: 'slow', power: 5, target: 'enemy' }, 6, 3), atlas: 'tideLoot' },
   { ...relic('ebb-mantle', '返潮の襟飾り', 1, 4, 2, [0, 3], 'deflect', '銀の波が飛び道具を逸らす。発動すると守りを固める。', { type: 'guard', power: 5 }, 3), atlas: 'tideLoot' },
   undertowSigil,
+  { ...relic('undertide-comb', '隠潮の櫛', 1, 18, 5, [1, 2], 'mender', '波織りの古クラゲが抱えていた真珠の櫛。濁った潮を敵へ返す。',
+    { type: 'status', status: 'poison', power: 6, target: 'area' }, 0, 2), atlas: 'depthsArt', onlyIn: drownedSanctum.id },
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -95,12 +97,16 @@ export const supplies = [
   { ...supply('appraisal', '識星の星符', 0, 2, 5, '遺物の正体を見抜き、侵蝕の有無を確認する。', { type: 'appraise' }), atlas: 'ritual' },
   { ...supply('purification', '浄潮の星符', 1, 2, 5, '侵蝕が判明した遺物一つを浄化する。', { type: 'cleanse' }), atlas: 'ritual' },
   { ...supply('calm-sand', '歩調の星砂', 2, 3, 5, '周囲3マスの見えている敵を4ターン鈍足にする。', { type: 'status', status: 'slow', power: 4, target: 'area' }), atlas: 'tideLoot' },
+  { ...supply('flare-salt', '潮照らしの灯塩', 3, 12, 4, '周囲2マスの浅瀬を乾かす。乾かせる場所で使用。', { type: 'dry', power: 2 }),
+    atlas: 'depthsArt', onlyIn: drownedSanctum.id },
 ] satisfies Supply[]
 
 export const bags = [
   { id: 'satchel', name: '潮帆の鞄', art: 18, min: 1, weight: 4, capacity: 23, kind: 'bag' },
   { id: 'pack', name: '星布の背嚢', art: 19, min: 3, weight: 3, capacity: 25, kind: 'bag' },
   { id: 'trunk', name: '月箱の背嚢', art: 20, min: 6, weight: 2, capacity: 30, kind: 'bag' },
+  { id: 'float-sling', name: '浮標の星嚢', art: 2, min: 5, weight: 4, capacity: 22, floatLimit: 12,
+    kind: 'bag', atlas: 'depthsArt', onlyIn: drownedSanctum.id },
 ] satisfies Bag[]
 export const items: Record<string, ItemDef> = Object.fromEntries([...relics, ...supplies, ...bags].map(def => [def.id, def]))
 
@@ -115,11 +121,12 @@ export const relicRules = {
   appraisal: 'appraisal', purification: 'purification',
 } as const
 
-type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock' | 'support' | 'ranged'
-export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' | 'bossArt' | 'tideFoes' }
+type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock' | 'support' | 'ranged' | 'weft'
+export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' | 'bossArt' | 'tideFoes' | 'depthsArt' }
 export const tideEnemyRules = {
   support: { every: 3, reach: 3, heal: 5, weakness: 4 },
   ranged: { every: 2, reach: 4, ward: 4 },
+  weft: { protectionDivisor: 2, quickEvery: 3 },
 } as const
 export const enemyList = [
   { id: 'slime', name: '潮しずく', art: 0, min: 1, weight: 18, hp: 9, attack: 3, defense: 0, xp: 5, drop: 'fruit', hint: '遅い。星果を落とすことがある。' },
@@ -136,6 +143,9 @@ export const enemyList = [
     drop: 'calm-sand', hint: '同じ部屋の傷ついた仲間を癒やす。先に倒すか、眠らせて回復を止めよう。', atlas: 'tideFoes' },
   { id: 'needle-fish', name: '針星魚', art: 1, min: 5, weight: 5, hp: 17, attack: 7, defense: 1, xp: 15, trait: 'ranged',
     drop: 'ebb-mantle', hint: '直線上に針を飛ばす。軸をずらすか、壁やほかの敵を間に入れよう。', atlas: 'tideFoes' },
+  { id: 'weft-matron', name: '波織りの古クラゲ', art: 0, min: 18, weight: 2, hp: 26, attack: 9, defense: 2, xp: 24, trait: 'weft',
+    drop: 'undertide-comb', hint: '浅瀬で傷を軽減し、時々2回動く。鈍足にするか、乾いた足場へ誘い出そう。',
+    atlas: 'depthsArt', onlyIn: drownedSanctum.id },
 ] satisfies EnemyDef[]
 const shopEnemies: EnemyDef[] = [
   { id: 'shopkeeper', name: '灯商い', art: 0, min: 3, weight: 0, hp: 32, attack: 10, defense: 4, xp: 35, drop: 'purification',

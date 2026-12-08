@@ -67,6 +67,7 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
       enemies: { initial: 6, depthStep: 4, respawnEvery: 40, weights: { 'tide-healer': 20, 'needle-fish': 18, ink: 16, armor: 4 } },
       traps: { initial: 3, depthStep: 4, weights: { hunger: 19, venom: 14, shift: 3 }, activationById: { hunger: 75 } },
       loot: { itemWeights: { fruit: 20, berry: 12, 'calm-sand': 8 } },
+      drops: { normalByEnemy: { 'weft-matron': 55 }, scavengingByEnemy: { 'weft-matron': 75 } },
       terrain: { pools: 2, waterCost: 1 }, shards: { clear: 16, first: 10 },
     },
     floors: [

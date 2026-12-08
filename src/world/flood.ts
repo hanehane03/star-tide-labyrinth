@@ -1,9 +1,20 @@
 import type { Floor, Point } from '../core/model.ts'
 import { choose, type Random } from '../core/random.ts'
-import { inRoom, index, same, walkable } from './grid.ts'
+import { distance, inRoom, index, same, walkable } from './grid.ts'
 
 export const shallowWater = 2
 export const shallowAt = (floor: Floor, at: Point) => walkable(floor, at) && floor.tiles[index(floor, at)] === shallowWater
+
+export function dryShallows(floor: Floor, center: Point, radius: number) {
+  let count = 0
+  for (let i = 0; i < floor.tiles.length; i++) {
+    if (floor.tiles[i] !== shallowWater || !floor.visible[i] ||
+      distance(center, { x: i % floor.width, y: Math.floor(i / floor.width) }) > radius) continue
+    floor.tiles[i] = 1
+    count++
+  }
+  return count
+}
 
 export function floodRooms(floor: Floor, pools: number, random: Random) {
   const rooms = floor.rooms.filter(room => !inRoom(room, floor.start) && !inRoom(room, floor.exit) &&

@@ -1648,9 +1648,24 @@ try {
     await page.reload()
     await readyBoard(page)
     assert.equal((await debugRun()).player.stars, player.stars - 1)
+    await press('設定', page)
+    await press('デバッグモード')
+    await press('道具')
+    await dialog.getByLabel('名前で検索').fill('灯塩')
+    await dialog.getByLabel('道具', { exact: true }).selectOption('flare-salt')
+    await press('道具を入手')
+    await dialog.getByText('反映しました。').waitFor()
+    await press('×')
+    await press('道具', page)
+    await dialog.getByRole('button', { name: /潮照らしの灯塩/ }).tap()
+    await press('使う')
+    await turn(page, 2)
+    await readyBoard(page)
+    assert.equal((await debugRun()).floor.tiles[at], 1)
+    assert.equal(await page.locator('#conditions [data-terrain="shallows"]').count(), 0)
     assert.deepEqual(await read(page), normal)
     await context.close()
-    console.log('390×844 深星の聖域の専用地形・浅瀬での星力消費・保存再開・通常セーブの分離')
+    console.log('390×844 深星の聖域の浅瀬・星力消費・灯塩で乾燥・再開・通常セーブの分離')
   }
   if (process.env.LABYRINTH_LEGACY_SAVE) {
     const { page, context } = await open(390, 844)
@@ -1670,7 +1685,8 @@ try {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]
     assert.ok(entry)
     const code = readFileSync(`dist-release/${entry}`, 'utf8')
-    assert.doesNotMatch(code, /data-debug-action|debug-badge|debug-copy-confirm|star-tide-labyrinth-debug|\.invincible|trial-unidentified|trial-partial/)
+    assert.equal(/data-debug-action|debug-badge|debug-copy-confirm|star-tide-labyrinth-debug|\.invincible|trial-unidentified|trial-partial/.exec(code)?.[0],
+      undefined, '正式版にデバッグ用コードが含まれる')
     const release = await preview({ configFile: false, build: { outDir: 'dist-release' },
       preview: { host: '127.0.0.1', port: port + 1, strictPort: true } })
     const context = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })

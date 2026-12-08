@@ -8,6 +8,7 @@ export function describeEffect(effect: Effect): string {
     case 'drain': return `敵に ${effect.power} ダメージを与えて自身のHPを回復。`
     case 'food': return `星力を ${effect.power} 回復。`
     case 'guard': return `短時間、防御が ${effect.power} 上がる。`
+    case 'dry': return `周囲${effect.power}マスの見えている浅瀬を乾かす。`
     case 'warp': return '離れた部屋へ転移する。'
     case 'reveal': return 'この階の地形と罠を発見する。'
     case 'cure': return '状態異常を解除する。'

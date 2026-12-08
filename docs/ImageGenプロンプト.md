@@ -186,3 +186,21 @@ One square transparent RPG resonance-discovery sigil for Star Tide Labyrinth. Us
 `undertow-sigil.png`
 
 > One isolated alpha transparent pixel art inventory icon '淵潮の水晶' for original Japanese star-tide fantasy RPG featuring a flooded ancient observatory: a tilted pure aqua crystal split by a dark sapphire diagonal current, encased in thin dark silver coral prongs at the base only, bright crescent highlight. Strong airbrushed-free hand-pixelated game icon with opaque square pixel clusters, oblique top-down top-left lighting, readable at 26px, centered with generous margin, no title, no background, no floor shadow, no UI.
+
+## 深星の聖域 第2弾（v0.8.3）
+
++`weft-matron.png`
+
+> A single isolated alpha transparent pixel art enemy sprite for a classic Japanese top-down fantasy roguelike flooded observatory. '波織りの古クラゲ', an ancient rare giant jellyfish with a deep plum hem and a luminous teal heart, no human face. Three asymmetrical long silver folded ribbon tentacles and a turquoise dome with little ring etched in shell. Tilted front view from slightly above. Distinct from ordinary small mint jellyfish: long dark silhouette and pearl ring halo, opaque chunky hand-placed square pixels, 32px game sprite readability, centered with clear margins, no floor, no shadows, lettering or additional characters.
+
+`undertide-comb.png`
+
+> Single alpha transparent pixel art inventory relic icon '隠潮の櫛' for original star-tide dungeon RPG. A crescent-shaped dark mother-of-pearl hair comb, five long silver violet teeth and one small blazing bioluminescent pearl set like a moon between prongs. Strong readable silhouette at 26px, top-left light oblique 2D game perspective, crisp opaque square clusters, restrained highlights. Centered on a clear background, no lettering, no floor, no shadow, no UI.
+
+`float-sling.png`
+
+> Single isolated alpha transparent pixel art 2D inventory icon '浮標の星嚢' for original Japanese ocean-starlight fantasy game. A short stout deep indigo oilskin canvas sling bag with a tied rope and a single attached mint float carved from cork, shell clasp small and warm gold. Distinct stout silhouette readable at 26px, crisp hard-edged chunky pixels, oblique top-down top-left lighting. Centered with margins, no floor shadows, no text, no UI.
+
+`flare-salt.png`
+
+> Single transparent original game inventory icon '潮照らしの灯塩' as hard edged pixel art for Japanese top-down fantasy dungeon. An open palm-sized dark blue triangular packet of golden-white glowing grains and a short coral tie; a few immediately adjacent sharp glints with no background. Strong chunky square clusters, tilted oblique view with top-left light, readable at 26px, isolated centered wide margins, no text, no floor/no cast shadow.

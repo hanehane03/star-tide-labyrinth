@@ -17,7 +17,7 @@ import { closeJourney, noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
 import { inBossDanger, sealClosed } from './boss.ts'
-import { shallowAt } from '../world/flood.ts'
+import { dryShallows, shallowAt } from '../world/flood.ts'
 
 interface TurnEffects {
   home: Home; tuning: FloorBalance; combat: CombatEvent[]; traps: TrapEvent[]; number: number
@@ -136,6 +136,10 @@ function hurtEnemy(run: Run, enemy: Enemy, power: number, turn: TurnEffects,
   strike: Pick<CombatEvent, 'attacker' | 'melee' | 'critical' | 'trap'> = {}) {
   if (strike.attacker?.kind === 'mio' && isNeutralKeeper(run, enemy) && raiseAlarm(run)) {
     say(run, '店主を攻撃した。追徴の衛兵が現れた。')
+  }
+  if (waterGuard(run, enemy)) {
+    power = Math.max(1, Math.floor(power / tideEnemyRules.weft.protectionDivisor))
+    say(run, '浅瀬の潮が攻撃を和らげた。')
   }
   enemy.hp -= power
   enemy.awake = true
@@ -304,6 +308,10 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
     case 'warp': warp(run, p); return true
     case 'guard': p.guard = effect.power; return true
     case 'reveal': reveal(run, true); return true
+    case 'dry':
+      if (!dryShallows(run.floor, p, effect.power)) return false
+      say(run, '灯塩で周囲の浅瀬が乾いた。')
+      return true
     case 'upgrade': {
       const wielded = upgradeSlot ? p.inventory.find(value => value.uid === p.gear[upgradeSlot]) : undefined
       if (!wielded || items[wielded.id].kind !== 'relic' || wielded.upgrade >= forgeRules.maxUpgrade) return false
@@ -395,7 +403,10 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     Object.assign(p, to)
     if (shallowAt(floor, to)) {
       catalogueTerrain(profile.home, 'shallows')
-      if (p.stars > 0 && turn.tuning.terrain.waterCost && !stats(p).passives.has('wade')) {
+      const equipped = p.inventory.find(value => value.uid === p.gear.bag)
+      const bag = equipped && items[equipped.id]
+      const floating = bag?.kind === 'bag' && bag.floatLimit !== undefined && p.inventory.length <= bag.floatLimit
+      if (p.stars > 0 && turn.tuning.terrain.waterCost && !floating && !stats(p).passives.has('wade')) {
         const loss = Math.min(p.stars, turn.tuning.terrain.waterCost)
         p.stars -= loss
         say(run, `浅瀬で星力が ${loss} 減った。`)
@@ -639,6 +650,9 @@ function bossTurn(run: Run, enemy: Enemy, close: boolean, turn: TurnEffects): bo
   return !close
 }
 
+const waterGuard = (run: Run, enemy: Enemy) =>
+  enemies[enemy.id].trait === 'weft' && !enemy.statuses.slow && !enemy.statuses.sleep && shallowAt(run.floor, enemy)
+
 function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   if (isNeutralKeeper(run, enemy)) return
   const { combat } = turn
@@ -665,6 +679,14 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     return
   }
   if (bossTurn(run, enemy, close, turn)) return
+  if (def.trait === 'weft' && !shallowAt(floor, enemy) && !enemy.statuses.slow && seen(run, enemy)) {
+    const water = directions.map(dir => add(enemy, dir)).find(to => !same(p, to) &&
+      canStep(floor, enemy, to) && vacant(floor, to) && shallowAt(floor, to))
+    if (water) {
+      Object.assign(enemy, water)
+      return
+    }
+  }
   if (seen(run, enemy) && def.trait === 'support' && run.floorTurn % tideEnemyRules.support.every === 0) {
     const room = floor.rooms.find(value => inRoom(value, enemy))
     const ally = room && floor.enemies.find(value => value !== enemy && value.hp > 0 && inRoom(room, value) &&
@@ -804,7 +826,8 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     if (!extra) {
       enemyTurn(run, enemy, action.type !== 'move', turn)
       if (enemy.hp > 0 && p.hp > 0 && !enemy.statuses.slow &&
-        (enemy.statuses.haste || (enemies[enemy.id].trait === 'fast' && run.turn % 3 === 0))) {
+        (enemy.statuses.haste || (enemies[enemy.id].trait === 'fast' && run.turn % 3 === 0) ||
+          (waterGuard(run, enemy) && run.floorTurn % tideEnemyRules.weft.quickEvery === 0))) {
         enemyTurn(run, enemy, action.type !== 'move', turn)
       }
       if (!sleeping && before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move', turn)
