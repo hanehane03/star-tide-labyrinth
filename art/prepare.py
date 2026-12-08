@@ -46,6 +46,8 @@ sheet("mio-moon-actions", [sprite(tile, 30, 31) for tile in split(load("moon-act
 sheet("enemies", [sprite(tile, 29, 30) for tile in split(load("enemies"), 5, 2)], 5)
 sheet("shop-foes", [sprite(load(name), 29, 30) for name in ("merchant", "pursuer")], 2)
 sheet("boss", [sprite(load("astral-warden"), 30, 31, 170), sprite(load("orbit-shard"), 26, 29)], 2)
+sheet("tide-foes", [sprite(load(name), 29, 30, 145) for name in ("tide-healer", "needle-fish")], 2)
+sheet("tide-loot", [sprite(load(name), 26, 29, 145) for name in ("wake-needle", "ebb-mantle", "calm-sand")], 3)
 sheet("special", [sprite(load("secret-wall"), 28, 30), sprite(load("secret-relic"), 28, 29)], 2)
 sheet("dungeon-tiles", [tile.resize((32, 32), Image.Resampling.NEAREST) for tile in split(load("dungeon-tiles"), 2, 1)], 2)
 extra = list(split(load("extras"), 4, 1))

@@ -1,9 +1,9 @@
-import { balance, corridor, enemies, forgeRules, items, relicRules, statusNames, traps, type Ability, type Effect, type Status } from '../content/content.ts'
+import { balance, corridor, enemies, forgeRules, items, relicRules, statusNames, tideEnemyRules, traps, type Ability, type Effect, type Status } from '../content/content.ts'
 import { type Action, type Actor, type Enemy, type Home, type Item, type Outcome, type Point, type Profile, type Run, type Slot, type TrapEvent, slots } from './model.ts'
 import { capacity, changeGear, enterFloor, hasDungeonClear, removeGear } from './profile.ts'
 import { choose, roll } from './random.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
-import { add, canStep, closedChest, directions, distance, index, occupied, offset, route, same, sight, walkable } from '../world/grid.ts'
+import { add, canStep, closedChest, directions, distance, inRoom, index, occupied, offset, route, same, sight, walkable } from '../world/grid.ts'
 import { fighter, type CombatEvent } from './combat.ts'
 import { abilities, applyForge } from './forge.ts'
 import { bound, isUnknown, knownErosion, markFoundRelic, relicName, revealRelic } from './relic-state.ts'
@@ -32,8 +32,8 @@ export function stats(player: Run['player'], progression = defaultFloorBalance.p
   const a = attack && items[attack.id]
   const d = defense && items[defense.id]
   const passives = new Set<Ability>(ability ? abilities(ability) : [])
-  if (attack) for (const flag of abilities(attack)) if (flag === 'keen') passives.add(flag)
-  if (defense) for (const flag of abilities(defense)) if (flag === 'shell' || flag === 'reflect') passives.add(flag)
+  if (attack) for (const flag of abilities(attack)) if (flag === 'keen' || flag === 'sever') passives.add(flag)
+  if (defense) for (const flag of abilities(defense)) if (flag === 'shell' || flag === 'reflect' || flag === 'deflect') passives.add(flag)
   const base = {
     attack: ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? player.debug?.attack : undefined) ??
       balance.baseAttack + (player.level - 1) * balance.attackGrowth + trainingBonus(player.training, 'attack'),
@@ -409,7 +409,8 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     if (roll(run, 100) < balance.accuracy) {
       const critical = roll(run, 100) < balance.critical + (passives.has('keen') ? 15 : 0)
       if (critical) say(run, '会心の一撃！')
-      const power = Math.max(1, attack - def.defense + roll(run, 3) - 1) * (critical ? 2 : 1)
+      const weakness = def.trait === 'support' && passives.has('sever') ? tideEnemyRules.support.weakness : 0
+      const power = Math.max(1, attack - def.defense + roll(run, 3) - 1 + weakness) * (critical ? 2 : 1)
       hurtEnemy(run, enemy, power, turn, { attacker: fighter(p), melee: true, critical })
       for (const { effect, name } of equippedResonances(p.inventory, p.gear, run)) {
         if (enemy.hp <= 0) break
@@ -655,6 +656,30 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     return
   }
   if (bossTurn(run, enemy, close, turn)) return
+  if (seen(run, enemy) && def.trait === 'support' && run.floorTurn % tideEnemyRules.support.every === 0) {
+    const room = floor.rooms.find(value => inRoom(value, enemy))
+    const ally = room && floor.enemies.find(value => value !== enemy && value.hp > 0 && inRoom(room, value) &&
+      distance(enemy, value) <= tideEnemyRules.support.reach && !isNeutralKeeper(run, value) &&
+      value.uid !== floor.boss?.uid && value.hp < enemies[value.id].hp)
+    if (ally) {
+      const recovered = Math.min(tideEnemyRules.support.heal, enemies[ally.id].hp - ally.hp)
+      ally.hp += recovered
+      say(run, `${def.name}が${enemies[ally.id].name}のHPを ${recovered} 回復した。`)
+      return
+    }
+  }
+  if (!close && def.trait === 'ranged' && run.floorTurn % tideEnemyRules.ranged.every === 0 && seen(run, enemy) &&
+    ray(run, offset(p, enemy), tideEnemyRules.ranged.reach).enemy === enemy) {
+    const { defense, passives } = stats(p)
+    const power = Math.max(1, def.attack - defense - (passives.has('deflect') ? tideEnemyRules.ranged.ward : 0))
+    if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
+      p.hp -= power
+      combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power })
+      say(run, `${def.name}の飛び針で ${power} ダメージ。`)
+      if (p.hp <= 0) run.fall = `enemy:${enemy.id}`
+    }
+    return
+  }
   if (enemy.stolen > 0) {
     const retreat = directions.map(dir => add(enemy, dir)).filter(to => canStep(floor, enemy, to) &&
       vacant(floor, to) && !same(to, p)).sort((a, b) => distance(b, p) - distance(a, p))[0]

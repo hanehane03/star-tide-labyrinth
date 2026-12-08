@@ -18,7 +18,8 @@ const executablePath = browsers.find(path => existsSync(path))
 if (!executablePath) throw new Error('LABYRINTH_BROWSER に Chromium 系ブラウザのパスを指定してください。')
 mkdirSync('.qa', { recursive: true })
 const publicUrl = process.env.LABYRINTH_TEST_URL
-const server = publicUrl ? undefined : await preview({ configFile: false, base: '/labyrinth/', preview: { host: '127.0.0.1', port: 4178, strictPort: true } })
+const port = Number(process.env.LABYRINTH_TEST_PORT ?? 4178)
+const server = publicUrl ? undefined : await preview({ configFile: false, base: '/labyrinth/', preview: { host: '127.0.0.1', port, strictPort: true } })
 const testUrl = publicUrl ?? server.resolvedUrls.local[0]
 let browser
 const errors = []
@@ -1582,6 +1583,35 @@ try {
     await context.close()
     console.log('390×844 ボス戦のデバッグ移動・専用BGM・攻撃予告・回避・保存と通常セーブの分離')
   }
+  {
+    const { page, context } = await open(320, 640)
+    const initial = await read(page)
+    const dialog = page.getByRole('dialog')
+    const press = (name, scope = dialog) => scope.getByRole('button', { name, exact: true }).tap()
+    await enterHarbor(page)
+    await press('設定', page)
+    await press('デバッグモード')
+    await press('デバッグ用セーブを開く')
+    await press('場所')
+    await press('指定階層へ移動')
+    await readyBoard(page)
+    await press('設定', page)
+    await press('デバッグモード')
+    await press('場所')
+    await dialog.getByLabel('敵を検索').fill('潮縫い')
+    const enemy = dialog.getByLabel('敵', { exact: true })
+    assert.deepEqual(await enemy.locator('option').allTextContents(), ['潮縫いクラゲ'])
+    await press('敵を出現させる')
+    await dialog.getByText('反映しました。').waitFor()
+    await press('×')
+    await page.reload()
+    await readyBoard(page)
+    const debug = (await read(page, 'star-tide-labyrinth-debug')).current
+    assert.ok(debug.run.floor.enemies.some(value => value.id === 'tide-healer'))
+    assert.deepEqual(await read(page), initial)
+    await context.close()
+    console.log('320×640 新しい敵の検索・出現・再開と通常セーブの分離')
+  }
   if (process.env.LABYRINTH_LEGACY_SAVE) {
     const { page, context } = await open(390, 844)
     const legacy = JSON.parse(readFileSync(process.env.LABYRINTH_LEGACY_SAVE, 'utf8'))
@@ -1602,7 +1632,7 @@ try {
     const code = readFileSync(`dist-release/${entry}`, 'utf8')
     assert.doesNotMatch(code, /data-debug-action|debug-badge|debug-copy-confirm|star-tide-labyrinth-debug|\.invincible|trial-unidentified|trial-partial/)
     const release = await preview({ configFile: false, build: { outDir: 'dist-release' },
-      preview: { host: '127.0.0.1', port: 4179, strictPort: true } })
+      preview: { host: '127.0.0.1', port: port + 1, strictPort: true } })
     const context = await browser.newContext({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true })
     try {
       const page = await context.newPage()

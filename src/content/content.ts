@@ -7,7 +7,7 @@ export const statusNames: Record<Status, string> = {
 }
 
 export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect' | 'antidote'
-  | 'lucid' | 'hurl' | 'mender' | 'haste' | 'loot' | 'focus' | 'trapward' | 'first'
+  | 'lucid' | 'hurl' | 'mender' | 'haste' | 'loot' | 'focus' | 'trapward' | 'first' | 'sever' | 'deflect'
 export type Effect =
   | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard'; power: number }
   | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
@@ -20,14 +20,15 @@ export const abilityNames: Record<Ability, string> = {
   lucid: '罠・敵の睡眠を無効化', hurl: '投擲が強くなる', mender: '自然回復が増える',
   haste: '一定ターンごとに敵の行動前に追加行動', loot: '敵が品を落としやすい',
   focus: '星弾ダメージ増加', trapward: '罠の発動率を半減', first: 'HP満タン時に攻撃上昇',
+  sever: '回復役の敵への近接攻撃が強くなる', deflect: '敵の遠距離攻撃のダメージを軽減',
 }
 
 type Loot = { id: string; name: string; art: number; min: number; weight: number }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
-  sockets: number; atlas?: 'forge' | 'special' | 'bossArt'
+  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot'
 }
-export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' }
+export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' }
 export type Bag = Loot & { kind: 'bag'; capacity: number }
 export type ItemDef = Relic | Supply | Bag
 export const rarities = ['一般', '良質', '希少', '極稀', '伝説', '幻']
@@ -61,6 +62,8 @@ export const relics = [
   { ...relic('dream-beacon', '夢潮の珊瑚灯', 2, 1, 2, [3, 2], 'lucid', '眠りのレンズを珊瑚灯に収めた、夢を照らす灯。', { type: 'status', status: 'sleep', power: 5, target: 'area' }, 0, 3), atlas: 'forge' },
   { ...relic('astrolabe', '星潮の天測盤', 1, 3, 5, [3, 3], 'ration', '潮に沈んだ空から、一番星の軌跡を拾う。', { type: 'reveal' }, 0, 3), atlas: 'special' },
   { ...relic('orbit-shard', '星環の欠片', 1, 1, 4, [1, 3], 'focus', '守護者に宿った天球儀の一片。星弾を導き、発動すると周囲を鈍らせる。', { type: 'status', status: 'slow', power: 4, target: 'area' }, 0, 2), atlas: 'bossArt' },
+  { ...relic('wake-needle', '星脈の針', 0, 2, 0, [2, 0], 'sever', '星の流れを縫い止める古い針。回復役の敵には深く刺さる。', { type: 'status', status: 'slow', power: 5, target: 'enemy' }, 6, 3), atlas: 'tideLoot' },
+  { ...relic('ebb-mantle', '返潮の襟飾り', 1, 4, 2, [0, 3], 'deflect', '銀の波が飛び道具を逸らす。発動すると守りを固める。', { type: 'guard', power: 5 }, 3), atlas: 'tideLoot' },
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -88,6 +91,7 @@ export const supplies = [
   { ...supply('forge-slot', '開枠の星晶', 1, 7, 1, '遺物一つの継承枠を1枠増やす。', { type: 'expand' }), atlas: 'forge' },
   { ...supply('appraisal', '識星の星符', 0, 2, 5, '遺物の正体を見抜き、侵蝕の有無を確認する。', { type: 'appraise' }), atlas: 'ritual' },
   { ...supply('purification', '浄潮の星符', 1, 2, 5, '侵蝕が判明した遺物一つを浄化する。', { type: 'cleanse' }), atlas: 'ritual' },
+  { ...supply('calm-sand', '歩調の星砂', 2, 3, 5, '周囲3マスの見えている敵を4ターン鈍足にする。', { type: 'status', status: 'slow', power: 4, target: 'area' }), atlas: 'tideLoot' },
 ] satisfies Supply[]
 
 export const bags = [
@@ -108,8 +112,12 @@ export const relicRules = {
   appraisal: 'appraisal', purification: 'purification',
 } as const
 
-type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock'
-export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' | 'bossArt' }
+type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock' | 'support' | 'ranged'
+export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' | 'bossArt' | 'tideFoes' }
+export const tideEnemyRules = {
+  support: { every: 3, reach: 3, heal: 5, weakness: 4 },
+  ranged: { every: 2, reach: 4, ward: 4 },
+} as const
 export const enemyList = [
   { id: 'slime', name: '潮しずく', art: 0, min: 1, weight: 18, hp: 9, attack: 3, defense: 0, xp: 5, drop: 'fruit', hint: '遅い。星果を落とすことがある。' },
   { id: 'crab', name: '鈴殻蟹', art: 1, min: 1, weight: 12, hp: 10, attack: 4, defense: 3, xp: 8, trait: 'guard', drop: 'shield', hint: '硬い殻。星弾や遺物の発動で崩せる。' },
@@ -121,6 +129,10 @@ export const enemyList = [
   { id: 'mimic', name: '宝喰い', art: 7, min: 5, weight: 4, hp: 26, attack: 8, defense: 3, xp: 23, trait: 'mimic', drop: 'meteor', hint: '宝箱に擬態し、隣で正体を見せる。' },
   { id: 'thief', name: '影拾い', art: 8, min: 6, weight: 9, hp: 22, attack: 7, defense: 2, xp: 20, trait: 'steal', drop: 'mirror', hint: '星貨を盗むと逃走する。倒せば取り戻せる。' },
   { id: 'armor', name: '星門衛兵', art: 9, min: 7, weight: 11, hp: 32, attack: 10, defense: 4, xp: 28, trait: 'knock', drop: 'whorl', hint: 'ミオを吹き飛ばす。背後の罠に注意。' },
+  { id: 'tide-healer', name: '潮縫いクラゲ', art: 0, min: 3, weight: 5, hp: 12, attack: 4, defense: 0, xp: 11, trait: 'support',
+    drop: 'calm-sand', hint: '同じ部屋の傷ついた仲間を癒やす。先に倒すか、眠らせて回復を止めよう。', atlas: 'tideFoes' },
+  { id: 'needle-fish', name: '針星魚', art: 1, min: 5, weight: 5, hp: 17, attack: 7, defense: 1, xp: 15, trait: 'ranged',
+    drop: 'ebb-mantle', hint: '直線上に針を飛ばす。軸をずらすか、壁やほかの敵を間に入れよう。', atlas: 'tideFoes' },
 ] satisfies EnemyDef[]
 const shopEnemies: EnemyDef[] = [
   { id: 'shopkeeper', name: '灯商い', art: 0, min: 3, weight: 0, hp: 32, attack: 10, defense: 4, xp: 35, drop: 'purification',

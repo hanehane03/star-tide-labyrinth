@@ -28,6 +28,8 @@ const enemyAbilities: Record<NonNullable<EnemyDef['trait']>, string> = {
   mimic: '宝箱に擬態し、隣接すると正体を見せる',
   steal: '星貨を盗んで逃げる',
   knock: '攻撃でミオを吹き飛ばす',
+  support: '同じ部屋の傷ついた仲間を回復する',
+  ranged: '一直線に飛び針を放つ',
 }
 
 function floorRanges(floors: number[]) {

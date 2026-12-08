@@ -124,8 +124,10 @@ function world(profile: Profile) {
     ${form('boss-fight', 'ボス戦へ移動', select('ボス', 'id', options(Object.keys(bosses).map(id => [id, enemies[id].name] as const))))}
     ${run ? `<h3>出現・設置</h3><p class="muted">座標を空欄にするとミオの隣に配置します。ミオは X ${run.player.x} / Y ${run.player.y}。</p>
     ${form('dungeon-shop-kit', '迷宮の道具屋を試す準備', '<small>売り場の商品前へ移動し、星貨を100以上にします。</small>')}
-    ${form('spawn', '敵を出現させる', select('敵', 'id', options(definitions(enemies))) + coordinates)}
-    ${form('trap', '罠を設置する', select('罠', 'id', options(definitions(traps))) + coordinates +
+    ${form('spawn', '敵を出現させる', '<label>敵を検索<input name="query" type="search" autocomplete="off"></label>' +
+      select('敵', 'id', options(definitions(enemies))) + coordinates)}
+    ${form('trap', '罠を設置する', '<label>罠を検索<input name="query" type="search" autocomplete="off"></label>' +
+      select('罠', 'id', options(definitions(traps))) + coordinates +
       select('罠の発動率', 'chance', options([['', '定義どおり'], ['100', '100％'], ['0', '0％']])) +
       '<label><input type="checkbox" name="hidden"> 未発見で設置</label>')}` : ''}
     <h3>解放</h3>${unlock('dungeon', dungeons, 'ダンジョン')}${unlock('facility', facilitySites, '施設')}`
@@ -199,16 +201,18 @@ export function bindDebug(sheet: HTMLDialogElement, getProfile: () => Profile, s
     if (!(source instanceof HTMLInputElement || source instanceof HTMLSelectElement)) return
     const form = source.form
     if (!form?.dataset.debugAction) return
-    if (form.dataset.debugAction === 'give' && (source.name === 'query' || source.name === 'kind')) {
+    const action = form.dataset.debugAction
+    if ((source.name === 'query' || source.name === 'kind') && (action === 'give' || action === 'spawn' || action === 'trap')) {
       const fields = new FormData(form)
       const query = String(fields.get('query')).normalize('NFKC').trim().toLowerCase()
       const kind = fields.get('kind')
-      const choices = Object.values(items).filter(item => (!kind || item.kind === kind) &&
-        [item.name, item.id].some(value => value.normalize('NFKC').toLowerCase().includes(query)))
+      const entries = action === 'give' ? Object.values(items).filter(item => !kind || item.kind === kind)
+        : Object.values(action === 'spawn' ? enemies : traps)
+      const choices = entries.filter(entry => [entry.name, entry.id].some(value => value.normalize('NFKC').toLowerCase().includes(query)))
       const picker = form.querySelector<HTMLSelectElement>('select[name=id]')!
       const selected = picker.value
       picker.replaceChildren(...choices.map(item => new Option(item.name, item.id, false, item.id === selected)))
-      if (!choices.length) picker.add(new Option('一致する道具がありません', ''))
+      if (!choices.length) picker.add(new Option('一致する候補がありません', ''))
       form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = !choices.length
     } else if (form.dataset.debugAction === 'relic' && source.name === 'uid') {
       form.querySelector('[data-relic-fields]')!.innerHTML = relicFields(debugItems(getProfile()).find(value => value.uid === Number(source.value)))

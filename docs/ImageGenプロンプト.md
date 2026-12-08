@@ -154,3 +154,25 @@ One square transparent RPG resonance-discovery sigil for Star Tide Labyrinth. Us
 星環の欠片 `orbit-shard.png`
 
 > One original fantasy collectible inventory icon on an alpha transparent background for Japanese original pixel-art roguelike Star Tide Labyrinth: 星環の欠片, a palm-sized broken segment of an ancient bronze astrolabe. A thick curved aged-bronze frame in a strong open crescent silhouette cradles one off-center ice turquoise crystalline sliver. A tiny violet enamel inlay, pale white gold glints and restrained teal. Crisp chunky square pixel clusters, hand-pixellated top-left game lighting, side oblique top-down view, strong silhouette readable at 24 pixels. One object centered in the image, empty margin, no floor shadow, no text, no frame, no UI, no gradients, no painterly blur.
+
+## 遺物・敵・消耗品 第1弾（v0.8.1）
+
+`tide-healer.png`
+
+> One alpha transparent 2D pixel art sprite in oblique top-down dungeon perspective, front facing, for original Japanese retro fantasy star tide RPG. '潮縫いクラゲ': a small round translucent seafoam jellyfish, two folded plum-blue tentacles like sewing thread, carrying a luminous pale pearl in center. Strong smooth mint silhouette with sparse pixel broken highlights. Opaque pixel clusters on alpha transparency, 32px sprite target, isolated, centered, wide padding, no cast shadow, no caption, no floor, no UI or gradients.
+
+`needle-fish.png`
+
+> One alpha transparent 2D pixel art sprite in oblique top-down dungeon perspective, front facing, for original Japanese retro mystical aquatic star RPG. '針星魚': a small four-fin violet and warm coral starfish monster, a long distinct golden pointed proboscis and two tiny red eyes, shape triangulated with hard square pixels and top-left highlights. 32px target, isolated centered with wide padding, no floor or shadow, no frames, no text.
+
+`wake-needle.png`
+
+> One isolated alpha transparent pixel art collectible icon, '星脈の針', for original star-tide fantasy RPG. Short luminous teal antique stitch ripper with an obsidian forked tip and purple ring handle, a small amber charm embedded in the handle. Two contrasting saturated tones, chunky square clustered pixels, oblique top-down 2D dungeon consistent top-left light, bold silhouette readable at 26px, centered wide empty margin, no floor or shadow, no text, no gradients.
+
+`ebb-mantle.png`
+
+> One isolated alpha transparent pixel art collectible relic icon '返潮の襟飾り' for original retro Japanese ethereal star-ocean dungeon RPG. Silver-blue shoulder-clasp carved like two countercurrent waves wrapping a small pitted amethyst, diagonal asymmetric curved silhouette, violet shadow and icy top-left highlight. Hard square pixels clustered, designed to remain recognizable at 26px. Centered and padding, no text, no floor, no shadow.
+
+`calm-sand.png`
+
+> One isolated alpha transparent pixel art consumable inventory icon '歩調の星砂' for an original 2D retro star-ocean dungeon RPG. A little split-neck terracotta glass hourglass with a deep dusty rose frame and striking aquamarine powder flowing diagonally in mid-air. Readable chunky square pixel clusters at 26px, top-left lighting, oblique top-down view, centered with empty margin, no labels, no UI, no floor and no shadows.
