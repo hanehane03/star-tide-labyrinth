@@ -10,6 +10,7 @@ import { activeResonances, recordResonances } from './core/resonance.ts'
 import { harborPurchase, harborSale, harborStock, salePrice, shopSale } from './core/shop.ts'
 import { isNeutralKeeper, leavingWithDebt, shopBlocksReturn, shopDebt, shopOpen, shopWanted, unpaidPrice } from './core/dungeon-shop.ts'
 import { specialFloors } from './content/special-floors.ts'
+import { resolveFloorBalance } from './content/dungeon-balance.ts'
 import { describeResonance, resonances, type Resonance } from './content/resonances.ts'
 import resonanceArt from './assets/resonance.webp?url'
 import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
@@ -336,7 +337,7 @@ function renderTitle() {
         ${button('拠点へ <span aria-hidden="true">›</span>', 'enter-harbor', 'enter primary', busy)}
         <div class="hub-actions">${button(settings.sound ? '音声 オン' : '音声 オフ', 'sound')}</div>
       </section>
-      <footer><span>v0.7.2</span><span data-save role="status"></span></footer>
+      <footer><span>v${__APP_VERSION__}</span><span data-save role="status"></span></footer>
     </div>
   </section>`
 }
@@ -609,8 +610,9 @@ function statusBadges(statuses: Run['player']['statuses']) {
 }
 
 function showStatus() {
-  const p = profile.run?.player
-  const s = p && stats(p)
+  const run = profile.run
+  const p = run?.player
+  const s = run && stats(run.player, resolveFloorBalance(run.dungeon, run.depth).progression)
   const held = inventory()
   const worn = currentGear()
   const gear = slots.map(slot => {
@@ -940,8 +942,9 @@ function chooseDungeon() {
       const prerequisite = dungeons.find(entry => entry.id === dungeon.unlockAfter)
       const mode = dungeon.identification === 'none' ? '未識別' : dungeon.identification === 'partial' ? '一部未識別' : '識別済み'
       return `
-      <label class="departure-option">${icon('harborFacilities', gate.art)}
-        <span><strong>${dungeon.name}</strong><small>全${dungeon.floors}階層 ・ ${dungeon.carry ? '持込可' : '持込不可'} ・ ${mode}</small>
+      <label class="departure-option${unlocked ? '' : ' departure-locked'}">${icon('harborFacilities', gate.art)}
+        <span><strong>${dungeon.name}</strong>${unlocked ? '' : '<span class="departure-lock-label">未解放</span>'}
+          <small>全${dungeon.floors}階層 ・ ${dungeon.carry ? '持込可' : '持込不可'} ・ ${mode}</small>
           ${unlocked ? '' : `<small>${prerequisite?.name ?? '前のダンジョン'}の踏破で解放</small>`}</span>
         <input type="radio" name="dungeon" value="${dungeon.id}" ${unlocked ? '' : 'disabled'} ${dungeon === available ? 'checked' : ''}></label>`
     }).join('')}

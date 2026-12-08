@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { corridor, forgeRules } from '../src/content/content.ts'
-import { specialFloors, specialRules, type SpecialFloorId } from '../src/content/special-floors.ts'
+import { specialFloors, type SpecialFloorId } from '../src/content/special-floors.ts'
+import { defaultFloorBalance } from '../src/content/dungeon-balance.ts'
 import { newProfile, start } from '../src/core/profile.ts'
 import { applyAction } from '../src/core/turn.ts'
 import { applyDebug } from '../src/debug/actions.ts'
@@ -31,7 +32,7 @@ test('星力の泉と休息地は入口で一度だけ回復する', () => {
     player[key] = 1
     assert.ok(applyAction(profile, { type: 'attune' }))
     assert.equal(player[key], Math.min(id === 'spring' ? player.maxStars : player.maxHp,
-      1 + (id === 'spring' ? specialRules.starRecovery : specialRules.restRecovery)))
+      1 + (id === 'spring' ? defaultFloorBalance.special.starRecovery : defaultFloorBalance.special.restRecovery)))
     assert.equal(floor.special?.spent, true)
     assert.ok(!applyAction(profile, { type: 'attune' }))
     assert.ok(decode(structuredClone(profile)).run!.floor.special?.spent)

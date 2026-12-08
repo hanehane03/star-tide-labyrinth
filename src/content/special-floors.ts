@@ -8,7 +8,3 @@ export const specialFloors = {
 } as const
 
 export type SpecialFloorId = keyof typeof specialFloors
-export const specialRules = {
-  minDepth: 3, floorChance: 12, secretChance: 9, lairExtra: 4, starRecovery: 32,
-  restRecovery: 20, secretRelicChance: 12,
-} as const

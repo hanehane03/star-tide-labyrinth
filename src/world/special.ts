@@ -1,7 +1,8 @@
 import { corridor, forgeRules, items } from '../content/content.ts'
-import { specialRules, type SpecialFloorId } from '../content/special-floors.ts'
+import type { SpecialFloorId } from '../content/special-floors.ts'
+import { lootWeight, type FloorBalance } from '../content/dungeon-balance.ts'
 import type { Floor, Point, Profile, Room, Run } from '../core/model.ts'
-import { choose, roll } from '../core/random.ts'
+import { choose, roll, weighted } from '../core/random.ts'
 import { markFoundRelic } from '../core/relic-state.ts'
 import { item, spawnEnemy, vacant } from './generate.ts'
 import { add, directions, distance, inRoom, index, same, walkable } from './grid.ts'
@@ -13,22 +14,24 @@ const cardinal = directions.filter(dir => dir.x === 0 || dir.y === 0)
 const points = (room: Room): Point[] => Array.from({ length: room.w * room.h }, (_, i) =>
   ({ x: room.x + i % room.w, y: room.y + Math.floor(i / room.w) }))
 
-function setSpecial(run: Generation, floor: Floor, id: SpecialFloorId, random: { rng: number }) {
+function setSpecial(run: Generation, floor: Floor, id: SpecialFloorId, random: { rng: number }, tuning: FloorBalance) {
   const places = floor.rooms.flatMap(points).filter(point => vacant(floor, point) && !same(floor.start, point) &&
     !floor.ground.some(pile => same(pile, point)) && !floor.traps.some(trap => same(trap, point)) &&
     (!floor.shop || !inRoom(floor.shop.room, point)))
   const treasure = (at: Point, id: string) => floor.chests.push({ ...at, item: markFoundRelic(run, item(++run.serial, id)) })
   if (id === 'treasure') {
     const rare = Object.values(items).filter(def => def.kind === 'relic' && def.weight && def.rarity >= 2 && def.min <= run.depth)
+      .map(def => ({ id: def.id, weight: lootWeight({ ...def, weight: 1 }, tuning.loot) })).filter(def => def.weight > 0)
     for (const at of places.slice().sort((a, b) => distance(floor.start, b) - distance(floor.start, a)).slice(0, 2)) {
-      treasure(at, rare.length ? choose(random, rare).id : 'crown')
+      if (rare.length) treasure(at, weighted(random, rare).id)
     }
   } else if (id === 'lair') {
     const room = floor.rooms.filter(room => !inRoom(room, floor.start) && !inRoom(room, floor.exit))
       .map(room => places.filter(at => inRoom(room, at))).sort((a, b) => b.length - a.length)[0]
     if (!room?.length) return
-    for (const at of room.slice(0, specialRules.lairExtra)) floor.enemies.push(spawnEnemy(run, at))
-    if (room[specialRules.lairExtra]) treasure(room[specialRules.lairExtra], 'crown')
+    const extra = tuning.special.lairExtra
+    for (const at of room.slice(0, extra)) floor.enemies.push(spawnEnemy(run, at))
+    if (room[extra]) treasure(room[extra], 'crown')
   } else if (id === 'forge' || id === 'phantom') {
     const at = places.filter(at => distance(at, floor.start) >= 4)
     if (!at.length) return
@@ -48,7 +51,7 @@ function section(floor: Floor, entrance: Point, direction: Point): Room | undefi
   return room
 }
 
-export function placeSecret(run: Generation, floor: Floor, random: { rng: number }): boolean {
+function placeSecret(run: Generation, floor: Floor, random: { rng: number }, chance: number): boolean {
   if (floor.secret) return false
   const options = floor.tiles.flatMap((tile, i) => {
     if (!tile) return []
@@ -66,19 +69,21 @@ export function placeSecret(run: Generation, floor: Floor, random: { rng: number
   floor.secret = choose(random, options)
   const { room, entrance } = floor.secret
   const reward = points(room).sort((a, b) => distance(b, entrance) - distance(a, entrance))[0]
-  const relic = roll(random, 100) < specialRules.secretRelicChance ? 'astrolabe' : run.depth >= 4 ? 'watch' : 'crown'
+  const relic = roll(random, 100) < chance ? 'astrolabe' : run.depth >= 4 ? 'watch' : 'crown'
   floor.chests.push({ ...reward, item: markFoundRelic(run, item(++run.serial, relic)) })
   return true
 }
 
-export function placeSpecial(run: Generation, floor: Floor, preview: FloorPreview = {}) {
+export function placeSpecial(run: Generation, floor: Floor, tuning: FloorBalance, preview: FloorPreview = {}) {
   const random = { rng: (run.rng ^ 0x63d17cf2) >>> 0 }
-  const table = run.dungeon.specialFloors ?? (run.dungeon.id === corridor.id ? introductory : [])
-  const eligible = run.depth >= specialRules.minDepth && run.depth < run.dungeon.floors
-  const id = preview.special ?? (eligible && table.length && roll(random, 100) < specialRules.floorChance
-    ? choose(random, table) : undefined)
-  if (id) setSpecial(run, floor, id, random)
-  if (preview.secret || (eligible && roll(random, 100) < specialRules.secretChance)) placeSecret(run, floor, random)
+  const { special } = tuning
+  const table = (run.dungeon.specialFloors ?? (run.dungeon.id === corridor.id ? introductory : []))
+    .map(id => ({ id, weight: special.weights[id] ?? 1 })).filter(entry => entry.weight > 0)
+  const eligible = run.depth >= special.minDepth && run.depth < run.dungeon.floors
+  const id = preview.special ?? (eligible && table.length && roll(random, 100) < special.chance
+    ? weighted(random, table).id : undefined)
+  if (id) setSpecial(run, floor, id, random, tuning)
+  if (preview.secret || (eligible && roll(random, 100) < special.secretChance)) placeSecret(run, floor, random, special.secretRelicChance)
 }
 
 export function openSecret(floor: Floor, player: Point, radius: number): boolean {

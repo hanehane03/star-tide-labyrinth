@@ -1169,6 +1169,7 @@ try {
     await dialog.getByRole('heading', { name: '星門', exact: true }).waitFor()
     const moon = dialog.locator('input[value="moon-maze"]')
     assert.ok(await moon.isDisabled())
+    assert.equal(await dialog.getByText('未解放', { exact: true }).count(), 2)
     await dialog.getByText('蒼潮の遺跡の踏破で解放').waitFor()
     await press('×')
     await leaveFacility(page, 'star-gate', '広場へ')

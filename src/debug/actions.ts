@@ -7,7 +7,8 @@ import { facilitySites } from '../world/harbor.ts'
 import { revealRelic, startingIdentification } from '../core/relic-state.ts'
 import { resonances } from '../content/resonances.ts'
 import { placeDungeonShop, unpaidPrice } from '../core/dungeon-shop.ts'
-import { specialFloors, specialRules } from '../content/special-floors.ts'
+import { specialFloors } from '../content/special-floors.ts'
+import { resolveFloorBalance } from '../content/dungeon-balance.ts'
 import { exploration, recordSpecialFloor, type FloorPreview } from '../world/special.ts'
 import { catalogueItem, codex } from '../core/codex.ts'
 import { journal, journalRules, noteJourney, recordAchievements } from '../core/adventure.ts'
@@ -264,8 +265,9 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
           sight(moved.floor, moved.player)
         }
       }
-      if (action.special === 'rest') moved.player.hp = Math.max(1, moved.player.maxHp - specialRules.restRecovery)
-      if (action.special === 'spring') moved.player.stars = Math.max(0, moved.player.maxStars - specialRules.starRecovery)
+      const { special } = resolveFloorBalance(moved.dungeon, moved.depth)
+      if (action.special === 'rest') moved.player.hp = Math.max(1, moved.player.maxHp - special.restRecovery)
+      if (action.special === 'spring') moved.player.stars = Math.max(0, moved.player.maxStars - special.starRecovery)
       return
     }
     case 'spawn':

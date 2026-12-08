@@ -91,5 +91,6 @@ GitHub Pages は専用リポジトリの GitHub Actions から `dist/` を配布
 | [企画書](docs/星潮迷宮_企画書.md)・[開発仕様書](docs/星潮迷宮_開発仕様書.md) | 原本 |
 | [AGENTS.md](AGENTS.md)・[技術設計](docs/技術設計.md) | 継続開発と実装構成 |
 | [ROADMAP.md](ROADMAP.md)・[CHANGELOG.md](CHANGELOG.md) | v1.0.0までの段階計画と変更履歴 |
+| [バランス調整資料](docs/バランス調整資料.md) | ダンジョン・階層別の設定方法と現行値 |
 | [実装状況](docs/実装状況チェックリスト.md)・[未確定仕様・課題](docs/未確定仕様・課題.md) | 検証状況、仮設定、次段階 |
 | [既存資産調査と素材台帳](docs/素材台帳.md)・[ImageGen 原画プロンプト](docs/ImageGenプロンプト.md) | 素材の出所、原画、加工方法 |

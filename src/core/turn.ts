@@ -10,18 +10,19 @@ import { bound, isUnknown, knownErosion, markFoundRelic, relicName, revealRelic 
 import { equippedResonances, recordResonances } from './resonance.ts'
 import { isNeutralKeeper, raiseAlarm, sellInDungeon, settleDungeonShop, shopBlocksReturn, shopDebt, shopInside, shopWanted, unpaidPrice } from './dungeon-shop.ts'
 import { exploration, openSecret, recordSpecialFloor } from '../world/special.ts'
-import { specialRules } from '../content/special-floors.ts'
+import { defaultFloorBalance, enemyDropChance, enemyExperience, experienceRequired, resolveFloorBalance,
+  trapActivationChance, type FloorBalance } from '../content/dungeon-balance.ts'
 import { catalogueDefeat, catalogueFloor, catalogueItem, catalogueTerrain } from './codex.ts'
 import { closeJourney, noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
 
 interface TurnEffects {
-  home: Home; combat: CombatEvent[]; traps: TrapEvent[]; number: number
+  home: Home; tuning: FloorBalance; combat: CombatEvent[]; traps: TrapEvent[]; number: number
   refreshed: Map<Actor, Set<Status>>; invincible: boolean
 }
 
 export interface PlayerStats { attack: number; defense: number; passives: Set<Ability>; needXp: number }
-export function stats(player: Run['player']): PlayerStats {
+export function stats(player: Run['player'], progression = defaultFloorBalance.progression): PlayerStats {
   const worn = (slot: Slot) => player.inventory.find(value => value.uid === player.gear[slot])
   const attack = worn('attack')
   const defense = worn('defense')
@@ -42,7 +43,7 @@ export function stats(player: Run['player']): PlayerStats {
       + (player.hp === player.maxHp && passives.has('first') ? 3 : 0),
     defense: base.defense + player.guard
       + (d?.kind === 'relic' ? d.defense + defense!.upgrade : 0),
-    passives, needXp: balance.xpBase + (player.level - 1) * balance.xpGrowth,
+    passives, needXp: experienceRequired(player.level, progression),
   }
 }
 
@@ -61,7 +62,7 @@ function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[])
   const gold = outcome === 'death' ? 0 : player.gold
   const home = profile.home
   const cleared = hasDungeonClear(home, run.dungeon.id)
-  const reward = run.dungeon.reward ?? { clear: balance.reward, first: balance.firstClear }
+  const reward = resolveFloorBalance(run.dungeon, run.depth).shards
   const shards = outcome === 'clear' ? reward.clear + (cleared ? 0 : reward.first) : 0
   for (const value of kept) {
     revealRelic(undefined, value)
@@ -91,30 +92,33 @@ function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[])
   recordResonances(profile)
 }
 
-function kill(run: Run, enemy: Enemy, home: Home): void {
+function kill(run: Run, enemy: Enemy, turn: TurnEffects): void {
   if (!run.floor.enemies.includes(enemy)) return
   const def = enemies[enemy.id]
   run.floor.enemies = run.floor.enemies.filter(value => value !== enemy)
-  catalogueDefeat(home, run, enemy.id)
+  catalogueDefeat(turn.home, run, enemy.id)
   say(run, def.name + 'を倒した。')
   const p = run.player
-  p.xp += def.xp
-  while (p.level < 99 && p.xp >= stats(p).needXp) {
-    p.xp -= stats(p).needXp
+  const { progression, gold } = turn.tuning
+  p.xp += enemyExperience(def, turn.tuning)
+  let required = experienceRequired(p.level, progression)
+  while (p.level < progression.levelCap && p.xp >= required) {
+    p.xp -= required
     p.level++
-    p.maxHp += balance.hpGrowth
-    p.hp += balance.hpGrowth
+    p.maxHp += progression.hpGrowth
+    p.hp += progression.hpGrowth
     say(run, `ミオは Lv.${p.level} になった！`)
+    required = experienceRequired(p.level, progression)
   }
   const passives = stats(p).passives
   if (passives.has('leech')) heal(run, 3)
   for (const { effect } of equippedResonances(p.inventory, p.gear, run)) {
     if (effect.kind === 'on-kill') heal(run, effect.hp)
   }
-  if (enemy.stolen || roll(run, 100) < 34) {
-    run.floor.ground.push({ x: enemy.x, y: enemy.y, gold: enemy.stolen + 2 + roll(run, 5) })
+  if (enemy.stolen || roll(run, 100) < gold.enemyChance) {
+    run.floor.ground.push({ x: enemy.x, y: enemy.y, gold: enemy.stolen + gold.enemyBase + roll(run, gold.enemyRandom) })
   }
-  if (roll(run, 100) < (passives.has('loot') ? 52 : 26)) {
+  if (roll(run, 100) < enemyDropChance(def, turn.tuning, passives.has('loot'))) {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, item: markFoundRelic(run, item(++run.serial, def.drop)) })
   }
 }
@@ -128,7 +132,7 @@ function hurtEnemy(run: Run, enemy: Enemy, power: number, turn: TurnEffects,
   enemy.awake = true
   turn.combat.push({ ...strike, target: fighter(enemy), damage: power, defeated: enemy.hp <= 0 })
   say(run, `${enemies[enemy.id].name}に ${power} ダメージ。`)
-  if (enemy.hp <= 0) kill(run, enemy, turn.home)
+  if (enemy.hp <= 0) kill(run, enemy, turn)
 }
 
 const resistsStatus = (passives: ReadonlySet<Ability>, status: Status) =>
@@ -172,7 +176,8 @@ function trigger(run: Run, actor: Actor, turn: TurnEffects, cause = '') {
   const def = traps[trap.id]
   const effect = def.effect
   const passives = player ? stats(p).passives : undefined
-  const chance = (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? trap.debugChance ?? def.chance : def.chance
+  const activation = trapActivationChance(def, turn.tuning)
+  const chance = (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) ? trap.debugChance ?? activation : activation
   const result = (outcome: TrapEvent['outcome'], message: string) => {
     if (!notify) return
     const name = player ? 'ミオ' : enemies[(actor as Enemy).id].name
@@ -339,10 +344,10 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     const special = floor.special
     if (!special || special.spent || !same(p, floor.start)) return false
     if (special.id === 'spring' && p.stars < p.maxStars) {
-      p.stars = Math.min(p.maxStars, p.stars + specialRules.starRecovery)
+      p.stars = Math.min(p.maxStars, p.stars + turn.tuning.special.starRecovery)
       say(run, '星力の泉で星力を補った。')
     } else if (special.id === 'rest' && p.hp < p.maxHp) {
-      heal(run, specialRules.restRecovery)
+      heal(run, turn.tuning.special.restRecovery)
       say(run, '凪の光で傷が癒えた。')
     } else return false
     special.spent = true
@@ -619,7 +624,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     if (enemy.hp <= 0 || roll(run, 100) >= 25) return
     switch (def.trait) {
       case 'sleep': grant(run, p, 'sleep', 3, turn); break
-      case 'drain': p.stars = Math.max(0, p.stars - 9); say(run, '星力を吸われた。'); break
+      case 'drain': p.stars = Math.max(0, p.stars - turn.tuning.hunger.enemyDrain); say(run, '星力を吸われた。'); break
       case 'degrade': {
         const relics = p.inventory.filter(held => Object.values(p.gear).includes(held.uid) && items[held.id].kind === 'relic')
         if (relics.length) {
@@ -630,7 +635,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
         break
       }
       case 'steal':
-        enemy.stolen = Math.min(p.gold, 12)
+        enemy.stolen = Math.min(p.gold, turn.tuning.gold.theftLimit)
         p.gold -= enemy.stolen
         if (enemy.stolen) say(run, '影拾いが星貨を盗んだ。')
         break
@@ -676,7 +681,8 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const depth = run.depth
   const sleeping = (before.sleep ?? 0) > 0
   const secretWasOpen = run.floor.secret?.opened
-  const turn: TurnEffects = { home: profile.home, combat, traps, number: run.turn + 1, refreshed: new Map(),
+  const tuning = resolveFloorBalance(run.dungeon, depth)
+  const turn: TurnEffects = { home: profile.home, tuning, combat, traps, number: run.turn + 1, refreshed: new Map(),
     invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
   if (sleeping && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
@@ -717,7 +723,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
       if (!sleeping && before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move', turn)
     }
     if (enemy.hp > 0) tickStatus(run, enemy, previous, turn)
-    if (enemy.hp <= 0) kill(run, enemy, turn.home)
+    if (enemy.hp <= 0) kill(run, enemy, turn)
   }
   if (p.hp > 0) tickStatus(run, p, before, turn)
   if (!sleeping && run.trapFeedback?.turn !== turn.number) delete run.trapFeedback
@@ -725,11 +731,13 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   sight(run.floor, p)
   catalogueFloor(profile, run)
   if (p.hp > 0 && sleeping && !p.statuses.sleep) say(run, 'ミオは目を覚ました。')
-  if (run.turn % (flags.has('ration') ? balance.hungerEvery * 2 : balance.hungerEvery) === 0) p.stars = Math.max(0, p.stars - 1)
+  const { hunger, recovery, enemies: spawn } = tuning
+  const hungerInterval = hunger.every * (flags.has('ration') ? hunger.rationIntervalMultiplier : 1)
+  if (hungerInterval > 0 && run.turn % hungerInterval === 0) p.stars = Math.max(0, p.stars - hunger.cost)
   if (p.hp > 0) {
     if (!p.stars) {
       if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
-        p.hp--
+        p.hp -= hunger.emptyDamage
         if (p.hp <= 0) run.fall = 'hunger'
       }
     }
@@ -737,7 +745,10 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
       if (action.type === 'wait' && !sleeping) for (const { effect } of active) {
         if (effect.kind === 'rest') heal(run, effect.hp)
       }
-      if (run.turn % balance.hpEvery === 0) heal(run, 1 + Math.floor(p.level / 4) + (flags.has('mender') ? 2 : 0))
+      if (recovery.hpEvery > 0 && run.turn % recovery.hpEvery === 0) {
+        const levelBonus = recovery.hpLevelStep > 0 ? Math.floor(p.level / recovery.hpLevelStep) : 0
+        heal(run, recovery.hpBase + levelBonus + (flags.has('mender') ? recovery.menderBonus : 0))
+      }
     }
   }
   if (p.hp <= 0) {
@@ -745,10 +756,10 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     return true
   }
   if (p.guard > 0) p.guard--
-  if (run.floorTurn % balance.spawnEvery === 0) {
+  if (spawn.respawnEvery > 0 && run.floorTurn % spawn.respawnEvery === 0) {
     const points = run.floor.rooms.flatMap(({ x, y, w, h }) => Array.from({ length: w * h }, (_, n) =>
       ({ x: x + n % w, y: y + Math.floor(n / w) })))
-      .filter(point => distance(p, point) > 5 && vacant(run.floor, point) && !seen(run, point))
+      .filter(point => distance(p, point) > spawn.respawnDistance && vacant(run.floor, point) && !seen(run, point))
     if (points.length) run.floor.enemies.push(spawnEnemy(run, choose(run, points)))
   }
   return true

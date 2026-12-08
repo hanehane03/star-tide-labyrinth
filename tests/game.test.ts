@@ -361,7 +361,7 @@ test('10Fはクリア優先、初回報酬は一度、11Fテストマップで�
   assert.ok(!a.run.floor.gate)
   Object.assign(a.p, a.run.floor.exit)
   assert.ok(applyAction(a.profile, { type: 'descend' }))
-  assert.equal(a.profile.home.shards, balance.reward + balance.firstClear)
+  assert.equal(a.profile.home.shards, 7)
   assert.equal(applyAction(a.profile, { type: 'descend' }), false)
   assert.ok(start(a.profile, 31))
   const next = a.profile.run!
@@ -369,7 +369,7 @@ test('10Fはクリア優先、初回報酬は一度、11Fテストマップで�
   enterFloor(next)
   Object.assign(next.player, next.floor.exit)
   assert.ok(applyAction(a.profile, { type: 'descend' }))
-  assert.equal(a.profile.home.shards, balance.reward * 2 + balance.firstClear)
+  assert.equal(a.profile.home.shards, 10)
 
   const b = fixture()
   b.run.dungeon = { ...corridor, floors: 11 }

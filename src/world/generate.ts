@@ -5,6 +5,7 @@ import { markFoundRelic } from '../core/relic-state.ts'
 import { placeDungeonShop } from '../core/dungeon-shop.ts'
 import { placeSpecial, type FloorPreview } from './special.ts'
 import { dungeonLayout } from '../content/dungeon-layouts.ts'
+import { floorCount, lootWeight, resolveFloorBalance } from '../content/dungeon-balance.ts'
 import { closedChest, distance, inRoom, index, occupied, same, walkable } from './grid.ts'
 
 export function item(uid: number, id: string, upgrade = 0): Item {
@@ -26,8 +27,8 @@ export function vacant(floor: Floor, point: Point): boolean {
 }
 
 export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dungeon' | 'identification'>, preview?: FloorPreview): Floor {
-  const layout = dungeonLayout(run.dungeon.id)
-  const { width, height, columns, rows, dx, dy } = layout
+  const { width, height, columns, rows, dx, dy } = dungeonLayout(run.dungeon.id)
+  const tuning = resolveFloorBalance(run.dungeon, run.depth)
   const cells = width * height
   const rooms: Room[] = []
   const floor: Floor = {
@@ -71,43 +72,89 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
     floor.returnLimit = balance.returnMin + roll(run, balance.returnMax - balance.returnMin + 1)
   }
 
-  const used = [floor.start, floor.exit, ...(floor.gate ? [floor.gate] : [])]
-  const next = (allowStartRoom = false) => {
-    const candidates = rooms.flatMap(room => {
-      if (room === startRoom && !allowStartRoom) return []
-      return Array.from({ length: room.w * room.h }, (_, i) => ({
-        x: room.x + i % room.w, y: room.y + Math.floor(i / room.w),
-      }))
-    }).filter(p => !used.some(u => same(u, p)))
-    const point = choose(run, candidates)
-    used.push(point)
-    return point
+  const candidates = rooms.filter(room => room !== startRoom).flatMap(room =>
+    Array.from({ length: room.w * room.h }, (_, i) => ({ room, at: { x: room.x + i % room.w, y: room.y + Math.floor(i / room.w) } })))
+    .filter(({ at }) => !same(at, floor.exit) && (!floor.gate || !same(at, floor.gate)))
+  const next = (random: { rng: number } = run): Point | undefined =>
+    candidates.length ? candidates.splice(roll(random, candidates.length), 1)[0].at : undefined
+  const roomLoot = new Map<Room, number>()
+  const nextLoot = (random: { rng: number }) => {
+    const choices = candidates.filter(({ room }) =>
+      (roomLoot.get(room) ?? 0) < (room.w * room.h <= tuning.loot.smallRoomArea ? tuning.loot.smallRoomLimit : tuning.loot.roomLimit))
+    if (!choices.length) return
+    const choice = choose(random, choices)
+    candidates.splice(candidates.indexOf(choice), 1)
+    roomLoot.set(choice.room, (roomLoot.get(choice.room) ?? 0) + 1)
+    return choice.at
   }
-  const available = Object.values(items).filter(def => def.min <= run.depth && def.weight > 0)
+  const available = Object.values(items).filter(def => def.min <= run.depth)
+    .map(def => ({ ...def, weight: lootWeight(def, tuning.loot) })).filter(def => def.weight > 0)
   const loot = available.filter(def => def.id !== 'aurora')
   const commonRelics = loot.filter(def => def.kind === 'relic')
+  const supplies = loot.filter(def => def.kind === 'supply' && ['heal', 'food', 'feast'].includes(def.effect.type))
+  const reserved = supplies.length ? Math.min(tuning.loot.draws, tuning.loot.supportDraws) : 0
   const treasure = available.filter(def => def.kind === 'relic')
-  const drop = (id: string) => markFoundRelic(run, item(++run.serial, id, items[id].kind === 'relic' ? roll(run, 3) : 0))
-  for (let i = 0; i < 5 + Math.floor(run.depth / 2) + layout.extraEnemies; i++) floor.enemies.push(spawnEnemy(run, next()))
-  for (let i = 0; i < 8; i++) floor.ground.push({ ...next(), item: drop(weighted(run, loot).id) })
-  floor.ground.push({ ...next(), item: drop(weighted(run, commonRelics).id) })
-  if (run.depth === 1) {
-    const beside = { x: floor.start.x + 1, y: floor.start.y }
-    if (inRoom(startRoom, beside)) floor.ground.push({ ...beside, item: drop(run.dungeon.carry ? weighted(run, commonRelics).id : 'flint') })
-    if (!run.dungeon.carry) {
-      floor.ground.push({ x: floor.start.x - 1, y: floor.start.y, item: drop('salve') })
-      floor.ground.push({ x: floor.start.x, y: floor.start.y - 1, item: drop('fruit') })
+  const drop = (id: string, random: { rng: number } = run) =>
+    markFoundRelic(run, item(++run.serial, id, items[id].kind === 'relic' ? roll(random, 3) : 0))
+  const placeLoot = (count: number, pool: typeof available, random: { rng: number } = run) => {
+    if (!pool.length) return
+    for (let i = 0; i < count; i++) {
+      const at = nextLoot(random)
+      if (!at) break
+      floor.ground.push({ ...at, item: drop(weighted(random, pool).id, random) })
     }
   }
-  for (let i = 0; i < layout.extraSupplies; i++) floor.ground.push({ ...next(), item: drop(i % 2 ? 'salve' : 'fruit') })
-  for (let i = 0; i < 3; i++) floor.ground.push({ ...next(), gold: 3 + run.depth + roll(run, 9) })
-  for (let i = 0; i < 3 + Math.floor(run.depth / 3); i++) {
-    floor.traps.push({ ...next(), id: weighted(run, trapList.filter(def => def.min <= run.depth)).id, shown: false })
+  for (let i = 0; i < floorCount(tuning.enemies.initial, tuning.enemies.depthStep, run.depth); i++) {
+    const at = next()
+    if (!at) break
+    floor.enemies.push(spawnEnemy(run, at))
+  }
+  placeLoot(tuning.loot.draws - reserved, loot)
+  placeLoot(tuning.loot.guaranteedRelics, commonRelics)
+  if (run.depth === 1) {
+    const beside = { x: floor.start.x + 1, y: floor.start.y }
+    if (run.dungeon.carry) {
+      if (tuning.loot.entranceRelic && commonRelics.length && inRoom(startRoom, beside)) {
+        floor.ground.push({ ...beside, item: drop(weighted(run, commonRelics).id) })
+      }
+    } else {
+      const places = [beside, { x: floor.start.x - 1, y: floor.start.y }, { x: floor.start.x, y: floor.start.y - 1 }]
+      for (const [i, at] of places.entries()) {
+        const id = tuning.loot.bareEntrance[i]
+        if (id && inRoom(startRoom, at)) floor.ground.push({ ...at, item: drop(id) })
+      }
+    }
+  }
+  for (const id of tuning.loot.fixedSupplies) {
+    const at = nextLoot(run)
+    if (!at) break
+    floor.ground.push({ ...at, item: drop(id) })
+  }
+  const gold = tuning.gold
+  for (let i = 0; i < gold.floorPiles; i++) {
+    const at = next()
+    if (!at) break
+    floor.ground.push({ ...at, gold: gold.floorBase + run.depth * gold.perDepth + roll(run, gold.floorRandom) })
+  }
+  const eligibleTraps = trapList.filter(def => def.min <= run.depth)
+  for (let i = 0; i < floorCount(tuning.traps.initial, tuning.traps.depthStep, run.depth); i++) {
+    const at = next()
+    if (!at || !eligibleTraps.length) break
+    floor.traps.push({ ...at, id: weighted(run, eligibleTraps).id, shown: false })
   }
   if (run.depth === 10 || roll(run, 3) === 0) {
-    floor.chests.push({ ...next(), item: drop(weighted(run, treasure).id) })
+    const at = treasure.length ? next() : undefined
+    if (at) floor.chests.push({ ...at, item: drop(weighted(run, treasure).id) })
   }
   placeDungeonShop(run, floor)
-  placeSpecial(run, floor, preview)
+  placeSpecial(run, floor, tuning, preview)
+  // Reserve vital supplies outside the shop, using a separate random stream.
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const { at } = candidates[i]
+    if ((floor.shop && inRoom(floor.shop.room, at)) || occupied(floor, at) || closedChest(floor, at)) candidates.splice(i, 1)
+  }
+  const extras = { rng: (run.rng ^ 0x0ef64ae5) >>> 0 }
+  placeLoot(reserved, supplies, extras)
+  placeLoot(tuning.loot.bonusDraws, loot, extras)
   return floor
 }
