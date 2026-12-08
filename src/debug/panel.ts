@@ -1,5 +1,5 @@
 import './panel.css'
-import { abilityNames, balance, dungeons, enemies, forgeRecipes, forgeRules, items, statusNames, traps, type ItemDef } from '../content/content.ts'
+import { abilityNames, balance, dungeonDepthLimit, dungeons, enemies, forgeRecipes, forgeRules, items, statusNames, traps, type ItemDef } from '../content/content.ts'
 import type { Item, Profile } from '../core/model.ts'
 import { facilitySites } from '../world/harbor.ts'
 import { debugDungeons, debugItems, debugLimit, type DebugAction } from './actions.ts'
@@ -112,7 +112,7 @@ function world(profile: Profile) {
   const dungeon = debugDungeons.find(entry => entry.id === run?.dungeon.id) ?? debugDungeons[0]
   const move = form('floor', '指定階層へ移動', `<div class="debug-grid">
     ${select('移動先のダンジョン', 'id', options(debugDungeons.map(entry => [entry.id, entry.name]), dungeon.id))}
-    ${number('階層', 'depth', run?.depth ?? 1, 1, Math.max(...debugDungeons.map(entry => entry.floors)))}</div>
+    ${number('階層', 'depth', run?.depth ?? 1, 1, dungeonDepthLimit(dungeon))}</div>
     ${select('特殊フロア', 'special', options([['', '通常抽選'], ...Object.entries(specialFloors).map(([id, value]) => [id, value.name] as const)]))}
     <label><input type="checkbox" name="secret"> 隠し部屋の入口へ</label>
     <label><input type="checkbox" name="shallows"> 浅瀬の近くへ</label>`, 'primary')
@@ -225,8 +225,9 @@ export function bindDebug(sheet: HTMLDialogElement, getProfile: () => Profile, s
       const dungeon = debugDungeons.find(entry => entry.id === source.value)
       const level = form.querySelector<HTMLInputElement>('input[name=depth]')!
       if (!dungeon) return
-      level.max = String(dungeon.floors)
-      if (Number(level.value) > dungeon.floors) level.value = level.max
+      const limit = dungeonDepthLimit(dungeon)
+      level.max = String(limit)
+      if (Number(level.value) > limit) level.value = level.max
     }
   })
 }

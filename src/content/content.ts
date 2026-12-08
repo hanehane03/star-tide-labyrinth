@@ -1,7 +1,7 @@
 import type { SpecialFloorId } from './special-floors.ts'
 import type { BossId } from './bosses.ts'
 import { drownedSanctum, undertowSigil } from './sanctum.ts'
-import { primordialSpire, voidAbyss } from './endgame.ts'
+import { endlessCorridor, primordialSpire, silentSanctum, voidAbyss } from './endgame.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
 export const statusNames: Record<Status, string> = {
@@ -29,7 +29,7 @@ export const abilityNames: Record<Ability, string> = {
 type Loot = { id: string; name: string; art: number; min: number; weight: number; onlyIn?: string }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
-  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt' | 'craftArt'
+  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt' | 'craftArt' | 'trialLoot'
 }
 export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' }
 export type Bag = Loot & { kind: 'bag'; capacity: number; floatLimit?: number; atlas?: 'depthsArt' }
@@ -73,6 +73,10 @@ export const relics = [
   { ...relic('forge-spindle', '貫星の紡ぎ針', 0, 1, 2, [3, 0], 'sever', '星火を針に通し、遠くの星を導く。狙った敵の動きを止めやすい。',
     { type: 'status', status: 'slow', power: 6, target: 'enemy' }, 0, 3), atlas: 'craftArt' },
   { ...relic('forge-mariner', '白潮の航針', 1, 1, 2, [1, 3], 'scout', '鏡を羅針盤に収めると、進むべき道が光る。', { type: 'reveal' }, 0, 4), atlas: 'craftArt' },
+  { ...relic('endless-glass', '無窮の砂時計', 0, 20, 4, [1, 1], 'ration', '星の砂は落ち続ける。進むことと戻ることを思い出させる遺物。',
+    { type: 'warp', power: 0 }, 0, 3), atlas: 'trialLoot', onlyIn: endlessCorridor.id },
+  { ...relic('silent-pearl', '無音の真珠', 1, 9, 3, [1, 2], 'antidote', '静かな祈りを泡に封じた真珠。割れると傷を少しずつ癒やす。',
+    { type: 'status', status: 'regen', power: 7, target: 'self' }, 3, 2), atlas: 'trialLoot', onlyIn: silentSanctum.id },
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -185,7 +189,7 @@ export const trapList = [
 export const traps: Record<string, TrapDef> = Object.fromEntries(trapList.map(def => [def.id, def]))
 
 export type IdentificationMode = 'all' | 'partial' | 'none'
-export const dungeonMusic = ['drowned', 'spire', 'abyss'] as const
+export const dungeonMusic = ['drowned', 'spire', 'abyss', 'endless', 'silent'] as const
 export type DungeonMusic = typeof dungeonMusic[number]
 export interface Dungeon {
   id: string; name: string; floors: number; carry: boolean; identified: boolean; boss: boolean
@@ -196,6 +200,8 @@ export interface Dungeon {
   reward?: { clear: number; first: number }
   bossId?: BossId
   music?: DungeonMusic
+  endless?: true
+  noNaturalRecovery?: true
 }
 export const corridor: Dungeon = {
   id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, identification: 'all', boss: false,
@@ -214,7 +220,10 @@ export const astralSanctum: Dungeon = {
   id: 'astral-sanctum', name: '星環の祭殿', floors: 1, carry: true, identified: true, identification: 'all', boss: true,
   bossId: 'astral-warden', unlockAfter: corridor.id,
 }
-export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze, astralSanctum, drownedSanctum, primordialSpire, voidAbyss]
+export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze, astralSanctum, drownedSanctum,
+  primordialSpire, voidAbyss, endlessCorridor, silentSanctum]
+export const dungeonDepthLimit = (dungeon: Dungeon) => dungeon.endless ? Number.MAX_SAFE_INTEGER : dungeon.floors
+export const finalFloor = (dungeon: Dungeon, depth: number) => !dungeon.endless && depth === dungeon.floors
 export const balance = {
   baseHP: 32, baseAttack: 6, baseDefense: 1, attackGrowth: 1, defenseGrowth: 1,
   initialStars: 100, accuracy: 95, critical: 7,

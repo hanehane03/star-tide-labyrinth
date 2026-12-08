@@ -240,3 +240,21 @@ One square transparent RPG resonance-discovery sigil for Star Tide Labyrinth. Us
 `abyss-tiles.png`
 
 > An original two-tile horizontal 2:1 game atlas for an eerie primordial void in a Japanese-style top-down pixel art dungeon. Exactly two square panels edge to edge. Left: walkable matte dusty midnight plum slate pathway with quiet diagonal veins and subtle faded ash gray chips. Right: clearly raised impassable block of pale lavender crystalline obsidian, black vertical face and thin indigo crack, dark at bottom. Top-down overhead orthographic game view, readable at 32 pixels each, hand-pixeled opaque square clusters, consistent top-left light, edge-to-edge swatches, no words or floor objects.
+
+## 無限回廊・静星の禁域（v0.8.6）
+
++`endless-tiles.png`
+
+> Original two horizontal square tile game atlas for a star-tide Japanese top-down pixel art dungeon in an endless starlit passage. Exactly two equal square swatches adjacent, 2:1, edge-to-edge. Left shows a walkable dark blue glass slate floor with a few faint scattered small embedded white stars and slate grout. Right shows raised blocks of deep cold indigo galaxy stone with bright silver upper stone lips and dark vertical face for clear obstruction. Crisp chunky square pixel clusters and restrained details at 32 pixel target, orthographic overhead perspective, no objects, margins or letters.
+
+`silent-tiles.png`
+
+> Original two adjacent square pixel art dungeon tile atlas for a tranquil sealed temple in a Japanese star tide maze. Left is a walkable dark moss-purple slate pavement, soft dusty seafoam seams. Right is an unmistakably raised carved violet stone wall with squat pale pearl cap and strong lower shadow, same palette. Edge-to-edge two equal square tiles no art gutters, top-down orthographic, crisp hand-pixelated large square color clusters readable at 32 pixels, no props or typography.
+
+`endless-glass.png`
+
+> A single isolated alpha transparent 26px pixel art reliquary icon for original retro Japanese star-tide game, '無窮の砂時計'. Antique two clear angular blue glass bulbs framed by an infinity-loop brushed pale gold metal hourglass ring, one little starlight star in the bottom chamber, distinct curving ring silhouette. Chunky opaque pixeled color clusters, oblique top-down light from upper left, centered wide blank alpha margin, no shadow, no labels, no background.
+
+`silent-pearl.png`
+
+> A single isolated alpha transparent pixel art relic icon '無音の真珠' for original Japanese star tide game, pearl in a triangular half-open matte jade shell, iridescent pale gray and cyan with a tiny magenta band on lip. Readable at 26px, crisp hand-placed square pixel clusters, top-down oblique lighting from top-left, simple centered composition with empty margins, alpha transparent, no text, no UI floor or shadow.

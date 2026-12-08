@@ -13,6 +13,9 @@ import craftArt from '../assets/craft.webp?url'
 import trapArt from '../assets/deep-traps.webp?url'
 import spireArt from '../assets/spire-tiles.webp?url'
 import abyssArt from '../assets/abyss-tiles.webp?url'
+import endlessArt from '../assets/endless-tiles.webp?url'
+import silentArt from '../assets/silent-tiles.webp?url'
+import trialLoot from '../assets/trial-loot.webp?url'
 import special from '../assets/special.webp?url'
 import dungeonTiles from '../assets/dungeon-tiles.webp?url'
 import loot from '../assets/loot.webp?url'
@@ -33,12 +36,12 @@ import { isUnknown } from '../core/relic-state.ts'
 import type { Costume } from '../core/wardrobe.ts'
 
 export const art = { walk, actions, moonWalk, moonActions, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, depthsArt,
-  craftArt, trapArt, spireArt, abyssArt, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
+  craftArt, trapArt, spireArt, abyssArt, endlessArt, silentArt, trialLoot, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
 export const atlasSizes = {
   walk: [4, 4], actions: [4, 2], moonWalk: [4, 4], moonActions: [4, 2], foes: [5, 2], shopFoes: [2, 1], bossArt: [2, 1],
   tideFoes: [2, 1], tideLoot: [3, 1], sanctumArt: [4, 1], depthsArt: [4, 1], special: [2, 1], dungeonTiles: [2, 1], loot: [8, 3], supplies: [4, 4],
   craftArt: [2, 1], trapArt: [4, 1],
-  spireArt: [2, 1], abyssArt: [2, 1],
+  spireArt: [2, 1], abyssArt: [2, 1], endlessArt: [2, 1], silentArt: [2, 1], trialLoot: [2, 1],
   forge: [3, 1], ritual: [3, 1], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
 } as const
 export type Atlas = keyof typeof atlasSizes

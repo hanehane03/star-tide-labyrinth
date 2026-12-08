@@ -28,6 +28,13 @@ const abyss = [[55, 82.41, 138.59, 185], [61.74, 92.5, 146.83, 196],
   [51.91, 77.78, 123.47, 174.61], [58.27, 87.31, 138.59, 207.65],
   [55, 82.41, 130.81, 196], [61.74, 92.5, 155.56, 220],
   [51.91, 77.78, 146.83, 185], [46.25, 69.3, 123.47, 164.81]]
+const endless = [[98, 146.83, 293.66, 493.88], [110, 164.81, 329.63, 440],
+  [123.47, 185, 369.99, 587.33], [110, 164.81, 329.63, 523.25],
+  [98, 146.83, 293.66, 440], [82.41, 123.47, 261.63, 392],
+  [87.31, 130.81, 293.66, 349.23], [98, 146.83, 246.94, 440]]
+const silent = [[65.41, 98, 130.81, 220], [58.27, 87.31, 146.83, 196],
+  [55, 82.41, 123.47, 185], [51.91, 77.78, 116.54, 174.61],
+  [55, 82.41, 123.47, 196], [58.27, 87.31, 138.59, 207.65]]
 export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss' | DungeonMusic
 export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   title: { name: '星潮航路', scene: 'タイトル' },
@@ -37,8 +44,10 @@ export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   drowned: { name: '沈んだ星の水脈', scene: '深星の聖域' },
   spire: { name: '天球の螺旋', scene: '原初の星塔' },
   abyss: { name: '深淵の残響', scene: '虚空の深淵' },
+  endless: { name: '遠ざかる足音', scene: '無限回廊' },
+  silent: { name: '静星の祈り', scene: '静星の禁域' },
 }
-const scores = { title, harbor, dungeon, boss, drowned, spire, abyss }
+const scores = { title, harbor, dungeon, boss, drowned, spire, abyss, endless, silent }
 type TrapCue = `trap-${TrapDef['effect'] | 'missed' | 'blocked'}`
 type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | 'boss-warning' | TrapCue
 const cues: Record<Cue, number[]> = {
@@ -105,7 +114,7 @@ export class Soundtrack {
     this.music.gain.setTargetAtTime(volume, time + (transition ? 0.4 : 0), 0.18)
     if (volume && this.timer === undefined) {
       this.phrase(transition ? 0.5 : 0)
-      this.timer = setInterval(() => this.phrase(), scene === 'drowned' || scene === 'abyss' ? 4200 :
+      this.timer = setInterval(() => this.phrase(), scene === 'drowned' || scene === 'abyss' || scene === 'silent' ? 4200 :
         scene === 'harbor' ? 3600 : scene === 'boss' ? 2450 : 3100)
     }
   }
@@ -127,7 +136,7 @@ export class Soundtrack {
     if (!this.context || !this.music || document.hidden) return
     const score = scores[this.scene]
     const notes = score[this.bar++ % score.length]
-    if (this.scene === 'drowned' || this.scene === 'abyss') {
+    if (this.scene === 'drowned' || this.scene === 'abyss' || this.scene === 'silent') {
       this.note(this.music, notes[0], delay, 4.0, 0.021, 'sine', 0.48)
       notes.slice(1).forEach((note, i) => this.note(this.music!, note, delay + i * 0.62 + 0.3, 1.9, 0.023, 'sine', 0.16))
       return

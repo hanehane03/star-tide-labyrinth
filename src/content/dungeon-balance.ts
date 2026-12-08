@@ -103,6 +103,21 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
         loot: { rarityWeights: { 3: 2, 4: 2 }, itemWeights: { 'forge-slot': 2 } } } },
     ],
   },
+  'endless-corridor': {
+    all: { enemies: { initial: 6, depthStep: 8, respawnEvery: 38 },
+      traps: { initial: 3, depthStep: 10 }, gold: { floorBase: 12, perDepth: 0 },
+      loot: { itemWeights: { berry: 14, fruit: 22, tonic: 11 } }, shards: { clear: 0, first: 0 } },
+    floors: [
+      { from: 40, through: Number.MAX_SAFE_INTEGER, values: {
+        enemies: { initial: 12, depthStep: 0, respawnEvery: 32, weights: { armor: 20, ink: 20, 'tide-healer': 14, 'needle-fish': 16 } },
+        traps: { initial: 8, depthStep: 0 }, loot: { rarityWeights: { 2: 2, 3: 2 } } } },
+    ],
+  },
+  'silent-sanctum': {
+    all: { enemies: { initial: 4, depthStep: 4, respawnEvery: 55 }, traps: { initial: 2, depthStep: 4 },
+      loot: { supportDraws: 2, fixedSupplies: ['salve'], itemWeights: { salve: 26, tonic: 16, dew: 12 } },
+      recovery: { hpEvery: 0 }, shards: { clear: 10, first: 6 } },
+  },
 }
 
 function merge(base: FloorBalance, values?: FloorBalanceOverrides): FloorBalance {

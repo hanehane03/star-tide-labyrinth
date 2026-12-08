@@ -1,5 +1,5 @@
 import './ui/style.css'
-import { abilityNames, balance, corridor, dungeons, enemies, forgeRules, items, rarities, relicRules, statusNames, traps, type Ability } from './content/content.ts'
+import { abilityNames, balance, corridor, dungeons, enemies, finalFloor, forgeRules, items, rarities, relicRules, statusNames, traps, type Ability } from './content/content.ts'
 import { slots, slotNames, type Action, type ForgeRequest, type Item, type Point, type Profile, type Run, type Slot, type TrapEvent } from './core/model.ts'
 import type { CombatEvent } from './core/combat.ts'
 import { canAccess, capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
@@ -404,7 +404,7 @@ function updateRun(run: Run) {
   const loot = here.find(pile => pile.item)?.item
   const gold = here.some(pile => pile.gold)
   const exit = same(floor.exit, p)
-  const final = run.depth === run.dungeon.floors
+  const final = finalFloor(run.dungeon, run.depth)
   const seal = sealClosed(run)
   const gate = floor.gate && same(floor.gate, p)
   const price = loot && unpaidPrice(run, loot.uid)
@@ -955,7 +955,8 @@ function chooseDungeon() {
       return `
       <label class="departure-option${unlocked ? '' : ' departure-locked'}">${icon('harborFacilities', gate.art)}
         <span><strong>${dungeon.name}</strong>${unlocked ? '' : '<span class="departure-lock-label">未解放</span>'}
-          <small>全${dungeon.floors}階層 ・ ${dungeon.carry ? '持込可' : '持込不可'} ・ ${mode}${dungeon.boss ? ' ・ ボス戦' : ''}</small>
+          <small>${dungeon.endless ? '階層無制限' : `全${dungeon.floors}階層`} ・ ${dungeon.carry ? '持込可' : '持込不可'} ・ ${mode}${dungeon.boss ? ' ・ ボス戦' : ''}</small>
+          ${dungeon.noNaturalRecovery ? '<small>HP自然回復なし</small>' : ''}
           ${unlocked ? '' : `<small>${prerequisite?.name ?? '前のダンジョン'}の踏破で解放</small>`}</span>
         <input type="radio" name="dungeon" value="${dungeon.id}" ${unlocked ? '' : 'disabled'} ${dungeon === available ? 'checked' : ''}></label>`
     }).join('')}
@@ -1438,7 +1439,7 @@ async function command(raw: string) {
     case 'open': closeSheet(); await perform({ type: 'open', at: { x: uid, y: Number(extra) } }); return
     case 'stairs': {
       if (!profile.run || sealClosed(profile.run)) return
-      const clear = profile.run?.depth === profile.run?.dungeon.floors
+      const clear = finalFloor(profile.run.dungeon, profile.run.depth)
       confirm(clear ? '最深部の星門' : '下り階段',
         clear ? '星門を通ると探索を踏破し、星片を獲得します。' : '次の階から、この階には戻れません。',
         'descend', clear ? '踏破する' : '降りる')

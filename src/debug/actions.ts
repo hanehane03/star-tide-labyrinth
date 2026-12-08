@@ -1,4 +1,4 @@
-import { abilityNames, balance, dungeons, enemies, forgeRecipes, forgeRules, items, statusNames, traps, type Ability, type Dungeon, type Status } from '../content/content.ts'
+import { abilityNames, balance, dungeonDepthLimit, dungeons, enemies, forgeRecipes, forgeRules, items, statusNames, traps, type Ability, type Dungeon, type Status } from '../content/content.ts'
 import type { Item, Point, Profile, Run } from '../core/model.ts'
 import { capacity, enterFloor, start } from '../core/profile.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
@@ -247,7 +247,7 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
     }
     case 'floor': {
       const dungeon = debugDungeons.find(entry => entry.id === action.id)
-      if (!dungeon || !within(action.depth, 1, dungeon.floors) || !within(action.seed, 0, 0xffffffff) ||
+      if (!dungeon || !within(action.depth, 1, dungeonDepthLimit(dungeon)) || !within(action.seed, 0, 0xffffffff) ||
         (action.special && !Object.hasOwn(specialFloors, action.special))) return 'ダンジョン・階層・特殊フロアを確認してください。'
       const preview = { special: action.special, secret: action.secret }
       if (run && run.dungeon.carry === dungeon.carry) {

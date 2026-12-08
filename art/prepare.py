@@ -54,8 +54,9 @@ sheet("depths", [sprite(load("weft-matron"), 29, 30, 145)] +
       [sprite(load(name), 26, 29, 145) for name in ("undertide-comb", "float-sling", "flare-salt")], 4)
 sheet("craft", [sprite(load(name), 27, 29, 145) for name in ("forge-spindle", "forge-mariner")], 2)
 sheet("deep-traps", [sprite(load(name), 27, 29, 145) for name in ("trap-rust", "trap-haze", "trap-call", "trap-spill")], 4)
-for terrain in ("spire-tiles", "abyss-tiles"):
+for terrain in ("spire-tiles", "abyss-tiles", "endless-tiles", "silent-tiles"):
     sheet(terrain, [tile.resize((32, 32), Image.Resampling.NEAREST) for tile in split(load(terrain), 2, 1)], 2)
+sheet("trial-loot", [sprite(load(name), 27, 29, 145) for name in ("endless-glass", "silent-pearl")], 2)
 sheet("special", [sprite(load("secret-wall"), 28, 30), sprite(load("secret-relic"), 28, 29)], 2)
 sheet("dungeon-tiles", [tile.resize((32, 32), Image.Resampling.NEAREST) for tile in split(load("dungeon-tiles"), 2, 1)], 2)
 extra = list(split(load("extras"), 4, 1))

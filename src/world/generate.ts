@@ -1,4 +1,4 @@
-import { balance, enemies, enemyList, items, trapList, type EnemyDef } from '../content/content.ts'
+import { balance, enemies, enemyList, finalFloor, items, trapList, type EnemyDef } from '../content/content.ts'
 import type { Enemy, Floor, Item, Point, Room, Run } from '../core/model.ts'
 import { choose, roll, weighted } from '../core/random.ts'
 import { markFoundRelic, startingIdentification } from '../core/relic-state.ts'
@@ -8,6 +8,7 @@ import { dungeonLayout } from '../content/dungeon-layouts.ts'
 import { floorCount, lootWeight, resolveFloorBalance, type FloorBalance } from '../content/dungeon-balance.ts'
 import { generateArena } from './arena.ts'
 import { floodRooms } from './flood.ts'
+import { endlessRules } from '../content/endgame.ts'
 import { closedChest, distance, inRoom, index, occupied, same, walkable } from './grid.ts'
 
 export function item(uid: number, id: string, upgrade = 0): Item {
@@ -34,8 +35,9 @@ export function vacant(floor: Floor, point: Point): boolean {
 }
 
 export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dungeon' | 'identification'>, preview?: FloorPreview): Floor {
-  const { boss, bossId, floors } = run.dungeon
-  if (boss && bossId && run.depth === floors) return generateArena(run, bossId)
+  const { boss, bossId, endless } = run.dungeon
+  const lastFloor = finalFloor(run.dungeon, run.depth)
+  if (boss && bossId && lastFloor) return generateArena(run, bossId)
   const { width, height, columns, rows, dx, dy } = dungeonLayout(run.dungeon.id)
   const tuning = resolveFloorBalance(run.dungeon, run.depth)
   const cells = width * height
@@ -76,7 +78,7 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
   floor.start = center(startRoom)
   const farRooms = [...rooms].sort((a, b) => distance(center(b), floor.start) - distance(center(a), floor.start))
   floor.exit = center(choose(run, farRooms.slice(0, 3)))
-  if (run.depth % 10 === 0 && run.depth < run.dungeon.floors) {
+  if (run.depth % (endless ? endlessRules.returnEvery : 10) === 0 && !lastFloor) {
     floor.gate = center(farRooms.find(room => !same(center(room), floor.exit))!)
     floor.returnLimit = balance.returnMin + roll(run, balance.returnMax - balance.returnMin + 1)
   }
@@ -168,6 +170,10 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
   const extras = { rng: (run.rng ^ 0x0ef64ae5) >>> 0 }
   placeLoot(reserved, supplies, extras)
   placeLoot(tuning.loot.bonusDraws, loot, extras)
+  if (endless && run.depth % endlessRules.milestone === 0) {
+    const at = next()
+    if (at) floor.chests.push({ ...at, item: drop(endlessRules.reward) })
+  }
   const kind = floor.special?.id
   const pools = kind === 'tidepool' ? tuning.special.tidePools : tuning.terrain.pools
   if (pools > 0) floodRooms(floor, pools, { rng: (run.rng ^ 0xbae51058) >>> 0 })

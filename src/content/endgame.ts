@@ -11,3 +11,17 @@ export const voidAbyss = {
   boss: false, unlockAfter: 'drowned-sanctum', music: 'abyss',
   specialFloors: ['treasure', 'rest', 'spring', 'veil', 'erosion'],
 } as const satisfies Dungeon
+
+export const endlessCorridor = {
+  id: 'endless-corridor', name: '無限回廊', floors: 1, endless: true, carry: true, identified: false, identification: 'partial',
+  boss: false, unlockAfter: 'primordial-spire', music: 'endless',
+  specialFloors: ['treasure', 'lair', 'spring', 'forge', 'mimics', 'phantom'],
+} as const satisfies Dungeon
+
+export const silentSanctum = {
+  id: 'silent-sanctum', name: '静星の禁域', floors: 15, carry: true, identified: false, identification: 'none',
+  noNaturalRecovery: true, boss: false, unlockAfter: 'drowned-sanctum', music: 'silent',
+  specialFloors: ['treasure', 'spring', 'veil', 'erosion'],
+} as const satisfies Dungeon
+
+export const endlessRules = { returnEvery: 10, milestone: 20, reward: 'endless-glass' } as const

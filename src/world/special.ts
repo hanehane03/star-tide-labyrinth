@@ -1,4 +1,4 @@
-import { corridor, forgeRules, items } from '../content/content.ts'
+import { corridor, finalFloor, forgeRules, items } from '../content/content.ts'
 import type { SpecialFloorId } from '../content/special-floors.ts'
 import { lootWeight, type FloorBalance } from '../content/dungeon-balance.ts'
 import type { Floor, Point, Profile, Room, Run } from '../core/model.ts'
@@ -91,7 +91,7 @@ export function placeSpecial(run: Generation, floor: Floor, tuning: FloorBalance
   const { special } = tuning
   const table = (run.dungeon.specialFloors ?? (run.dungeon.id === corridor.id ? introductory : []))
     .map(id => ({ id, weight: special.weights[id] ?? 1 })).filter(entry => entry.weight > 0)
-  const eligible = run.depth >= special.minDepth && run.depth < run.dungeon.floors
+  const eligible = run.depth >= special.minDepth && !finalFloor(run.dungeon, run.depth)
   const id = preview.special ?? (eligible && table.length && roll(random, 100) < special.chance
     ? weighted(random, table).id : undefined)
   if (id) setSpecial(run, floor, id, random, tuning)

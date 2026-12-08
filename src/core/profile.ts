@@ -1,4 +1,4 @@
-import { balance, corridor, enemies, items, type Dungeon } from '../content/content.ts'
+import { balance, corridor, dungeonDepthLimit, enemies, finalFloor, items, type Dungeon } from '../content/content.ts'
 import type { Home, Item, Player, Profile, Run, Slot } from './model.ts'
 import { generateFloor, item } from '../world/generate.ts'
 import { shallowWater } from '../world/flood.ts'
@@ -83,7 +83,7 @@ export function canAccess(profile: Profile, kind: 'dungeon' | 'facility', entry:
 }
 
 export function start(profile: Profile, seed: number, dungeon: Dungeon = corridor, depth = 1, preview?: FloorPreview): boolean {
-  if (profile.run || !Number.isInteger(depth) || depth < 1 || depth > dungeon.floors) return false
+  if (profile.run || !Number.isSafeInteger(depth) || depth < 1 || depth > dungeonDepthLimit(dungeon)) return false
   const { home } = profile
   if (home.carry.length > capacity(home.carry, home.gear) || (!profile.debug && !canAccess(profile, 'dungeon', dungeon))) return false
   const training = dungeon.carry ? home.training : undefined
@@ -130,9 +130,10 @@ export function enterFloor(run: Run, preview?: FloorPreview): void {
 function arrive(run: Run): void {
   Object.assign(run.player, run.floor.start)
   sight(run.floor, run.player)
-  run.log = [run.depth === 1 ? '足元から星灯がともる。' : run.depth === run.dungeon.floors
+  run.log = [run.depth === 1 ? '足元から星灯がともる。' : finalFloor(run.dungeon, run.depth)
     ? '最深部。星門へ辿り着けば踏破。' : `${run.depth}F に降りた。`]
   if (run.floor.special) run.log.push(specialFloors[run.floor.special.id].hint)
   if (run.floor.boss) run.log = [`${enemies[run.floor.boss.id].name}が道を塞いでいる。光る床が強攻撃の予告。`]
   if (run.floor.tiles.includes(shallowWater)) run.log.push('淡く光る浅瀬へ踏み込むと星力が減る。')
+  if (run.dungeon.noNaturalRecovery) run.log.push('この聖域ではHPが自然回復しない。道具や遺物で傷を癒やそう。')
 }

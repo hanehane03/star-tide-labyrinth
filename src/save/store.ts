@@ -71,6 +71,8 @@ const dungeon = (x: unknown) => record(x) && namedId(x.id) && typeof x.name === 
   (x.unlockAfter === undefined || typeof x.unlockAfter === 'string') &&
   (x.reward === undefined || (record(x.reward) && nonnegative(x.reward.clear) && nonnegative(x.reward.first))) &&
   (x.music === undefined || dungeonMusic.some(scene => scene === x.music)) &&
+  (x.endless === undefined || (x.endless === true && x.boss === false)) &&
+  (x.noNaturalRecovery === undefined || x.noNaturalRecovery === true) &&
   (x.bossId === undefined || (x.boss === true && typeof x.bossId === 'string' && Object.hasOwn(bosses, x.bossId)))
 const specialId = (value: unknown) => typeof value === 'string' && Object.hasOwn(specialFloors, value)
 const specials = (value: unknown) => textList(value) && new Set(value).size === value.length && value.every(specialId)
@@ -109,7 +111,7 @@ function equipment(raw: unknown, inventory: Item[]) {
 
 function validRun(raw: unknown, debug: boolean) {
   if (!record(raw) || !dungeon(raw.dungeon) || !record(raw.dungeon) ||
-    !nonnegative(raw.depth) || raw.depth < 1 || raw.depth > Number(raw.dungeon.floors) ||
+    !nonnegative(raw.depth) || raw.depth < 1 || (raw.dungeon.endless !== true && raw.depth > Number(raw.dungeon.floors)) ||
     ![raw.rng, raw.turn, raw.floorTurn, raw.serial].every(nonnegative) || !textList(raw.log) ||
     (raw.identification !== undefined && !validIdentification(raw.identification)) ||
     (raw.elapsed !== undefined && !nonnegative(raw.elapsed)) || (raw.journey !== undefined && !namedId(raw.journey)) ||

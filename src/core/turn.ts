@@ -1,4 +1,4 @@
-import { balance, corridor, enemies, forgeRules, items, relicRules, statusNames, tideEnemyRules, traps, type Ability, type Effect, type Status } from '../content/content.ts'
+import { balance, corridor, dungeonDepthLimit, enemies, finalFloor, forgeRules, items, relicRules, statusNames, tideEnemyRules, traps, type Ability, type Effect, type Status } from '../content/content.ts'
 import { type Action, type Actor, type Enemy, type Home, type Item, type Outcome, type Point, type Profile, type Run, type Slot, type TrapEvent, slots } from './model.ts'
 import { capacity, changeGear, enterFloor, hasDungeonClear, removeGear } from './profile.ts'
 import { choose, roll, weighted } from './random.ts'
@@ -501,10 +501,11 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   if (action.type === 'descend') {
     if (!same(p, floor.exit) || shopDebt(run) || sealClosed(run)) return false
     catalogueTerrain(profile.home, 'stairs')
-    if (run.depth === run.dungeon.floors) {
+    if (finalFloor(run.dungeon, run.depth)) {
       run.turn++
       finish(profile, run, 'clear')
     } else {
+      if (run.depth >= dungeonDepthLimit(run.dungeon)) return false
       const escaped = shopWanted(run)
       run.depth++
       run.turn++
@@ -912,7 +913,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
       if (action.type === 'wait' && !sleeping) for (const { effect } of active) {
         if (effect.kind === 'rest') heal(run, effect.hp)
       }
-      if (recovery.hpEvery > 0 && run.turn % recovery.hpEvery === 0) {
+      if (!run.dungeon.noNaturalRecovery && recovery.hpEvery > 0 && run.turn % recovery.hpEvery === 0) {
         const levelBonus = recovery.hpLevelStep > 0 ? Math.floor(p.level / recovery.hpLevelStep) : 0
         heal(run, recovery.hpBase + levelBonus + (flags.has('mender') ? recovery.menderBonus : 0))
       }

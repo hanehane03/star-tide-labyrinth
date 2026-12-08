@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { enemies, statusNames, traps, type Status } from '../content/content.ts'
+import { enemies, finalFloor, statusNames, traps, type Status } from '../content/content.ts'
 import type { Action, Point, Run } from '../core/model.ts'
 import { distance, index, inside, same, walkable } from '../world/grid.ts'
 import { actionsAtlas, art, itemFrame, walkAtlas, type Atlas } from './art.ts'
@@ -36,7 +36,7 @@ class DungeonScene extends Phaser.Scene {
 
   preload() {
     for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'bossArt', 'tideFoes', 'tideLoot',
-      'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'spireArt', 'abyssArt',
+      'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'spireArt', 'abyssArt', 'endlessArt', 'silentArt', 'trialLoot',
       'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
@@ -132,7 +132,7 @@ class DungeonScene extends Phaser.Scene {
     }
     const visible = (p: Point) => floor.visible[index(floor, p)] === 1
     const known = (p: Point) => floor.known[index(floor, p)] === 1
-    if (known(floor.exit)) paint(floor.exit, 'tiles', run.depth === run.dungeon.floors ? 5 : 4,
+    if (known(floor.exit)) paint(floor.exit, 'tiles', finalFloor(run.dungeon, run.depth) ? 5 : 4,
       visible(floor.exit) && !sealClosed(run) ? undefined : 0x686287)
     if (floor.gate && known(floor.gate)) paint(floor.gate, 'tiles', 7, visible(floor.gate) ? undefined : 0x686287)
     if (floor.secret && !floor.secret.opened && visible(floor.secret.entrance)) paint(floor.secret.entrance, 'special', 0)
