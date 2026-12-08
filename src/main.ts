@@ -87,7 +87,7 @@ let advancingSleep = false
 let discoveryBanner: HTMLElement | undefined
 let reaction: MioReaction | undefined
 let relatedDialogue: string[] = []
-let lastCombatDetail = ''
+let lastTurnDetail = ''
 let sleepSaveFailed = false
 let activeRunTime: number | undefined
 let previewMusic: MusicScene | undefined
@@ -305,7 +305,11 @@ async function commit(
     if (next.run?.floor.boss?.attack && !old?.floor.boss?.attack) sound.play('boss-warning')
     if (first.length) showDiscovery(first, playback ? 0.3 : 0)
     if (Boolean(old) !== Boolean(next.run)) clearReaction()
-    if (action) lastCombatDetail = combatDetail(combat)
+    if (action) {
+      const latest = next.run?.log.at(-1)
+      const note = !reactions.length && latest !== old?.log.at(-1) ? latest ?? '' : ''
+      lastTurnDetail = combatDetail(combat) || note
+    }
     if (reactions.length) {
       reaction = reactions[0]
       relatedDialogue = reactions.slice(1).map(entry => entry.label)
@@ -598,7 +602,7 @@ const reactionSlot = '<div data-reaction role="status"></div>'
 function clearReaction() {
   reaction = undefined
   relatedDialogue = []
-  lastCombatDetail = ''
+  lastTurnDetail = ''
 }
 
 function syncReaction() {
@@ -635,7 +639,7 @@ function updateDialogue(run: Run) {
   const line = reaction?.line ?? (feedback ? '罠を踏んだみたい。足元に気をつけよう。' : '足元を見ながら、先へ進もう。')
   const remembered = reaction?.detail ?? reaction?.label ?? feedback?.text ?? ''
   const detail = [remembered, ...relatedDialogue].filter(Boolean).join(' ／ ')
-  const recent = [forecast, lastCombatDetail].filter(Boolean).join(' ／ ')
+  const recent = [forecast, lastTurnDetail].filter(Boolean).join(' ／ ')
   for (const [selector, value] of [['.message-line', line], ['.message-detail', detail], ['.message-combat', recent]]) {
     const field = panel.querySelector<HTMLElement>(selector)!
     if (field.textContent !== value) field.textContent = value
