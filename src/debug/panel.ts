@@ -7,6 +7,7 @@ import { describeResonance, resonances } from '../content/resonances.ts'
 import { specialFloors, type SpecialFloorId } from '../content/special-floors.ts'
 import { trainingBonus, trainingRules, trainingStats, type TrainingStat } from '../core/training.ts'
 import { bosses } from '../content/bosses.ts'
+import { achievements } from '../core/adventure.ts'
 
 export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', resonance: '共鳴', records: '記録', save: 'セーブ' } as const
 export type Panel = keyof typeof panels
@@ -145,7 +146,9 @@ export function debugView(profile: Profile, panel: Panel, message = '', selected
           `<span>${recipe.pair.map(id => items[id].name).join(' ＋ ')} → ${items[recipe.result].name}</span>
           <input type="hidden" name="id" value="${recipe.result}">`)).join('')}` :
       panel === 'records' ? form('codex-sample', '図鑑の見本を記録', '<small>遺物・道具・敵・罠・共鳴・地形の閲覧を試せます。</small>') +
-        form('achievement-sample', '実績と冒険記録の見本を作る', '<small>途中帰還・死亡の履歴と称号を確認できます。</small>') :
+        form('achievement-sample', '実績と冒険記録の見本を作る', '<small>途中帰還・死亡の履歴と称号を確認できます。</small>') +
+        form('achievement-unlock', '選んだ実績を記録', '<label>実績を検索<input name="query" type="search" autocomplete="off"></label>' +
+          select('実績', 'id', options(achievements.map(entry => [entry.id, entry.title] as const)))) :
       `<p>この枠はデバッグ専用です。</p><div class="debug-stack">${button('通常プレイに戻る', 'debug-exit', 'primary')}
       ${button('デバッグセーブを初期化', 'debug-reset', 'danger')}</div>`
   return `<nav class="debug-tabs" aria-label="デバッグ項目">${Object.entries(panels).map(([id, label]) =>
@@ -165,7 +168,8 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
       operation: text('operation') === 'set' ? 'set' : 'add', amount: num('amount') }
     case 'give': return { type, id, amount: num('amount'), where: text('where') === 'warehouse' ? 'warehouse' : 'carry' }
     case 'resonance-kit':
-    case 'forge-kit': return { type, id }
+    case 'forge-kit':
+    case 'achievement-unlock': return { type, id }
     case 'harbor-shop-kit':
     case 'codex-sample':
     case 'achievement-sample':
@@ -207,11 +211,13 @@ export function bindDebug(sheet: HTMLDialogElement, getProfile: () => Profile, s
     const form = source.form
     if (!form?.dataset.debugAction) return
     const action = form.dataset.debugAction
-    if ((source.name === 'query' || source.name === 'kind') && (action === 'give' || action === 'spawn' || action === 'trap')) {
+    if ((source.name === 'query' || source.name === 'kind') &&
+      (action === 'give' || action === 'spawn' || action === 'trap' || action === 'achievement-unlock')) {
       const fields = new FormData(form)
       const query = String(fields.get('query')).normalize('NFKC').trim().toLowerCase()
       const kind = fields.get('kind')
-      const entries = action === 'give' ? Object.values(items).filter(item => !kind || item.kind === kind)
+      const entries = action === 'achievement-unlock' ? achievements.map(entry => ({ id: entry.id, name: entry.title }))
+        : action === 'give' ? Object.values(items).filter(item => !kind || item.kind === kind)
         : Object.values(action === 'spawn' ? enemies : traps)
       const choices = entries.filter(entry => [entry.name, entry.id].some(value => value.normalize('NFKC').toLowerCase().includes(query)))
       const picker = form.querySelector<HTMLSelectElement>('select[name=id]')!

@@ -31,7 +31,7 @@ test('特殊フロア4種の特徴が生成・識別・セーブに反映され�
   }
 })
 
-test('特殊合成3種はデバッグで準備でき、既存の星片と継承ルールを使う', () => {
+test('特殊合成は全種デバッグで準備でき、既存の星片と継承ルールを使う', () => {
   const normal = newProfile()
   for (const recipe of forgeRecipes) {
     const profile = debugProfile(normal)
@@ -39,6 +39,10 @@ test('特殊合成3種はデバッグで準備でき、既存の星片と継承�
     const [base, material] = recipe.pair.map(id => profile.home.carry.find(value => value.id === id)!)
     assert.ok(applyForge(profile, { type: 'fuse', base: base.uid, material: material.uid, inherit: [] }))
     assert.equal(profile.home.carry.find(v => v.uid === base.uid)!.id, recipe.result)
+    assert.deepEqual(decode(structuredClone(profile), true).home.codex?.fusions, [recipe.result])
+    const old = structuredClone(profile)
+    delete old.home.codex!.fusions
+    assert.ok(decode(old, true).home.codex?.fusions?.includes(recipe.result))
     assert.equal(profile.home.shards, 0)
     assert.ok(!profile.home.carry.some(value => value.uid === material.uid))
     assert.ok(normal.home.shards < forgeRules.specialCost)

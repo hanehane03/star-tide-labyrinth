@@ -1,4 +1,4 @@
-import { abilityNames, dungeonMusic, forgeRules, items, enemies, traps, statusNames } from '../content/content.ts'
+import { abilityNames, dungeonMusic, forgeRecipes, forgeRules, items, enemies, traps, statusNames } from '../content/content.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
 import { shallowWater } from '../world/flood.ts'
 import type { Item, Profile } from '../core/model.ts'
@@ -46,6 +46,8 @@ function validCodex(value: unknown) {
       entry.highest <= forgeRules.maxUpgrade && [entry.used, entry.returned].every(flag => flag === undefined || flag === true)) &&
     Object.entries(value.enemies).every(([id, count]) => Object.hasOwn(enemies, id) && nonnegative(count)) &&
     validEnemyPlaces(value.enemyPlaces, value.enemies) &&
+    (value.fusions === undefined || (textList(value.fusions) && new Set(value.fusions).size === value.fusions.length &&
+      value.fusions.every(id => forgeRecipes.some(recipe => recipe.result === id)))) &&
     textList(value.traps) && new Set(value.traps).size === value.traps.length && value.traps.every(id => Object.hasOwn(traps, id)) &&
     textList(value.terrain) && new Set(value.terrain).size === value.terrain.length && value.terrain.every(id => Object.hasOwn(terrain, id))
 }
@@ -81,7 +83,7 @@ function validJournal(value: unknown) {
   return record(value) && record(value.outcomes) && [value.outcomes.clear, value.outcomes.return, value.outcomes.death].every(nonnegative) &&
     record(value.dungeons) && Object.keys(value.dungeons).length <= 128 &&
     Object.entries(value.dungeons).every(([id, stat]) => namedId(id) && record(stat) && nonnegative(stat.attempts) &&
-      nonnegative(stat.depth) && (stat.bestTurns === undefined || nonnegative(stat.bestTurns))) &&
+      nonnegative(stat.depth) && [stat.bestTurns, stat.clears, stat.returns].every(entry => entry === undefined || nonnegative(entry))) &&
     nonnegative(value.milliseconds) && nonnegative(value.shards) &&
     (value.title === undefined || knownAchievement(value.title)) &&
     (value.earned === undefined || (textList(value.earned) && new Set(value.earned).size === value.earned.length && value.earned.every(knownAchievement))) &&
@@ -230,6 +232,11 @@ export function decode(value: unknown, debug = false): Profile {
     owned.push(...found.map(entry => entry.uid), ...run.floor.enemies.map(entry => entry.uid))
   }
   if (new Set(owned).size !== owned.length || (run && owned.some(uid => uid > run.serial))) throw new Error('セーブ内の個体番号が無効です。')
+  const codex = profile.home.codex
+  if (codex && codex.fusions === undefined) {
+    const inferred = forgeRecipes.filter(recipe => codex.items[recipe.result]).map(recipe => recipe.result)
+    if (inferred.length) codex.fusions = inferred
+  }
   return profile
 }
 

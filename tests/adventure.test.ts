@@ -28,10 +28,31 @@ test('踏破・途中帰還・死亡の回数、最短ターン、死因、探�
   assert.ok(applyAction(profile, { type: 'wait' }))
   const saved = decode(structuredClone(profile)).home.journal!
   assert.deepEqual(saved.outcomes, { clear: 2, return: 1, death: 1 })
-  assert.deepEqual(saved.dungeons['star-lantern'], { attempts: 4, bestTurns: 71, depth: 10 })
+  assert.deepEqual(saved.dungeons['star-lantern'], { attempts: 4, bestTurns: 71, depth: 10, clears: 2, returns: 1 })
   assert.deepEqual(saved.history.map(entry => entry.cause), ['hunger', undefined, undefined, undefined])
   assert.equal(saved.milliseconds, 8000)
   assert.equal(saved.shards, 10)
+})
+
+test('実績と称号は100組以上あり、個々の発見や達成を通常・デバッグで別々に保存する', () => {
+  assert.ok(achievements.length >= 100)
+  assert.equal(new Set(achievements.map(entry => entry.id)).size, achievements.length)
+  assert.equal(new Set(achievements.map(entry => entry.title)).size, achievements.length)
+  const profile = newProfile()
+  const debug = debugProfile(profile)
+  const secret = achievements.find(entry => entry.id === 'resonance-stellar-angle')!
+  assert.ok(secret.hidden)
+  assert.ok(!hasAchievement(profile.home, secret))
+  profile.home.resonances = ['stellar-angle']
+  profile.home.bank = 100
+  recordAchievements(profile.home)
+  profile.home.bank = 0
+  const restored = decode(structuredClone(profile))
+  assert.ok(restored.home.journal?.earned?.includes(secret.id))
+  assert.ok(restored.home.journal?.earned?.includes('bank-100'))
+  assert.equal(applyDebug(debug, { type: 'achievement-unlock', id: 'boss-lunar-oracle' }), undefined)
+  assert.ok(decode(structuredClone(debug), true).home.journal?.earned?.includes('boss-lunar-oracle'))
+  assert.ok(!restored.home.journal?.earned?.includes('boss-lunar-oracle'))
 })
 
 test('隠し実績は条件成立まで未達で、称号を自由に設定・解除して保存できる', () => {

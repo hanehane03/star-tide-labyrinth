@@ -1,4 +1,5 @@
-import { abilityNames, dungeons, enemies, items, rarities, relics, traps, type Bag, type EnemyDef, type Relic, type Supply } from '../content/content.ts'
+import { abilityNames, dungeons, enemies, forgeRecipes, items, rarities, relics, traps, type Bag, type EnemyDef, type Relic, type Supply } from '../content/content.ts'
+import { bosses } from '../content/bosses.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { describeResonance, resonances } from '../content/resonances.ts'
 import { readableCodex, terrain, type TerrainId } from '../core/codex.ts'
@@ -7,7 +8,7 @@ import type { Home } from '../core/model.ts'
 import { enemyIcon, icon, itemIcon } from './art.ts'
 import { describeEffect } from './effects.ts'
 
-export const archiveTabs = { relic: '遺物', enemy: '敵', resonance: '共鳴', item: '道具', exploration: '探索' } as const
+export const archiveTabs = { relic: '遺物', enemy: '敵', resonance: '共鳴', fusion: '合成', item: '道具', exploration: '探索' } as const
 export type ArchiveTab = keyof typeof archiveTabs
 
 function entry(title: string, body: string, image = '', summary = '') {
@@ -48,6 +49,7 @@ function floorRanges(floors: number[]) {
 
 function enemyEntry(def: EnemyDef, count: number, places: Record<string, number[]> | undefined) {
   const ability = def.trait ? enemyAbilities[def.trait] :
+    Object.hasOwn(bosses, def.id) ? '体力に応じて予告付きの攻撃を使い分ける' :
     def.id === 'pursuer' ? '盗みを働いたミオを追跡する' :
     def.id === 'shopkeeper' ? '盗みや攻撃を受けると敵対する' : 'なし'
   const advice = def.trait ? def.hint.split('。').slice(1).join('。') : def.hint
@@ -87,6 +89,10 @@ export function archiveView(home: Home, tab: ArchiveTab) {
   } else if (tab === 'resonance') {
     content = resonances.filter(recipe => home.resonances?.includes(recipe.id)).map(recipe =>
       entry(recipe.name, `<p>${describeResonance(recipe)}</p><p>${recipe.relics.map(id => items[id].name).join(' ＋ ')}</p>`, '', '発見済み')).join('')
+  } else if (tab === 'fusion') {
+    content = forgeRecipes.filter(recipe => book.fusions?.includes(recipe.result)).map(recipe =>
+      entry(items[recipe.result].name, `<p>${recipe.pair.map(id => items[id].name).join(' ＋ ')}</p>`,
+        itemIcon(items[recipe.result]), '発見済み')).join('')
   } else if (tab === 'item') {
     content = Object.values(items).filter((def): def is Bag | Supply => def.kind !== 'relic' && !!book.items[def.id]).map(def =>
       entry(def.name, `<p>${def.kind === 'supply' ? def.label : `収納上限 ${def.capacity} 枠${def.floatLimit ? `。手荷物が${def.floatLimit}個以下なら浅瀬で星力を消費しない。` : ''}`}</p>`, itemIcon(def), `入手 ${book.items[def.id].count}`)).join('')

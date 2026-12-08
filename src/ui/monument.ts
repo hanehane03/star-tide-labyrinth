@@ -45,9 +45,14 @@ export function monumentView(home: Home, tab: MonumentTab) {
   let content = ''
   if (tab === 'records') content = records(home)
   else if (tab === 'achievements') {
-    content = `<div class="archive-list">${visible.map(entry => `<article class="archive-entry adventure-row">
-      <div class="stat-row">${hasAchievement(home, entry) ? icon : ''}<div><strong>${entry.title}</strong><small>${entry.hint}</small></div>
-        <small>${hasAchievement(home, entry) ? '達成' : '未達成'}</small></div></article>`).join('')}</div>`
+    const earned = visible.filter(entry => hasAchievement(home, entry)).length
+    content = `<div class="sheet-summary"><span>達成した実績</span><strong>${earned} / ${visible.length}</strong></div>
+      <div class="archive-list">${visible.map(entry => {
+        const done = hasAchievement(home, entry)
+        return `<article class="archive-entry adventure-row"><div class="stat-row">${done ? icon : ''}
+          <div><strong>${entry.title}</strong><small>${entry.hint}</small></div>
+          <small>${done ? '達成' : '未達成'}</small></div></article>`
+      }).join('')}</div>`
   } else {
     content = `<p>現在の称号　<strong>${current ?? 'なし'}</strong></p><div class="archive-list">
       ${visible.filter(entry => hasAchievement(home, entry)).map(entry => `<button type="button" class="item-row" data-cmd="set-title:${entry.id}"

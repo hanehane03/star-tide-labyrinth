@@ -20,6 +20,7 @@ export interface Codex {
   enemyPlaces?: Record<string, Record<string, number[]>>
   traps: string[]
   terrain: TerrainId[]
+  fusions?: string[]
 }
 
 const empty = (): Codex => ({ items: {}, enemies: {}, traps: [], terrain: [] })
@@ -51,6 +52,11 @@ export function catalogueItem(home: Home, value: Item, run?: Run, stage?: 'used'
 export function catalogueTerrain(home: Home, id: TerrainId) {
   const terrain = codex(home).terrain
   if (!terrain.includes(id)) terrain.push(id)
+}
+
+export function catalogueFusion(home: Home, id: string) {
+  const recipes = codex(home).fusions ??= []
+  if (!recipes.includes(id)) recipes.push(id)
 }
 
 export function catalogueFloor(profile: Profile, run: Run) {

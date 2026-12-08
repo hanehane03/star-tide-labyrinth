@@ -10,8 +10,8 @@ import { placeDungeonShop, unpaidPrice } from '../core/dungeon-shop.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { resolveFloorBalance } from '../content/dungeon-balance.ts'
 import { exploration, recordSpecialFloor, type FloorPreview } from '../world/special.ts'
-import { catalogueItem, codex } from '../core/codex.ts'
-import { journal, journalRules, noteJourney, recordAchievements } from '../core/adventure.ts'
+import { catalogueFusion, catalogueItem, codex } from '../core/codex.ts'
+import { achievements, journal, journalRules, noteJourney, recordAchievements } from '../core/adventure.ts'
 import { trainingRules, type TrainingStat } from '../core/training.ts'
 import { shallowAt, shallowWater } from '../world/flood.ts'
 
@@ -32,6 +32,7 @@ export type DebugAction =
   | { type: 'dungeon-shop-kit' }
   | { type: 'codex-sample' }
   | { type: 'achievement-sample' }
+  | { type: 'achievement-unlock'; id: string }
   | { type: 'wardrobe-kit' }
   | { type: 'training-kit' }
   | { type: 'training-rank'; stat: TrainingStat; rank: number }
@@ -127,6 +128,7 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
     }
     case 'codex-sample': {
       const book = codex(profile.home)
+      catalogueFusion(profile.home, 'dream-beacon')
       for (const [i, id] of ['flint', 'salve', 'lantern'].entries()) {
         if (!book.items[id]) catalogueItem(profile.home, item(i + 1, id, i === 0 ? 3 : 0), undefined, i === 0 ? 'returned' : 'used')
       }
@@ -134,6 +136,12 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       if (!book.traps.includes('spike')) book.traps.push('spike')
       if (!book.terrain.includes('chest')) book.terrain.push('chest')
       profile.home.resonances = [...new Set([...(profile.home.resonances ?? []), resonances[0].id])]
+      return
+    }
+    case 'achievement-unlock': {
+      if (!achievements.some(entry => entry.id === action.id)) return '記録する実績を選んでください。'
+      const earned = journal(profile.home).earned ??= []
+      if (!earned.includes(action.id)) earned.push(action.id)
       return
     }
     case 'achievement-sample': {
