@@ -93,11 +93,13 @@ async function layout(page, width, height) {
     height: document.documentElement.scrollHeight,
     canvas: document.querySelector('.board-host canvas')?.getBoundingClientRect().width,
     buttons: [...document.querySelectorAll('.command-bar button')].map(button => button.getBoundingClientRect().height),
+    commandBottom: document.querySelector('.command-bar')?.getBoundingClientRect().bottom,
   }))
   assert.equal(geometry.width, width, JSON.stringify(geometry))
   assert.ok(geometry.height <= height + 2, JSON.stringify(geometry))
   if (geometry.buttons.length) {
-    assert.ok(geometry.canvas > 230, JSON.stringify(geometry))
+    assert.ok(geometry.canvas > (height < 620 ? 173 : 230), JSON.stringify(geometry))
+    assert.ok(geometry.commandBottom <= height, JSON.stringify(geometry))
     assert.ok(geometry.buttons.every(value => value >= 44))
   }
 }
@@ -676,17 +678,17 @@ try {
       CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
         if (window.qaCaptureAttacks && this.canvas.getAttribute('aria-label') === 'ダンジョン探索マップ' && args.length === 8) {
           const src = imageSources.get(source.src) ?? source.src
-          const atlas = src?.match(/\/(mio-(?:moon-)?(?:attack|walk)|enemies)-[^/]+\.webp$/)?.[1]
+          const atlas = src?.match(/\/(mio-(?:moon-)?(?:attack|walk)|(?:corridor-)?enemies)-[^/]+\.webp$/)?.[1]
           if (atlas) {
             const { a, e, f } = this.getTransform()
             const attacking = atlas.endsWith('-attack')
             const size = attacking ? 40 : 32
-            const columns = attacking ? 8 : atlas === 'enemies' ? 5 : 4
+            const columns = attacking ? 8 : atlas.endsWith('enemies') ? 5 : 4
             const frame = args[0] / size + columns * (args[1] / size)
             const flipped = a < 0
             window.qaAttackFrames.push({ atlas, frame, x: e, y: f, flipped })
             const key = atlas === 'enemies' ? `${atlas}-${frame}-${e}-${f}` : `${atlas}-${frame}`
-            if ((atlas !== 'enemies' || frame === 5 || frame === 8) && !window.qaFrameImages[key]) {
+            if (atlas !== 'corridor-enemies' && (atlas !== 'enemies' || frame === 5 || frame === 8) && !window.qaFrameImages[key]) {
               queueMicrotask(() => { window.qaFrameImages[key] ??= this.canvas.toDataURL() })
             }
             if (atlas.endsWith('-walk') && [2, 3, 14, 15].includes(frame) && !(key in window.qaWalkNoses)) {
@@ -767,7 +769,7 @@ try {
       assert.ok(frames.some(frame => frame.atlas === mioAtlas && frame.frame === poses[1] &&
         (frame.x - 144) * dx + (frame.y - 176) * dy > 3), `ミオの踏み込み ${heading}`)
       await waitFrame(walking, idle)
-      assert.ok(frames.some(frame => frame.atlas === 'enemies' &&
+      assert.ok(frames.some(frame => frame.atlas === 'corridor-enemies' && frame.frame === 2 &&
         (144 + dx * 32 - frame.x) * dx + (176 + dy * 32 - frame.y) * dy > 3), `敵の踏み込み ${heading}`)
       assert.equal((await read(page)).current.run.player.facing, heading)
       for (const [phase, pose] of poses.entries()) {
@@ -823,6 +825,46 @@ try {
       assert.equal(settled.flipped, dx > 0)
     }
     console.log('320×640 南東と南西の3マス自動移動、錆歯甲虫と影拾いの斜め追跡・斜め攻撃')
+
+    const sampleEnemy = 'corridor-enemies'
+    const watch = async (id, dx, dy, hp, label) => {
+      floor.enemies = [{ id, uid: ++row.current.run.serial, x: x + dx, y: y + dy, hp,
+        awake: true, stolen: 0, statuses: {} }]
+      await replaceSave(page, row)
+      await capture()
+      await page.getByRole('button', { name: label, exact: true }).tap()
+      await turn(page, 1)
+    }
+    for (const [index, id] of ['slime', 'crab', 'bat'].entries()) {
+      const idle = index * 5
+      await watch(id, 2, 2, 20, '足踏み')
+      await waitFrame(sampleEnemy, idle + 1)
+      await waitFrame(sampleEnemy, idle)
+      await watch(id, 1, 1, 20, '攻撃')
+      await waitFrame(sampleEnemy, idle + 3)
+      await waitFrame(sampleEnemy, idle + 2)
+      await readyBoard(page)
+      await watch(id, 1, 1, 1, '攻撃')
+      await waitFrame(sampleEnemy, idle + 4)
+      await readyBoard(page)
+      assert.equal((await read(page)).current.run.floor.enemies.length, 0)
+    }
+    await page.setViewportSize({ width: 320, height: 568 })
+    floor.enemies = []
+    player.statuses = { poison: 3, confuse: 2 }
+    const exit = floor.exit
+    floor.exit = { x, y }
+    floor.ground = [{ x, y, item: item(++row.current.run.serial, 'mirror') }]
+    await replaceSave(page, row)
+    await layout(page, 320, 568)
+    await page.getByRole('button', { name: '拾う', exact: true }).waitFor()
+    await page.getByRole('button', { name: '階段を降りる', exact: true }).waitFor()
+    assert.equal(await page.locator('#latest .message-face').count(), 1)
+    await page.screenshot({ path: '.qa/corridor-short-320.png' })
+    floor.exit = exit
+    player.statuses = {}
+    await page.setViewportSize({ width: 320, height: 640 })
+    console.log('星灯の回廊の敵3体の5姿勢と、320×568で罠・状態異常・拾得・階段・操作ボタンの配置')
 
     player.xp = 8
     player.facing = 1

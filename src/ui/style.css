@@ -271,6 +271,15 @@ footer span:last-child { text-align: right; }
 .message-combat { color: #cce8ee; font-variant-numeric: tabular-nums; }
 .message-panel[data-event="activated"] { border-color: #eab7ff; }
 .message-panel[data-event="blocked"] { border-color: #a9e7d6; }
+.corridor-sample { background: radial-gradient(ellipse at 48% 15%, #293750, #141c31 64%, #151529); }
+.corridor-sample .play-window { border-color: #83828f; box-shadow: 0 8px 22px #070b17a6; }
+.corridor-sample .metric, .corridor-sample .command-bar button { box-shadow: inset 0 1px #d3c5ef1c; }
+.corridor-sample .command-bar button:not(.attack) { background: linear-gradient(#29354b, #1c2339); border-color: #68728e; }
+.corridor-sample .message-panel { background: linear-gradient(110deg, #342b48, #222842 65%, #1e263c); }
+.item-row .item-rarity { display: block; margin: 2px 0 0; color: #b6e1e2; font-size: .63rem; }
+.item-row .rarity-2 { color: #bddffc; }
+.item-row .rarity-3 { color: #d7bafb; }
+.item-row :is(.rarity-4, .rarity-5) { color: #f4d392; }
 [data-reaction] { pointer-events: none; }
 .harbor > [data-reaction]:empty, .facility-room > [data-reaction]:empty { display: none; }
 .sheet-body > [data-reaction][data-key] { min-height: 40px; }
@@ -405,6 +414,18 @@ dd { margin: 0 0 5px; }
   .stats-bar { gap: 3px; }
   .metric { padding-inline: 5px; }
   .metric strong { font-size: .95rem; }
+}
+@media (max-height: 620px) {
+  .expedition { padding-bottom: max(5px, env(safe-area-inset-bottom)); }
+  .run-header { height: 44px; }
+  .stats-bar { margin: 3px 0 5px; }
+  .map-frame { width: min(100%, clamp(174px, calc(81.82dvh - 248px - var(--condition-space, 0px)), 232px)); }
+  .map-context { min-height: 45px; }
+  .message-panel { grid-template-columns: 44px minmax(0, 1fr); height: 61px; flex-basis: 61px; margin-bottom: 4px; }
+  .message-face { width: 44px; height: 44px; }
+  .message-face .sprite-icon { width: 42px; height: 42px; }
+  .command-bar button { grid-template-rows: 21px 16px; min-height: 47px; }
+  .command-bar .sprite-icon { width: 22px; height: 22px; }
 }
 @media (min-width: 520px) {
   body { background: linear-gradient(#10112963, #090b18c7), var(--nebula) center / cover fixed; }

@@ -5,6 +5,7 @@ import type { Point } from '../core/model.ts'
 import { captionTime, impactTime, type CombatPlayback } from './combat-playback.ts'
 import { attackFrame, mioAttackDuration, strikeDirection, strikeFacing } from './attack-motion.ts'
 import { drawSlash, swingDuration } from './slash.ts'
+import { corridorEnemyFrame } from './corridor-art.ts'
 
 type Sprite = Phaser.GameObjects.Image
 type FighterKey = number | 'mio'
@@ -15,7 +16,7 @@ const clamp = (value: number, ceiling: number) => Math.max(0, Math.min(ceiling, 
 export const hasEnemyProfileSprite = (id: string) => id === 'thief' || id === 'tick'
 
 export class CombatScene {
-  private actors = new Map<FighterKey, { sprite: Sprite; origin: Point; opacity: number; frame: string | number; texture: string; flipX: boolean }>()
+  private actors = new Map<FighterKey, { sprite: Sprite; origin: Point; opacity: number; frame: string | number; texture: string; flipX: boolean; from?: Point }>()
   private effects: Phaser.GameObjects.Graphics
   private labels: Phaser.GameObjects.Text[]
   private reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -23,12 +24,14 @@ export class CombatScene {
   constructor(private playback: CombatPlayback, layer: Phaser.GameObjects.Container,
     fighters: Map<FighterKey, Sprite>, private locate: Locate, private width: number, private height: number,
     private mioAttack: string, private visible: (point: Point) => boolean,
-    private swing?: { at: Point; facing: number; direction: Point }) {
+    private swing?: { at: Point; facing: number; direction: Point }, private sample = false,
+    departures: ReadonlyMap<number, Point> = new Map()) {
     const scene = layer.scene
     const remember = (identity: FighterKey, sprite: Sprite) => {
+      const from = identity === 'mio' ? undefined : departures.get(identity)
       this.actors.set(identity, {
         sprite, origin: { x: sprite.x, y: sprite.y }, opacity: sprite.alpha, frame: sprite.frame.name,
-        texture: sprite.texture.key, flipX: sprite.flipX,
+        texture: sprite.texture.key, flipX: sprite.flipX, from: from && locate(from),
       })
     }
     for (const [identity, sprite] of fighters) remember(identity, sprite)
@@ -37,7 +40,8 @@ export class CombatScene {
       if (!event.defeated || target.kind !== 'enemy' || this.actors.has(target.uid) || !visible(target.at)) continue
       const { x, y } = locate(target.at)
       const def = enemies[target.id]
-      const ghost = scene.add.image(x, y, def.atlas ?? 'foes', def.art)
+      const frame = this.sample ? corridorEnemyFrame(target.id) : undefined
+      const ghost = frame === undefined ? scene.add.image(x, y, def.atlas ?? 'foes', def.art) : scene.add.image(x, y, 'corridorFoes', frame)
       layer.add(ghost)
       remember(target.uid, ghost)
     }
@@ -59,9 +63,12 @@ export class CombatScene {
     const elapsed = now - this.playback.start
     this.effects.clear()
     this.drawTraps(elapsed)
-    for (const { sprite, origin, opacity, frame, texture, flipX } of this.actors.values()) {
-      sprite.setPosition(origin.x, origin.y).setAlpha(opacity).setFlipX(flipX)
-      if (sprite.texture.key !== texture || sprite.frame.name !== frame) sprite.setTexture(texture, frame)
+    for (const { sprite, origin, opacity, frame, texture, flipX, from } of this.actors.values()) {
+      const fraction = from && !this.reduced ? clamp(elapsed / 105, 1) : 1
+      sprite.setPosition(from ? Phaser.Math.Linear(from.x, origin.x, fraction) : origin.x,
+        from ? Phaser.Math.Linear(from.y, origin.y, fraction) : origin.y).setAlpha(opacity).setFlipX(flipX)
+      const pose = from && elapsed < 105 && texture === 'corridorFoes' ? Number(frame) + 1 : frame
+      if (sprite.texture.key !== texture || sprite.frame.name !== pose) sprite.setTexture(texture, pose)
     }
     const mio = this.actors.get('mio')
     if (this.swing && mio) {
@@ -79,17 +86,25 @@ export class CombatScene {
       const attacker = event.attacker
       const direction = attacker ? strikeDirection(attacker.at, event.target.at) : { x: 0, y: 0 }
       const source = attacker && this.actors.get(key(attacker))
-      if (event.melee && attacker && this.visible(attacker.at)) {
+      if (attacker && this.visible(attacker.at)) {
         const facing = attacker.kind === 'mio' ? strikeFacing(attacker.at, event.target.at) : -1
-        if (attacker.kind === 'enemy' && hasEnemyProfileSprite(attacker.id) && direction.x && age >= 0 && age < swingDuration) {
-          source?.sprite.setFlipX(direction.x > 0)
+        if (attacker.kind === 'enemy' && source && age >= 0 && age < swingDuration) {
+          const pose = this.sample ? corridorEnemyFrame(attacker.id, 'strike') : undefined
+          if (pose !== undefined) source.sprite.setFrame(pose)
+          if (direction.x && (pose !== undefined || (event.melee && hasEnemyProfileSprite(attacker.id)))) {
+            source.sprite.setFlipX(direction.x > 0)
+          }
         }
-        this.drawSwing(source?.sprite, this.locate(attacker.at), direction, age, facing, event.critical)
+        if (event.melee) this.drawSwing(source?.sprite, this.locate(attacker.at), direction, age, facing, event.critical)
       }
       const target = this.actors.get(key(event.target))
       if (hitAge < 0) return
-      if (target && event.defeated) {
-        target.sprite.setAlpha(this.reduced ? 0 : 1 - clamp(hitAge / 135, 1))
+      if (target) {
+        if (event.defeated) target.sprite.setAlpha(this.reduced ? 0 : 1 - clamp(hitAge / 135, 1))
+        if (event.target.kind === 'enemy' && this.sample && event.damage > 0 && (event.defeated || hitAge < 82)) {
+          const pose = corridorEnemyFrame(event.target.id, event.defeated ? 'defeat' : 'hurt')
+          if (pose !== undefined) target.sprite.setFrame(pose)
+        }
       }
       if (target && hitAge < 82 && !this.reduced) {
         const recoil = Math.sin(Math.PI * hitAge / 82) * (event.damage ? 5 : 8)

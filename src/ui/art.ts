@@ -35,13 +35,18 @@ import portrait from '../assets/mio.webp?url'
 import nebula from '../assets/nebula.webp?url'
 import harborPlaza from '../assets/harbor-plaza.webp?url'
 import harborFacilities from '../assets/harbor-facilities.webp?url'
+import corridorTerrain from '../assets/corridor-terrain.webp?url'
+import corridorProps from '../assets/corridor-props.webp?url'
+import corridorFoes from '../assets/corridor-enemies.webp?url'
+import corridorItems from '../assets/corridor-items.webp?url'
 import { items, type EnemyDef, type ItemDef } from '../content/content.ts'
 import type { Item, Run } from '../core/model.ts'
 import { isUnknown } from '../core/relic-state.ts'
 import type { Costume } from '../core/wardrobe.ts'
 
 export const art = { walk, actions, moonWalk, moonActions, mioAttack, moonAttack, mioDialogue, moonDialogue, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, depthsArt,
-  craftArt, trapArt, spireArt, abyssArt, endlessArt, silentArt, trialLoot, lunarArt, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
+  craftArt, trapArt, spireArt, abyssArt, endlessArt, silentArt, trialLoot, lunarArt, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities,
+  corridorTerrain, corridorProps, corridorFoes, corridorItems }
 export const atlasSizes = {
   walk: [4, 4], actions: [4, 2], moonWalk: [4, 4], moonActions: [4, 2], foes: [5, 2], shopFoes: [2, 1], bossArt: [2, 1],
   mioAttack: [8, 3], moonAttack: [8, 3], mioDialogue: [4, 2], moonDialogue: [4, 2],
@@ -49,6 +54,7 @@ export const atlasSizes = {
   craftArt: [2, 1], trapArt: [4, 1],
   spireArt: [2, 1], abyssArt: [2, 1], endlessArt: [2, 1], silentArt: [2, 1], trialLoot: [2, 1], lunarArt: [3, 2],
   forge: [3, 1], ritual: [3, 1], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
+  corridorTerrain: [3, 2], corridorProps: [4, 2], corridorFoes: [5, 3], corridorItems: [4, 2],
 } as const
 export type Atlas = keyof typeof atlasSizes
 export const walkAtlas = (costume?: Costume) => costume === 'moon' ? 'moonWalk' : 'walk'
@@ -61,14 +67,15 @@ export function icon(atlas: Atlas, frame: number) {
   const y = rows > 1 ? Math.floor(frame / cols) / (rows - 1) * 100 : 0
   return `<i aria-hidden="true" class="sprite-icon" style="background-image:url('${art[atlas]}');background-size:${cols * 100}% ${rows * 100}%;background-position:${x}% ${y}%"></i>`
 }
-export function itemAtlas(def: ItemDef): Atlas {
-  return def.atlas ?? (def.kind === 'supply' ? 'supplies' : 'loot')
+const corridorItemIds = ['flint', 'shield', 'lens', 'lantern', 'mirror', 'salve', 'fruit', 'home']
+function identifiedItemFrame(def: ItemDef): [Atlas, number] {
+  const sample = corridorItemIds.indexOf(def.id)
+  return sample >= 0 ? ['corridorItems', sample] : [def.atlas ?? (def.kind === 'supply' ? 'supplies' : 'loot'), def.art]
 }
-export function itemIcon(def: ItemDef) { return icon(itemAtlas(def), def.art) }
+export function itemIcon(def: ItemDef) { return icon(...identifiedItemFrame(def)) }
 export function enemyIcon(def: EnemyDef) { return icon(def.atlas ?? 'foes', def.art) }
 export function itemFrame(run: Run | undefined, item: Item): [Atlas, number] {
   if (isUnknown(run, item)) return ['ritual', 2]
-  const def = items[item.id]
-  return [itemAtlas(def), def.art]
+  return identifiedItemFrame(items[item.id])
 }
 export function visibleItemIcon(run: Run | undefined, item: Item) { return icon(...itemFrame(run, item)) }

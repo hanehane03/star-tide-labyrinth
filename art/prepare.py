@@ -39,6 +39,32 @@ def sheet(name, frames, cols):
     atlas.save(ASSETS / f"{name}.webp", lossless=True)
 
 
+def corridor_sheets():
+    terrain = [tile.resize((32, 32), Image.Resampling.NEAREST)
+               for tile in split(load("corridor-terrain"), 3, 2)]
+    sheet("corridor-terrain", terrain, 3)
+    for name, extents in (("props", (30, 30, 24, 18, 14, 26, 23, 22)), ("items", (28,) * 8)):
+        frames = [sprite(tile, extent, 28, 150)
+                  for tile, extent in zip(split(load(f"corridor-{name}"), 4, 2), extents)]
+        sheet(f"corridor-{name}", frames, 4)
+
+    frames = []
+    for row, tiles in enumerate(split(load("corridor-enemies"), 1, 3)):
+        poses = []
+        for tile in split(tiles, 5, 1):
+            alpha = tile.getchannel("A").point(lambda value: 255 if value >= 165 else 0)
+            tile.putalpha(alpha)
+            poses.append(tile.crop(alpha.getbbox()))
+        scale = min((24, 26, 22)[row] / poses[0].height, 31 / max(pose.width for pose in poses),
+                    28 / max(pose.height for pose in poses))
+        for pose in poses:
+            pose = pose.resize((round(pose.width * scale), round(pose.height * scale)), Image.Resampling.NEAREST)
+            frame = Image.new("RGBA", (32, 32))
+            frame.paste(pose, ((32 - pose.width) // 2, (29 if row < 2 else 25) - pose.height))
+            frames.append(frame)
+    sheet("corridor-enemies", frames, 5)
+
+
 def walk_sheet(costume, original):
     frames = [sprite(tile, 30, 31) for tile in split(load(original), 4, 4)]
     # The original SE idle and step are both drawn facing screen-left. Keep SW intact.
@@ -131,3 +157,5 @@ for room in sorted((ORIGINALS / "rooms").glob("*.png")):
     with Image.open(room) as image:
         interior = ImageOps.fit(image.convert("RGB"), (576, 768), Image.Resampling.LANCZOS)
         interior.save(room_assets / f"{room.stem}.webp", quality=87, method=6)
+
+corridor_sheets()

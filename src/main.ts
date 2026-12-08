@@ -401,6 +401,7 @@ function renderBoard() {
 }
 function updateRun(run: Run) {
   const { player: p, floor } = run
+  app.querySelector('.expedition')!.classList.toggle('corridor-sample', run.dungeon.id === corridor.id)
   const special = floor.special && specialFloors[floor.special.id]
   const title = app.querySelector('.dungeon-name')!
   title.textContent = special?.name ?? run.dungeon.name
@@ -715,9 +716,13 @@ function inventory() { return profile.run?.player.inventory ?? profile.home.carr
 function currentGear() { return profile.run?.player.gear ?? profile.home.gear }
 function itemRow(value: Item, command: string, extra = '', disabled = false) {
   const lock = value.locked ? '<small class="item-lock">保護中</small>' : ''
-  const corrosion = !isUnknown(profile.run, value) && knownErosion(value) ? '<small class="relic-erosion">侵蝕</small>' : ''
+  const identified = !isUnknown(profile.run, value)
+  const def = items[value.id]
+  const rarity = identified && def.kind === 'relic' && def.rarity > 0
+    ? `<small class="item-rarity rarity-${def.rarity}" aria-hidden="true">${rarities[def.rarity]}</small>` : ''
+  const corrosion = identified && knownErosion(value) ? '<small class="relic-erosion">侵蝕</small>' : ''
   const price = profile.run && unpaidPrice(profile.run, value.uid)
-  return button(`${visibleItemIcon(profile.run, value)}<span class="row-name">${itemName(value)}</span>${corrosion}${lock}${price ? `<small>未払い ${price}</small>` : ''}${extra}`, command, 'item-row', disabled)
+  return button(`${visibleItemIcon(profile.run, value)}<span class="row-name">${itemName(value)}${rarity}</span>${corrosion}${lock}${price ? `<small>未払い ${price}</small>` : ''}${extra}`, command, 'item-row', disabled)
 }
 function showBag(shot = false) {
   const gear = currentGear()
