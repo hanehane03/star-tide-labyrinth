@@ -59,6 +59,7 @@ export type DungeonBalance = {
 export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> = {
   'blue-ruins': { all: { enemies: { initial: 7 }, shards: { clear: 9, first: 6 } } },
   'moon-maze': { all: { loot: { fixedSupplies: ['fruit', 'salve'] }, shards: { clear: 12, first: 8 } } },
+  'astral-sanctum': { all: { shards: { clear: 2, first: 3 } } },
 }
 
 function merge(base: FloorBalance, values?: FloorBalanceOverrides): FloorBalance {

@@ -9,6 +9,7 @@ import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { dungeonLayout } from '../content/dungeon-layouts.ts'
 import type { Costume } from '../core/wardrobe.ts'
+import { inBossDanger, sealClosed } from '../core/boss.ts'
 
 const TILE = 32
 const COLS = 9
@@ -33,7 +34,7 @@ class DungeonScene extends Phaser.Scene {
   constructor(private readonly select: Input, private readonly stops: () => void, private readonly locked: () => boolean) { super('dungeon') }
 
   preload() {
-    for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
+    for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'bossArt', 'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
   }
@@ -99,7 +100,7 @@ class DungeonScene extends Phaser.Scene {
       return sprite
     }
     const overlay = this.add.graphics()
-    const specialTint = floor.special && specialFloors[floor.special.id].tint
+    const specialTint = floor.boss ? 0xa0a5dc : floor.special && specialFloors[floor.special.id].tint
     const dungeonTile = dungeonLayout(run.dungeon.id).tile
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
@@ -113,11 +114,18 @@ class DungeonScene extends Phaser.Scene {
         const tint = shopInside(run, p) ? (shopWanted(run) ? 0xc87d80 : 0xe5c79e) : specialTint
         if (floor.tiles[k] && dungeonTile !== undefined) paint(p, 'dungeonTiles', dungeonTile, bright ? tint : 0x4b5569)
         else paint(p, 'tiles', frame, bright ? tint : 0x4b5569)
+        const warning = floor.boss?.attack
+        if (bright && floor.tiles[k] && warning && inBossDanger(p, warning)) {
+          const color = warning.move === 'beam' ? 0xffb15a : 0xff7b9d
+          overlay.fillStyle(color, 0.28).fillRect(x * TILE, y * TILE, TILE, TILE)
+          overlay.lineStyle(1.4, color, 0.95).strokeRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2)
+        }
       }
     }
     const visible = (p: Point) => floor.visible[index(floor, p)] === 1
     const known = (p: Point) => floor.known[index(floor, p)] === 1
-    if (known(floor.exit)) paint(floor.exit, 'tiles', run.depth === run.dungeon.floors ? 5 : 4, visible(floor.exit) ? undefined : 0x686287)
+    if (known(floor.exit)) paint(floor.exit, 'tiles', run.depth === run.dungeon.floors ? 5 : 4,
+      visible(floor.exit) && !sealClosed(run) ? undefined : 0x686287)
     if (floor.gate && known(floor.gate)) paint(floor.gate, 'tiles', 7, visible(floor.gate) ? undefined : 0x686287)
     if (floor.secret && !floor.secret.opened && visible(floor.secret.entrance)) paint(floor.secret.entrance, 'special', 0)
     if (floor.special && !floor.special.spent && (floor.special.id === 'spring' || floor.special.id === 'rest') && known(floor.start)) {

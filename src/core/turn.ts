@@ -15,6 +15,8 @@ import { defaultFloorBalance, enemyDropChance, enemyExperience, experienceRequir
 import { catalogueDefeat, catalogueFloor, catalogueItem, catalogueTerrain } from './codex.ts'
 import { closeJourney, noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
+import { bosses, bossMoves } from '../content/bosses.ts'
+import { inBossDanger, sealClosed } from './boss.ts'
 
 interface TurnEffects {
   home: Home; tuning: FloorBalance; combat: CombatEvent[]; traps: TrapEvent[]; number: number
@@ -118,7 +120,13 @@ function kill(run: Run, enemy: Enemy, turn: TurnEffects): void {
   if (enemy.stolen || roll(run, 100) < gold.enemyChance) {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, gold: enemy.stolen + gold.enemyBase + roll(run, gold.enemyRandom) })
   }
-  if (roll(run, 100) < enemyDropChance(def, turn.tuning, passives.has('loot'))) {
+  const encounter = run.floor.boss
+  if (encounter?.uid === enemy.uid) {
+    encounter.defeated = true
+    delete encounter.attack
+    run.floor.ground.push({ x: enemy.x, y: enemy.y, item: item(++run.serial, bosses[encounter.id].reward) })
+    say(run, '星環が砕けた。固有遺物が落ち、奥の星門が開いた。')
+  } else if (def.atlas !== 'bossArt' && roll(run, 100) < enemyDropChance(def, turn.tuning, passives.has('loot'))) {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, item: markFoundRelic(run, item(++run.serial, def.drop)) })
   }
 }
@@ -142,6 +150,10 @@ function grant(run: Run, actor: Actor, status: Status, turns: number, turn: Turn
   if (actor === run.player && resistsStatus(stats(run.player).passives, status)) {
     say(run, statusNames[status] + 'を防いだ。')
     return
+  }
+  const encounter = run.floor.boss
+  if (status === 'sleep' && encounter && actor !== run.player && (actor as Enemy).uid === encounter.uid) {
+    turns = Math.min(turns, bosses[encounter.id].sleepLimit)
   }
   if (turns >= (actor.statuses[status] ?? 0)) {
     actor.statuses[status] = turns
@@ -198,7 +210,9 @@ function trigger(run: Run, actor: Actor, turn: TurnEffects, cause = '') {
   }
   switch (def.effect) {
     case 'damage':
-      if (player && turn.invincible) return result('blocked', '無敵モードでダメージを防いだ。')
+      if ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && player && turn.invincible) {
+        return result('blocked', '無敵モードでダメージを防いだ。')
+      }
       if (!player) {
         hurtEnemy(run, actor as Enemy, def.power, turn, { trap: true })
         return result('activated', `発動し、${def.power}ダメージを受けた。`)
@@ -413,7 +427,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   }
   if (action.type === 'wait') return true
   if (action.type === 'descend') {
-    if (!same(p, floor.exit) || shopDebt(run)) return false
+    if (!same(p, floor.exit) || shopDebt(run) || sealClosed(run)) return false
     catalogueTerrain(profile.home, 'stairs')
     if (run.depth === run.dungeon.floors) {
       run.turn++
@@ -578,6 +592,43 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   return false
 }
 
+function bossTurn(run: Run, enemy: Enemy, close: boolean, turn: TurnEffects): boolean {
+  const encounter = run.floor.boss
+  if (!encounter || encounter.uid !== enemy.uid) return false
+  if (encounter.lastAction === run.floorTurn) return true
+  encounter.lastAction = run.floorTurn
+  const def = enemies[enemy.id]
+  const rule = bosses[encounter.id]
+  const attack = encounter.attack
+  const p = run.player
+  if (attack) {
+    if (run.floorTurn < attack.due) return true
+    delete encounter.attack
+    encounter.ready = run.floorTurn + rule.recoveryTurns
+    const spec = bossMoves[attack.move]
+    const hit = inBossDanger(p, attack)
+    if (hit && (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible)) {
+      const damage = Math.max(1, spec.power - stats(p).defense)
+      p.hp -= damage
+      turn.combat.push({ attacker: fighter(enemy), target: fighter(p), damage })
+      say(run, `${spec.name}で ${damage} ダメージ。`)
+      if (p.hp <= 0) run.fall = `enemy:${enemy.id}`
+    } else {
+      turn.combat.push({ attacker: fighter(enemy), target: fighter(p), damage: 0 })
+      say(run, hit ? '無敵モードで攻撃を防いだ。' : `${spec.name}を回避した。`)
+    }
+    return true
+  }
+  if (run.floorTurn >= encounter.ready) {
+    const move = rule.pattern[enemy.hp > def.hp * rule.hpThreshold ? 0 : 1]
+    const spec = bossMoves[move]
+    encounter.attack = { move, center: { x: p.x, y: p.y }, due: run.floorTurn + spec.warningTurns }
+    say(run, `${def.name}が${spec.name}を溜めている。光る床から離れよう。`)
+    return true
+  }
+  return !close
+}
+
 function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   if (isNeutralKeeper(run, enemy)) return
   const { combat } = turn
@@ -592,6 +643,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     return
   }
   if (enemy.statuses.confuse) {
+    if (run.floor.boss?.uid === enemy.uid) delete run.floor.boss.attack
     const to = add(enemy, choose(run, directions))
     if (!canStep(floor, enemy, to) || same(to, p) || closedChest(floor, to)) return
     const other = floor.enemies.find(value => same(value, to))
@@ -602,6 +654,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     }
     return
   }
+  if (bossTurn(run, enemy, close, turn)) return
   if (enemy.stolen > 0) {
     const retreat = directions.map(dir => add(enemy, dir)).filter(to => canStep(floor, enemy, to) &&
       vacant(floor, to) && !same(to, p)).sort((a, b) => distance(b, p) - distance(a, p))[0]
@@ -756,7 +809,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     return true
   }
   if (p.guard > 0) p.guard--
-  if (spawn.respawnEvery > 0 && run.floorTurn % spawn.respawnEvery === 0) {
+  if (!run.floor.boss && spawn.respawnEvery > 0 && run.floorTurn % spawn.respawnEvery === 0) {
     const points = run.floor.rooms.flatMap(({ x, y, w, h }) => Array.from({ length: w * h }, (_, n) =>
       ({ x: x + n % w, y: y + Math.floor(n / w) })))
       .filter(point => distance(p, point) > spawn.respawnDistance && vacant(run.floor, point) && !seen(run, point))
@@ -768,6 +821,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
 export function pressure(run: Run): string[] {
   const { floor, player } = run
   return [
+    ...(floor.boss?.attack ? [`boss-warning-${floor.boss.attack.due}`] : []),
     ...floor.enemies.filter(e => seen(run, e) && !isNeutralKeeper(run, e)).map(e => `enemy-${e.uid}`),
     ...floor.ground.filter(p => seen(run, p)).map(p => `ground-${p.x}-${p.y}`),
     ...floor.traps.filter(p => p.shown && seen(run, p)).map(p => `trap-${p.x}-${p.y}`),

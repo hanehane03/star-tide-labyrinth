@@ -12,20 +12,26 @@ const dungeon = [[82.41, 123.47, 196, 293.66, 369.99], [73.42, 110, 174.61, 261.
   [65.41, 98, 164.81, 246.94, 293.66], [73.42, 110, 185, 220, 329.63],
   [82.41, 130.81, 164.81, 246.94, 392], [69.30, 103.83, 138.59, 207.65, 311.13],
   [73.42, 110, 164.81, 220, 293.66], [61.74, 92.5, 146.83, 196, 277.18]]
-export type MusicScene = 'title' | 'harbor' | 'dungeon'
+const boss = [[73.42, 110, 146.83, 261.63, 311.13], [69.3, 103.83, 138.59, 233.08, 277.18],
+  [65.41, 98, 130.81, 196, 261.63], [61.74, 92.5, 146.83, 220, 293.66],
+  [73.42, 110, 164.81, 220, 329.63], [69.3, 103.83, 155.56, 207.65, 311.13],
+  [55, 82.41, 130.81, 196, 261.63], [61.74, 92.5, 146.83, 233.08, 277.18]]
+export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss'
 export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   title: { name: '星潮航路', scene: 'タイトル' },
   harbor: { name: '星灯の港', scene: '拠点' },
   dungeon: { name: '迷宮のしじま', scene: 'ダンジョン' },
+  boss: { name: '星環の目覚め', scene: 'ボス戦' },
 }
-const scores = { title, harbor, dungeon }
+const scores = { title, harbor, dungeon, boss }
 type TrapCue = `trap-${TrapDef['effect'] | 'missed' | 'blocked'}`
-type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | TrapCue
+type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | 'boss-warning' | TrapCue
 const cues: Record<Cue, number[]> = {
   move: [294], attack: [384, 256], hit: [171, 119], dodge: [494, 370], critical: [622, 830, 1109],
   item: [659, 880], level: [523, 659, 784, 1047],
   appraise: [988, 1319], cleanse: [784, 1047, 1568],
   resonance: [698.46, 1046.5, 1396.91, 1760],
+  'boss-warning': [196, 293.66, 440],
   'trap-damage': [146.83, 98], 'trap-sleep': [523.25, 415.3, 311.13],
   'trap-poison': [277.18, 220, 196], 'trap-warp': [392, 659.25, 880], 'trap-drain': [440, 293.66, 185],
   'trap-missed': [240], 'trap-blocked': [659.25, 987.77],
@@ -82,7 +88,7 @@ export class Soundtrack {
     this.music.gain.setTargetAtTime(volume, time + (transition ? 0.4 : 0), 0.18)
     if (volume && this.timer === undefined) {
       this.phrase(transition ? 0.5 : 0)
-      this.timer = setInterval(() => this.phrase(), scene === 'harbor' ? 3600 : 3100)
+      this.timer = setInterval(() => this.phrase(), scene === 'harbor' ? 3600 : scene === 'boss' ? 2450 : 3100)
     }
   }
 
@@ -103,6 +109,11 @@ export class Soundtrack {
     if (!this.context || !this.music || document.hidden) return
     const score = scores[this.scene]
     const notes = score[this.bar++ % score.length]
+    if (this.scene === 'boss') {
+      for (const beat of [0, 0.82, 1.63]) this.note(this.music, notes[0], delay + beat, 0.70, 0.028, 'triangle', 0.045)
+      notes.slice(1).forEach((note, i) => this.note(this.music!, note, delay + 0.22 + i * 0.36, 1.68, 0.026, 'sine', 0.045))
+      return
+    }
     if (this.scene === 'harbor') {
       const timings = [0, 0.26, 0.60, 1.04, 1.62]
       notes.forEach((frequency, index) => this.note(this.music!, frequency, delay + timings[index],

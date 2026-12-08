@@ -41,6 +41,7 @@ export type DebugAction =
   | { type: 'status'; id: Status; turns: number }
   | { type: 'clear-status' }
   | ({ type: 'floor'; id: string; depth: number; seed: number } & FloorPreview)
+  | { type: 'boss-fight'; id: string; seed: number }
   | { type: 'spawn'; id: string; point?: Point }
   | { type: 'trap'; id: string; point?: Point; chance?: number; hidden?: boolean }
   | { type: 'unlock'; kind: 'dungeon' | 'facility'; id: string }
@@ -230,6 +231,11 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       if (!player) return needsRun
       player.statuses = {}
       return
+    case 'boss-fight': {
+      const dungeon = dungeons.find(entry => entry.bossId === action.id)
+      if (!dungeon) return 'ボスを選んでください。'
+      return applyDebug(profile, { type: 'floor', id: dungeon.id, depth: dungeon.floors, seed: action.seed })
+    }
     case 'floor': {
       const dungeon = debugDungeons.find(entry => entry.id === action.id)
       if (!dungeon || !within(action.depth, 1, dungeon.floors) || !within(action.seed, 0, 0xffffffff) ||

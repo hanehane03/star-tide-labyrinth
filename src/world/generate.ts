@@ -6,6 +6,7 @@ import { placeDungeonShop } from '../core/dungeon-shop.ts'
 import { placeSpecial, type FloorPreview } from './special.ts'
 import { dungeonLayout } from '../content/dungeon-layouts.ts'
 import { floorCount, lootWeight, resolveFloorBalance } from '../content/dungeon-balance.ts'
+import { generateArena } from './arena.ts'
 import { closedChest, distance, inRoom, index, occupied, same, walkable } from './grid.ts'
 
 export function item(uid: number, id: string, upgrade = 0): Item {
@@ -27,6 +28,8 @@ export function vacant(floor: Floor, point: Point): boolean {
 }
 
 export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dungeon' | 'identification'>, preview?: FloorPreview): Floor {
+  const { boss, bossId, floors } = run.dungeon
+  if (boss && bossId && run.depth === floors) return generateArena(run, bossId)
   const { width, height, columns, rows, dx, dy } = dungeonLayout(run.dungeon.id)
   const tuning = resolveFloorBalance(run.dungeon, run.depth)
   const cells = width * height

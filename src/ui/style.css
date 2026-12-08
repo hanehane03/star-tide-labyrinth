@@ -186,6 +186,7 @@ footer span:last-child { text-align: right; }
 .departure-locked { border-color: #514969; background: #1c1d34; }
 .departure-locked .sprite-icon { opacity: .58; }
 .departure-lock-label { display: inline-block; margin-left: .5em; color: #f5d7a1; font-size: .68rem; white-space: nowrap; }
+#latest.boss-warning { color: #ffdd9c; font-weight: 700; }
 .expedition { display: flex; flex-direction: column; padding: max(6px, env(safe-area-inset-top)) 12px max(8px, env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 0 18%, #2a2550, #101326 60%); min-height: 100dvh; }
 .run-header { height: 45px; }
 .dungeon-name { color: #d7cce8; font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-weight: 800; letter-spacing: .13em; padding-left: 4px; }

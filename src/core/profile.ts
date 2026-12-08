@@ -1,4 +1,4 @@
-import { balance, corridor, items, type Dungeon } from '../content/content.ts'
+import { balance, corridor, enemies, items, type Dungeon } from '../content/content.ts'
 import type { Home, Item, Player, Profile, Run, Slot } from './model.ts'
 import { generateFloor, item } from '../world/generate.ts'
 import { sight } from '../world/grid.ts'
@@ -132,4 +132,5 @@ function arrive(run: Run): void {
   run.log = [run.depth === 1 ? '足元から星灯がともる。' : run.depth === run.dungeon.floors
     ? '最深部。星門へ辿り着けば踏破。' : `${run.depth}F に降りた。`]
   if (run.floor.special) run.log.push(specialFloors[run.floor.special.id].hint)
+  if (run.floor.boss) run.log = [`${enemies[run.floor.boss.id].name}が道を塞いでいる。光る床が強攻撃の予告。`]
 }

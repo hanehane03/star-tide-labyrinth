@@ -1,4 +1,5 @@
 import { abilityNames, forgeRules, items, enemies, traps, statusNames } from '../content/content.ts'
+import { bosses, bossMoves } from '../content/bosses.ts'
 import type { Item, Profile } from '../core/model.ts'
 import { slots } from '../core/model.ts'
 import { capacity, newProfile } from '../core/profile.ts'
@@ -67,7 +68,8 @@ const dungeon = (x: unknown) => record(x) && namedId(x.id) && typeof x.name === 
   (x.identification === undefined || x.identification === 'all' || x.identification === 'partial' || x.identification === 'none') &&
   (x.specialFloors === undefined || specials(x.specialFloors)) &&
   (x.unlockAfter === undefined || typeof x.unlockAfter === 'string') &&
-  (x.reward === undefined || (record(x.reward) && nonnegative(x.reward.clear) && nonnegative(x.reward.first)))
+  (x.reward === undefined || (record(x.reward) && nonnegative(x.reward.clear) && nonnegative(x.reward.first))) &&
+  (x.bossId === undefined || (x.boss === true && typeof x.bossId === 'string' && Object.hasOwn(bosses, x.bossId)))
 const specialId = (value: unknown) => typeof value === 'string' && Object.hasOwn(specialFloors, value)
 const specials = (value: unknown) => textList(value) && new Set(value).size === value.length && value.every(specialId)
 const knownAchievement = (value: unknown) => achievements.some(entry => entry.id === value)
@@ -144,6 +146,19 @@ function validRun(raw: unknown, debug: boolean) {
     (f.special.spent !== undefined && f.special.spent !== true))) return false
   if (f.secret !== undefined && (!record(f.secret) || !within(f.secret.entrance) || !roomInside(f.secret.room) ||
     (f.secret.opened !== undefined && f.secret.opened !== true))) return false
+  const boss = f.boss
+  if (boss !== undefined) {
+    if (!record(boss) || boss.id !== raw.dungeon.bossId || typeof boss.id !== 'string' ||
+      !nonnegative(boss.uid) || boss.uid < 1 || boss.uid > Number(raw.serial) ||
+      !nonnegative(boss.ready) || (boss.lastAction !== undefined &&
+        (!nonnegative(boss.lastAction) || boss.lastAction > Number(raw.floorTurn))) ||
+      (boss.defeated !== undefined && boss.defeated !== true) || !Array.isArray(f.enemies)) return false
+    const present = f.enemies.some(enemy => record(enemy) && enemy.uid === boss.uid && enemy.id === boss.id)
+    if (present === !!boss.defeated) return false
+    const attack = boss.attack
+    if (attack !== undefined && (boss.defeated || !record(attack) || typeof attack.move !== 'string' ||
+      !Object.hasOwn(bossMoves, attack.move) || !within(attack.center) || !nonnegative(attack.due))) return false
+  } else if (raw.dungeon.bossId !== undefined && raw.depth === raw.dungeon.floors) return false
   return within(p) && within(f.start) && within(f.exit) &&
     (f.gate === undefined || (within(f.gate) && nonnegative(f.returnLimit))) &&
     [f.tiles, f.known, f.visible].every(array => Array.isArray(array) && array.length === cells &&

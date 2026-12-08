@@ -11,6 +11,8 @@ import { harborPurchase, harborSale, harborStock, salePrice, shopSale } from './
 import { isNeutralKeeper, leavingWithDebt, shopBlocksReturn, shopDebt, shopOpen, shopWanted, unpaidPrice } from './core/dungeon-shop.ts'
 import { specialFloors } from './content/special-floors.ts'
 import { resolveFloorBalance } from './content/dungeon-balance.ts'
+import { bossMoves } from './content/bosses.ts'
+import { sealClosed } from './core/boss.ts'
 import { describeResonance, resonances, type Resonance } from './content/resonances.ts'
 import resonanceArt from './assets/resonance.webp?url'
 import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type Snapshot } from './save/store.ts'
@@ -86,7 +88,7 @@ let activeRunTime: number | undefined
 let previewMusic: MusicScene | undefined
 const shopSlots = slots.filter(slot => slot !== 'bag')
 const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'harbor' : 'title'
-const syncMusic = () => sound.sync(previewMusic ?? screen(), profile.settings)
+const syncMusic = () => sound.sync(previewMusic ?? (profile.run && sealClosed(profile.run) ? 'boss' : screen()), profile.settings)
 function endAudition() {
   if (!previewMusic) return
   previewMusic = undefined
@@ -287,6 +289,7 @@ async function commit(
     else if (old && next.run && old.depth !== next.run.depth) sound.play('floor')
     else if (old && next.run && old.player.level < next.run.player.level) sound.play('level')
     else if (cue && (!playback || cue === 'appraise' || cue === 'cleanse')) sound.play(cue, playback ? 0.14 : 0)
+    if (next.run?.floor.boss?.attack && !old?.floor.boss?.attack) sound.play('boss-warning')
     if (first.length) showDiscovery(first, playback ? 0.3 : 0)
     if (!profile.run || !old || old.depth !== profile.run.depth) {
       stop()
@@ -397,13 +400,14 @@ function updateRun(run: Run) {
   const gold = here.some(pile => pile.gold)
   const exit = same(floor.exit, p)
   const final = run.depth === run.dungeon.floors
+  const seal = sealClosed(run)
   const gate = floor.gate && same(floor.gate, p)
   const price = loot && unpaidPrice(run, loot.uid)
   const shop = shopOpen(run) ? button(shopDebt(run) ? `店 · 未払い ${shopDebt(run)}` : '道具屋', 'dungeon-shop', 'context-button') : ''
   const restore = !floor.special?.spent && same(floor.start, p) && (floor.special?.id === 'spring' || floor.special?.id === 'rest')
     ? button(floor.special.id === 'spring' ? '星力を補う' : '休息する', 'attune', 'context-button',
       floor.special.id === 'spring' ? p.stars >= p.maxStars : p.hp >= p.maxHp) : ''
-  const passage = exit ? button(final ? '踏破する' : '階段を降りる', 'stairs', 'context-button passage-button')
+  const passage = exit ? button(seal ? '守護者を倒すと開く' : final ? '踏破する' : '階段を降りる', 'stairs', 'context-button passage-button', seal)
     : gate ? button('帰還する', 'gate', 'context-button passage-button') : ''
   if (sleeping) {
     context.innerHTML = `<div class="sleep-count" role="status"><span>ミオは睡眠中</span><strong>残り ${sleep} ターン</strong></div>
@@ -429,12 +433,14 @@ function updateRun(run: Run) {
   const latest = app.querySelector<HTMLElement>('#latest')!
   const feedback = run.trapFeedback
   const line = run.log.at(-1) ?? ''
+  const warning = floor.boss?.attack
+  latest.classList.toggle('boss-warning', !!warning)
   if (feedback) {
     latest.dataset.trap = feedback.outcome
     latest.textContent = line === 'ミオは目を覚ました。' ? `${feedback.text}（起床）` : feedback.text
   } else {
     delete latest.dataset.trap
-    latest.textContent = line
+    latest.textContent = warning ? `${bossMoves[warning.move].name}まで ${Math.max(1, warning.due - run.floorTurn)}ターン。光る床から離れよう。` : line
   }
   app.querySelector('#turn')!.textContent = `${run.turn}ターン · 星貨 ${p.gold}${shopWanted(run) ? ' · 追跡中' : ''}`
   const pad = app.querySelector('#pad')!
@@ -944,7 +950,7 @@ function chooseDungeon() {
       return `
       <label class="departure-option${unlocked ? '' : ' departure-locked'}">${icon('harborFacilities', gate.art)}
         <span><strong>${dungeon.name}</strong>${unlocked ? '' : '<span class="departure-lock-label">未解放</span>'}
-          <small>全${dungeon.floors}階層 ・ ${dungeon.carry ? '持込可' : '持込不可'} ・ ${mode}</small>
+          <small>全${dungeon.floors}階層 ・ ${dungeon.carry ? '持込可' : '持込不可'} ・ ${mode}${dungeon.boss ? ' ・ ボス戦' : ''}</small>
           ${unlocked ? '' : `<small>${prerequisite?.name ?? '前のダンジョン'}の踏破で解放</small>`}</span>
         <input type="radio" name="dungeon" value="${dungeon.id}" ${unlocked ? '' : 'disabled'} ${dungeon === available ? 'checked' : ''}></label>`
     }).join('')}
@@ -1040,7 +1046,7 @@ async function editDebug(action: DebugAction) {
     error = debug.applyDebug(candidate, action)
     return error === undefined
   })
-  if (ok && action.type === 'floor') {
+  if (ok && (action.type === 'floor' || action.type === 'boss-fight')) {
     selected = undefined
     aim = undefined
     sleepSaveFailed = false
@@ -1426,6 +1432,7 @@ async function command(raw: string) {
     case 'attack': closeSheet(); await perform({ type: 'attack', target: selected }); return
     case 'open': closeSheet(); await perform({ type: 'open', at: { x: uid, y: Number(extra) } }); return
     case 'stairs': {
+      if (!profile.run || sealClosed(profile.run)) return
       const clear = profile.run?.depth === profile.run?.dungeon.floors
       confirm(clear ? '最深部の星門' : '下り階段',
         clear ? '星門を通ると探索を踏破し、星片を獲得します。' : '次の階から、この階には戻れません。',

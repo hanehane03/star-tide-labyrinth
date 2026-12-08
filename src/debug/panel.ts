@@ -6,6 +6,7 @@ import { debugDungeons, debugItems, debugLimit, type DebugAction } from './actio
 import { describeResonance, resonances } from '../content/resonances.ts'
 import { specialFloors, type SpecialFloorId } from '../content/special-floors.ts'
 import { trainingBonus, trainingRules, trainingStats, type TrainingStat } from '../core/training.ts'
+import { bosses } from '../content/bosses.ts'
 
 export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', resonance: '共鳴', records: '記録', save: 'セーブ' } as const
 export type Panel = keyof typeof panels
@@ -119,7 +120,9 @@ function world(profile: Profile) {
   const unlock = (kind: 'dungeon' | 'facility', entries: readonly { id: string; name: string }[], label: string) =>
     form('unlock', `${label}を解放`, `<input type="hidden" name="kind" value="${kind}">
       ${select(label, 'id', options([['*', 'すべて'], ...entries.map(entry => [entry.id, `${entry.name}${profile.debug!.unlocked.includes(`${kind}:${entry.id}`) ? '（解放済み）' : ''}`] as const)]))}`)
-  return `${move}${run ? `<h3>出現・設置</h3><p class="muted">座標を空欄にするとミオの隣に配置します。ミオは X ${run.player.x} / Y ${run.player.y}。</p>
+  return `${move}
+    ${form('boss-fight', 'ボス戦へ移動', select('ボス', 'id', options(Object.keys(bosses).map(id => [id, enemies[id].name] as const))))}
+    ${run ? `<h3>出現・設置</h3><p class="muted">座標を空欄にするとミオの隣に配置します。ミオは X ${run.player.x} / Y ${run.player.y}。</p>
     ${form('dungeon-shop-kit', '迷宮の道具屋を試す準備', '<small>売り場の商品前へ移動し、星貨を100以上にします。</small>')}
     ${form('spawn', '敵を出現させる', select('敵', 'id', options(definitions(enemies))) + coordinates)}
     ${form('trap', '罠を設置する', select('罠', 'id', options(definitions(traps))) + coordinates +
@@ -173,6 +176,7 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'heal':
     case 'clear-status': return { type }
     case 'status': return { type, id: id as keyof typeof statusNames, turns: num('turns') }
+    case 'boss-fight': return { type, id, seed: crypto.getRandomValues(new Uint32Array(1))[0] }
     case 'floor': return { type, id, depth: num('depth'), seed: crypto.getRandomValues(new Uint32Array(1))[0],
       special: (text('special') || undefined) as SpecialFloorId | undefined, secret: values.has('secret') }
     case 'spawn':

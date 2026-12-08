@@ -1,4 +1,5 @@
 import type { SpecialFloorId } from './special-floors.ts'
+import type { BossId } from './bosses.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
 export const statusNames: Record<Status, string> = {
@@ -24,7 +25,7 @@ export const abilityNames: Record<Ability, string> = {
 type Loot = { id: string; name: string; art: number; min: number; weight: number }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
-  sockets: number; atlas?: 'forge' | 'special'
+  sockets: number; atlas?: 'forge' | 'special' | 'bossArt'
 }
 export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' }
 export type Bag = Loot & { kind: 'bag'; capacity: number }
@@ -59,6 +60,7 @@ export const relics = [
   relic('aurora', '原初のプリズム', 19, 10, 5, [3, 3], 'trapward', '一番星の光から削り出された。', { type: 'sweep', power: 28 }, 1, 3),
   { ...relic('dream-beacon', '夢潮の珊瑚灯', 2, 1, 2, [3, 2], 'lucid', '眠りのレンズを珊瑚灯に収めた、夢を照らす灯。', { type: 'status', status: 'sleep', power: 5, target: 'area' }, 0, 3), atlas: 'forge' },
   { ...relic('astrolabe', '星潮の天測盤', 1, 3, 5, [3, 3], 'ration', '潮に沈んだ空から、一番星の軌跡を拾う。', { type: 'reveal' }, 0, 3), atlas: 'special' },
+  { ...relic('orbit-shard', '星環の欠片', 1, 1, 4, [1, 3], 'focus', '守護者に宿った天球儀の一片。星弾を導き、発動すると周囲を鈍らせる。', { type: 'status', status: 'slow', power: 4, target: 'area' }, 0, 2), atlas: 'bossArt' },
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -107,7 +109,7 @@ export const relicRules = {
 } as const
 
 type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock'
-export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' }
+export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' | 'bossArt' }
 export const enemyList = [
   { id: 'slime', name: '潮しずく', art: 0, min: 1, weight: 18, hp: 9, attack: 3, defense: 0, xp: 5, drop: 'fruit', hint: '遅い。星果を落とすことがある。' },
   { id: 'crab', name: '鈴殻蟹', art: 1, min: 1, weight: 12, hp: 10, attack: 4, defense: 3, xp: 8, trait: 'guard', drop: 'shield', hint: '硬い殻。星弾や遺物の発動で崩せる。' },
@@ -126,7 +128,11 @@ const shopEnemies: EnemyDef[] = [
   { id: 'pursuer', name: '追徴の衛兵', art: 1, min: 3, weight: 0, hp: 38, attack: 14, defense: 5, xp: 38, drop: 'antidote',
     hint: '泥棒を追う衛兵。階段を下りると追跡を振り切る。', atlas: 'shopFoes' },
 ]
-export const enemies: Record<string, EnemyDef> = Object.fromEntries([...enemyList, ...shopEnemies].map(def => [def.id, def]))
+const bossEnemies: EnemyDef[] = [
+  { id: 'astral-warden', name: '星環の守護者', art: 0, min: 1, weight: 0, hp: 34, attack: 6, defense: 1, xp: 16,
+    drop: 'orbit-shard', hint: 'HPが半分になると予告範囲が変わる。光る床から退き、眠りや星弾で間合いを作る。', atlas: 'bossArt' },
+]
+export const enemies: Record<string, EnemyDef> = Object.fromEntries([...enemyList, ...shopEnemies, ...bossEnemies].map(def => [def.id, def]))
 
 export type TrapDef = Loot & { effect: 'damage' | 'sleep' | 'poison' | 'warp' | 'drain'; power: number; chance: number }
 export const trapList = [
@@ -146,6 +152,7 @@ export interface Dungeon {
   specialFloors?: readonly SpecialFloorId[]
   unlockAfter?: string
   reward?: { clear: number; first: number }
+  bossId?: BossId
 }
 export const corridor: Dungeon = {
   id: 'star-lantern', name: '星灯の回廊', floors: 10, carry: true, identified: true, identification: 'all', boss: false,
@@ -160,7 +167,11 @@ export const moonMaze: Dungeon = {
   unlockAfter: blueRuins.id,
   specialFloors: ['treasure', 'rest', 'lair', 'forge', 'phantom'],
 }
-export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze]
+export const astralSanctum: Dungeon = {
+  id: 'astral-sanctum', name: '星環の祭殿', floors: 1, carry: true, identified: true, identification: 'all', boss: true,
+  bossId: 'astral-warden', unlockAfter: corridor.id,
+}
+export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze, astralSanctum]
 export const balance = {
   baseHP: 32, baseAttack: 6, baseDefense: 1, attackGrowth: 1, defenseGrowth: 1,
   initialStars: 100, accuracy: 95, critical: 7,

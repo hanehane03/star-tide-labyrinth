@@ -4,6 +4,7 @@ import type { Codex } from './codex.ts'
 import type { FallCause, Journal } from './adventure.ts'
 import type { Costume } from './wardrobe.ts'
 import type { TrainingRanks } from './training.ts'
+import type { BossId, BossMove } from '../content/bosses.ts'
 
 export interface Point { x: number; y: number }
 export interface Room extends Point { w: number; h: number }
@@ -36,6 +37,10 @@ export interface DungeonShop {
   stock: { uid: number; price: number }[]
   wanted?: true
 }
+export interface BossEncounter {
+  id: BossId; uid: number; ready: number; lastAction?: number; defeated?: true
+  attack?: { move: BossMove; center: Point; due: number }
+}
 export interface Floor {
   width: number; height: number; tiles: number[]; rooms: Room[]; start: Point; exit: Point
   enemies: Enemy[]; ground: Ground[]; traps: Trap[]; chests: Chest[]
@@ -43,6 +48,7 @@ export interface Floor {
   shop?: DungeonShop
   special?: { id: SpecialFloorId; spent?: true }
   secret?: { entrance: Point; room: Room; opened?: true }
+  boss?: BossEncounter
 }
 export interface Run {
   dungeon: Dungeon; rng: number; depth: number; turn: number; floorTurn: number; serial: number
