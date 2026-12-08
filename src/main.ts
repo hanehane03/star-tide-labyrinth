@@ -22,7 +22,7 @@ import { plaza, plazaStart, roomExit, rooms, roomStart } from './world/harbor.ts
 import { Soundtrack, tracks, type MusicScene } from './audio/music.ts'
 import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
 import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-playback.ts'
-import { art, enemyIcon, icon, itemIcon, visibleItemIcon } from './ui/art.ts'
+import { art, dialogueAtlas, enemyIcon, icon, itemIcon, visibleItemIcon } from './ui/art.ts'
 import { facilities, facilityView, harborName, harborView, type Facility } from './ui/harbor.ts'
 import { HarborWalk } from './ui/harbor-walk.ts'
 import { archiveTabs, archiveView, type ArchiveTab } from './ui/archive.ts'
@@ -38,6 +38,7 @@ import { bankPanel, bankSteps, bankView, updateBank } from './ui/bank.ts'
 import thirdParty from './assets/third-party.txt?raw'
 import type { DebugAction } from './debug/actions.ts'
 import type { Panel } from './debug/panel.ts'
+import { combatDetail, explorationReactions, type MioReaction } from './ui/reactions.ts'
 
 const app = document.querySelector<HTMLElement>('#app')!
 document.body.style.setProperty('--nebula', `url('${art.nebula}')`)
@@ -84,6 +85,9 @@ let deathView: Run | undefined
 let sleepTimer: ReturnType<typeof setTimeout> | undefined
 let advancingSleep = false
 let discoveryBanner: HTMLElement | undefined
+let reaction: MioReaction | undefined
+let relatedDialogue: string[] = []
+let lastCombatDetail = ''
 let sleepSaveFailed = false
 let activeRunTime: number | undefined
 let previewMusic: MusicScene | undefined
@@ -175,17 +179,19 @@ function closeSheet() {
   if (sheet.open) sheet.close()
   sheetKind = ''
   forgeDraft = undefined
+  syncReaction()
 }
 function modal(name: string, content: string, kind = 'detail') {
   if (kind !== 'mio-room') endAudition()
   harborWalk.cancel()
   stop()
   sheetKind = kind
-  sheet.innerHTML = `<header><h2 id="dialog-title">${name}</h2>${button('×', 'close', 'close')}</header><div class="sheet-body">${content}</div>`
+  sheet.innerHTML = `<header><h2 id="dialog-title">${name}</h2>${button('×', 'close', 'close')}</header><div class="sheet-body">${kind === 'forge-result' || kind === 'bag' ? reactionSlot : ''}${content}</div>`
   sheet.setAttribute('aria-labelledby', 'dialog-title')
   if (!sheet.open) sheet.showModal()
   sheet.querySelector('.sheet-body')!.scrollTop = 0
   placeDiscovery()
+  syncReaction()
   syncSleep()
   renderBoard()
 }
@@ -230,6 +236,7 @@ async function loadWithResonance(db: IDBDatabase, slot: number) {
 }
 
 function readSnapshot(snapshot: Snapshot, slot: number, remember = true) {
+  clearReaction()
   profile = snapshot.profile
   activeRunTime = profile.run && !document.hidden ? performance.now() : undefined
   revision = snapshot.revision
@@ -270,6 +277,7 @@ async function commit(
   const known = new Set(profile.home.resonances)
   const first = resonances.filter(entry => next.home.resonances?.includes(entry.id) && !known.has(entry.id))
   const old = profile.run
+  const reactions = action || (!old && !next.run) ? explorationReactions(profile, next, action, trapEvents) : []
   busy = true
   try {
     next.counter++
@@ -296,6 +304,12 @@ async function commit(
     else if (cue && (!playback || cue === 'appraise' || cue === 'cleanse')) sound.play(cue, playback ? 0.14 : 0)
     if (next.run?.floor.boss?.attack && !old?.floor.boss?.attack) sound.play('boss-warning')
     if (first.length) showDiscovery(first, playback ? 0.3 : 0)
+    if (Boolean(old) !== Boolean(next.run)) clearReaction()
+    if (action) lastCombatDetail = combatDetail(combat)
+    if (reactions.length) {
+      reaction = reactions[0]
+      relatedDialogue = reactions.slice(1).map(entry => entry.label)
+    }
     if (!profile.run || !old || old.depth !== profile.run.depth) {
       stop()
       selected = undefined
@@ -360,7 +374,10 @@ function mountRun() {
       <button class="mini" data-cmd="map" aria-label="地図を拡大"><canvas width="87" height="69" aria-hidden="true"></canvas></button>
     </section>
     <div class="map-context" id="context"></div>
-    <p class="run-log" id="latest" role="status"></p>
+    <section class="message-panel" id="latest" role="status" aria-label="ミオのメッセージ">
+      <div class="message-face" aria-hidden="true"></div>
+      <div class="message-copy"><p class="message-line"></p><p class="message-detail"></p><p class="message-combat"></p></div>
+    </section>
     <div id="pad"></div>
     <nav class="command-bar" id="commands" aria-label="行動"></nav>
     <footer><span id="turn"></span><span data-save role="status"></span></footer>
@@ -436,18 +453,7 @@ function updateRun(run: Run) {
   } else {
     context.innerHTML = `<span>${travel.length ? '移動中' : '床をタップして移動'}</span>`
   }
-  const latest = app.querySelector<HTMLElement>('#latest')!
-  const feedback = run.trapFeedback
-  const line = run.log.at(-1) ?? ''
-  const warning = floor.boss?.attack
-  latest.classList.toggle('boss-warning', !!warning)
-  if (feedback) {
-    latest.dataset.trap = feedback.outcome
-    latest.textContent = line === 'ミオは目を覚ました。' ? `${feedback.text}（起床）` : feedback.text
-  } else {
-    delete latest.dataset.trap
-    latest.textContent = warning ? `${bossMoves[warning.move].name}まで ${Math.max(1, warning.due - run.floorTurn)}ターン。光る床から離れよう。` : line
-  }
+  updateDialogue(run)
   app.querySelector('#turn')!.textContent = `${run.turn}ターン · 星貨 ${p.gold}${shopWanted(run) ? ' · 追跡中' : ''}`
   const pad = app.querySelector('#pad')!
   pad.innerHTML = !sleeping && (aim || profile.settings.pad) ? `<div class="pad" aria-label="方向">${asciiPad.map(n => n === -1
@@ -489,6 +495,7 @@ function render() {
   lastFacility = facility
   statusLine()
   placeDiscovery()
+  syncReaction()
   if (__DEBUG_TOOLS__) debug?.badge(debugMode)
   syncSleep()
 }
@@ -586,6 +593,55 @@ function placeDiscovery() {
   if (discoveryBanner.parentElement !== host) host.append(discoveryBanner)
 }
 
+const reactionSlot = '<div data-reaction role="status"></div>'
+
+function clearReaction() {
+  reaction = undefined
+  relatedDialogue = []
+  lastCombatDetail = ''
+}
+
+function syncReaction() {
+  const dialog = sheet.open ? sheet.querySelector<HTMLElement>('[data-reaction]') : null
+  const hosts = app.querySelectorAll<HTMLElement>('[data-reaction]')
+  const visible = dialog ?? hosts[0]
+  for (const host of [...hosts, ...(dialog ? [dialog] : [])]) {
+    const shown = !profile.run && host === visible ? reaction : undefined
+    const key = shown ? `${profile.home.costume ?? ''}:${shown.kind}:${shown.label}:${shown.line}` : ''
+    if ((host.dataset.key ?? '') === key) continue
+    host.dataset.key = key
+    host.innerHTML = shown ? `<div class="mio-reaction" data-event="${shown.kind}">
+      ${icon(dialogueAtlas(profile.home.costume), shown.face)}
+      <div class="reaction-copy"><strong>${esc(shown.label)}</strong><span>${esc(shown.line)}</span></div></div>` : ''
+  }
+}
+
+function updateDialogue(run: Run) {
+  const panel = app.querySelector<HTMLElement>('#latest')!
+  const feedback = run.trapFeedback
+  const warning = run.floor.boss?.attack
+  const forecast = warning ? `${bossMoves[warning.move].name}まで ${Math.max(1, warning.due - run.floorTurn)}ターン。光る床から離れよう。` : ''
+  const face = app.querySelector<HTMLElement>('.message-face')!
+  const faceKey = `${dialogueAtlas(profile.home.costume)}:${reaction?.face ?? (feedback ? 3 : warning ? 7 : 0)}`
+  if (face.dataset.key !== faceKey) {
+    face.dataset.key = faceKey
+    face.innerHTML = icon(dialogueAtlas(profile.home.costume), reaction?.face ?? (feedback ? 3 : warning ? 7 : 0))
+  }
+  panel.classList.toggle('boss-warning', !!warning)
+  if (feedback) panel.dataset.trap = feedback.outcome
+  else delete panel.dataset.trap
+  if (reaction) panel.dataset.event = reaction.kind
+  else delete panel.dataset.event
+  const line = reaction?.line ?? (feedback ? '罠を踏んだみたい。足元に気をつけよう。' : '足元を見ながら、先へ進もう。')
+  const remembered = reaction?.detail ?? reaction?.label ?? feedback?.text ?? ''
+  const detail = [remembered, ...relatedDialogue].filter(Boolean).join(' ／ ')
+  const recent = [forecast, lastCombatDetail].filter(Boolean).join(' ／ ')
+  for (const [selector, value] of [['.message-line', line], ['.message-detail', detail], ['.message-combat', recent]]) {
+    const field = panel.querySelector<HTMLElement>(selector)!
+    if (field.textContent !== value) field.textContent = value
+  }
+}
+
 function showDiscovery(entries: readonly Resonance[], delay = 0) {
   discoveryBanner?.remove()
   const banner = document.createElement('aside')
@@ -671,7 +727,7 @@ function showBag(shot = false) {
     <div class="item-list">${shown.map(value => {
       const slot = slots.find(key => gear[key] === value.uid)
       return itemRow(value, shot ? `aim:shot:${value.uid}` : `item:${value.uid}`, slot ? `<small>${slotNames[slot]}</small>` : '')
-    }).join('') || `<p class="muted">${shot ? '星弾を持っていません。' : '道具はありません。'}</p>`}</div>`)
+    }).join('') || `<p class="muted">${shot ? '星弾を持っていません。' : '道具はありません。'}</p>`}</div>`, profile.run ? 'detail' : 'bag')
 }
 function relicSkills(value: Item) {
   const def = items[value.id]
@@ -1338,10 +1394,10 @@ async function command(raw: string) {
       if ('error' in plan || plan.blocked) { showForge(); return }
       closeSheet()
       if (profile.run) await perform({ type: 'forge', request })
-      else if (await commit(next => applyForge(next, request), request.type === 'cleanse' ? 'cleanse' : 'item')) {
+      else if (await commit(next => applyForge(next, request), request.type === 'cleanse' ? 'cleanse' : 'item', 'forge')) {
         modal(request.type === 'cleanse' ? '侵蝕解除完了' : '加工完了',
           `<div class="${request.type === 'cleanse' ? 'ritual-result' : ''}">${forgeCard('加工後', plan.result)}</div>
-          <div class="button-row">${button('工房へ', 'forge')}</div>`)
+          <div class="button-row">${button('工房へ', 'forge')}</div>`, 'forge-result')
       }
       return
     }

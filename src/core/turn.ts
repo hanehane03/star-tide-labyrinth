@@ -7,7 +7,7 @@ import { add, canStep, closedChest, directions, distance, inRoom, index, occupie
 import { fighter, type CombatEvent } from './combat.ts'
 import { abilities, applyForge } from './forge.ts'
 import { bound, isUnknown, knownErosion, markFoundRelic, relicName, revealRelic } from './relic-state.ts'
-import { equippedResonances, recordResonances } from './resonance.ts'
+import { activeResonances, equippedResonances, recordResonances } from './resonance.ts'
 import { isNeutralKeeper, raiseAlarm, sellInDungeon, settleDungeonShop, shopBlocksReturn, shopDebt, shopInside, shopWanted, unpaidPrice } from './dungeon-shop.ts'
 import { exploration, openSecret, recordSpecialFloor } from '../world/special.ts'
 import { defaultFloorBalance, enemyDropChance, enemyExperience, experienceRequired, resolveFloorBalance,
@@ -440,8 +440,11 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     const request = action.request
     if ([request.base, 'material' in request ? request.material : undefined, 'tool' in request ? request.tool : undefined]
       .some(uid => uid !== undefined && unpaidPrice(run, uid) !== undefined)) return false
-    if (!applyForge(profile, action.request)) return false
-    say(run, action.request.type === 'expand' ? '遺物の継承枠を広げた。' : '遺物を合成した。')
+    const base = p.inventory.find(value => value.uid === request.base)
+    if (!applyForge(profile, request)) return false
+    const result = p.inventory.find(value => value.uid === request.base)
+    if (base && result && base.id !== result.id) say(run, `特殊合成で${items[result.id].name}が生まれた。`)
+    else say(run, request.type === 'expand' ? '遺物の継承枠を広げた。' : '遺物を合成した。')
     return true
   }
   if (action.type === 'move') {
@@ -601,7 +604,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     } else {
       floor.ground.push({ x: p.x, y: p.y, item: held })
     }
-    say(run, action.type === 'swap' ? '足元の品と交換した。' : relicName(run, held) + 'を置いた。')
+    say(run, action.type === 'swap' ? `足元の${relicName(run, p.inventory.at(-1)!)}と交換した。` : relicName(run, held) + 'を置いた。')
     return true
   }
   if (action.type === 'use') {
@@ -864,6 +867,9 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const before = { ...p.statuses }
   const depth = run.depth
   const sleeping = (before.sleep ?? 0) > 0
+  const changesGear = action.type === 'equip' || action.type === 'forge'
+  const previouslyActive = changesGear ? new Set(activeResonances(profile).map(entry => entry.id)) : undefined
+  const previouslyKnown = profile.home.resonances
   const secretWasOpen = run.floor.secret?.opened
   const tuning = resolveFloorBalance(run.dungeon, depth)
   const turn: TurnEffects = { home: profile.home, tuning, combat, traps, number: run.turn + 1, refreshed: new Map(),
@@ -875,7 +881,11 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     if (!shopInside(run) && shopDebt(run) && raiseAlarm(run)) say(run, '未払いで店を出た。追徴の衛兵が現れた。')
   }
   checkTheft()
-  for (const recipe of recordResonances(profile)) say(run, `共鳴「${recipe.name}」を発見した。`)
+  const discovered = recordResonances(profile)
+  const activated = previouslyActive ? activeResonances(profile).filter(entry => !previouslyActive.has(entry.id)) : discovered
+  for (const recipe of activated) {
+    say(run, `共鳴「${recipe.name}」${previouslyKnown?.includes(recipe.id) ? 'が発動した。' : 'を発見した。'}`)
+  }
   for (const value of p.inventory) {
     if (unpaidPrice(run, value.uid) === undefined) catalogueItem(profile.home, value, run)
   }
@@ -915,7 +925,12 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   if (p.hp > 0) checkTheft()
   sight(run.floor, p)
   catalogueFloor(profile, run)
-  if (p.hp > 0 && sleeping && !p.statuses.sleep) say(run, 'ミオは目を覚ました。')
+  if (p.hp > 0) {
+    for (const key of Object.keys(before) as Status[]) {
+      if (before[key] && !p.statuses[key] && key !== 'sleep') say(run, `ミオの${statusNames[key]}が解けた。`)
+    }
+    if (sleeping && !p.statuses.sleep) say(run, 'ミオは目を覚ました。')
+  }
   const { hunger, recovery, enemies: spawn } = tuning
   const hungerInterval = hunger.every * (flags.has('ration') ? hunger.rationIntervalMultiplier : 1)
   if (hungerInterval > 0 && run.turn % hungerInterval === 0) p.stars = Math.max(0, p.stars - hunger.cost)

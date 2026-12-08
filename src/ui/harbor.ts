@@ -56,6 +56,7 @@ export function harborView(home: Home, slot: number, allowed: (site: Facility) =
       </div>
     </section>
     ${receipt(home.last)}
+    <div data-reaction role="status"></div>
     <footer><span>セーブ ${slot}</span><span data-save role="status"></span></footer>
   </section>`
 }
@@ -91,6 +92,7 @@ export function facilityView(facility: Facility, arrival: boolean, costume?: Cos
     </section>
     <p class="room-guide">床をタップして移動</p>
     <div class="room-actions" hidden>${actions}</div>
+    <div data-reaction role="status"></div>
     <footer><span>${harborName}</span><span data-save role="status"></span></footer>
   </section>`
 }

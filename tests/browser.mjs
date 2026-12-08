@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 import { preview } from 'vite'
@@ -8,6 +8,7 @@ import manifest from '../package.json' with { type: 'json' }
 import { newProfile } from '../src/core/profile.ts'
 import { item } from '../src/world/generate.ts'
 import { items } from '../src/content/content.ts'
+import { directions } from '../src/world/grid.ts'
 
 const browsers = [
   process.env.LABYRINTH_BROWSER,
@@ -274,6 +275,7 @@ try {
     await page.getByRole('button', { name: '使う', exact: true }).tap()
     await page.getByRole('button', { name: '帰還', exact: true }).tap()
     await page.locator('.result').getByText('星門へ帰還', { exact: true }).waitFor()
+    await page.locator('.harbor .mio-reaction[data-event="return"]').getByText('星灯の港へ帰還').waitFor()
     await page.locator('.harbor-map').waitFor()
     const result = await read(page)
     assert.equal(result.current.home.last.outcome, 'return')
@@ -352,6 +354,7 @@ try {
     await tapBoard(page, 8, 5)
     await turn(page, 2)
     await page.locator('#latest[data-trap="missed"]').getByText(/古びた針床を踏んだ。不発/).waitFor()
+    await page.locator('#latest[data-event="missed"]').getByText('ふう、何も起きなかった。').waitFor()
     await readyBoard(page)
     assert.equal((await read(page)).current.run.player.x, x + 2)
     assert.ok((await read(page)).current.run.floor.traps[0].shown)
@@ -366,6 +369,7 @@ try {
     await page.getByText('残り 4 ターン').waitFor()
     await page.locator('#conditions [data-status="sleep"]').getByText('4T', { exact: true }).waitFor()
     await page.locator('#latest').getByText(/まどろみの印を踏んだ/).waitFor()
+    await page.locator('#latest[data-event="activated"]').waitFor()
     assert.equal(await page.getByRole('button', { name: '足踏み' }).isEnabled(), false)
     await layout(page, 390, 844)
     await readyBoard(page)
@@ -382,7 +386,7 @@ try {
     await readyBoard(page)
     await turn(page, 6)
     await page.getByText('ミオは睡眠中').waitFor({ state: 'hidden' })
-    await page.locator('#latest').getByText(/まどろみの印を踏んだ/).waitFor()
+    await page.locator('#latest[data-event="recovered"]').getByText('睡眠 解除').waitFor()
     assert.deepEqual(await page.evaluate(() => window.qaPositions), [4, 5, 6].map(step => [step, x + 2, y]))
     assert.equal(await page.getByRole('button', { name: '足踏み' }).isEnabled(), true)
     await tapBoard(page, 6, 5)
@@ -583,14 +587,22 @@ try {
     await layout(page, 320, 640)
     await page.getByRole('button', { name: '拾う', exact: true }).tap()
     await turn(page, 5)
+    await page.locator('#latest[data-event="pickup"] .message-face .sprite-icon').waitFor()
+    await page.locator('#latest').getByText(/小星果を拾った/).waitFor()
     assert.equal((await read(page)).current.run.depth, 1)
+    await page.getByRole('button', { name: '足踏み' }).tap()
+    await turn(page, 6)
+    await page.locator('#latest[data-event="pickup"]').waitFor()
+    await page.getByRole('button', { name: '履歴' }).tap()
+    await page.getByRole('dialog').getByText(/小星果を拾った/).waitFor()
+    await page.getByRole('button', { name: '×', exact: true }).tap()
     assert.ok((await read(page)).current.run.player.inventory.some(item => item.uid === third.current.run.serial))
     await descend.tap()
     await page.getByRole('dialog').getByRole('button', { name: '取消' }).tap()
-    await turn(page, 5)
+    await turn(page, 6)
     await descend.tap()
     await page.getByRole('dialog').getByRole('button', { name: '降りる' }).tap()
-    await turn(page, 6)
+    await turn(page, 7)
     assert.equal((await read(page)).current.run.depth, 2)
 
     second.current.run.player.hp = 1
@@ -613,6 +625,7 @@ try {
     await page.getByRole('button', { name: '踏破する', exact: true }).tap()
     await page.getByRole('dialog').getByRole('button', { name: '踏破する', exact: true }).tap()
     await page.locator('.harbor .result').getByText('回廊を踏破', { exact: true }).waitFor()
+    await page.locator('.harbor .mio-reaction[data-event="clear"]').waitFor()
     assert.equal((await read(page)).current.home.shards, 7)
     await page.getByRole('button', { name: 'タイトル', exact: true }).tap()
     await page.getByRole('button', { name: '拠点へ' }).waitFor()
@@ -620,6 +633,115 @@ try {
     await page.locator('.harbor .result').getByText('回廊を踏破', { exact: true }).waitFor()
     await context.close()
     console.log('320×640 戦闘・階段・死亡と踏破後の拠点復帰・報酬保存')
+  }
+  {
+    const { page, context } = await open(320, 640)
+    await depart(page)
+    await turn(page, 0)
+    const row = await read(page)
+    const { floor, player } = row.current.run
+    const x = 10, y = 10
+    Object.assign(player, { x, y, hp: player.maxHp })
+    Object.assign(floor, { rooms: [{ x: 7, y: 7, w: 7, h: 7 }], traps: [], chests: [], ground: [] })
+    for (const grid of [floor.tiles, floor.known, floor.visible]) {
+      grid.fill(0)
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) grid[(y + dy) * floor.width + x + dx] = 1
+    }
+    await page.addInitScript(() => {
+      window.qaAttackFrames = []
+      window.qaFrameImages = {}
+      const blobSources = new WeakMap()
+      const imageSources = new Map()
+      const xhrResponse = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response')
+      Object.defineProperty(XMLHttpRequest.prototype, 'response', { ...xhrResponse, get() {
+        const value = xhrResponse.get.call(this)
+        if (value instanceof Blob) blobSources.set(value, this.responseURL)
+        return value
+      } })
+      const createObjectURL = URL.createObjectURL
+      URL.createObjectURL = function (value) {
+        const url = createObjectURL.call(this, value)
+        if (blobSources.has(value)) imageSources.set(url, blobSources.get(value))
+        return url
+      }
+      const drawImage = CanvasRenderingContext2D.prototype.drawImage
+      CanvasRenderingContext2D.prototype.drawImage = function (source, ...args) {
+        if (window.qaCaptureAttacks && this.canvas.getAttribute('aria-label') === 'ダンジョン探索マップ' && args.length === 8) {
+          const src = imageSources.get(source.src) ?? source.src
+          const atlas = src?.match(/\/(mio-(?:moon-)?(?:attack|walk)|enemies)-[^/]+\.webp$/)?.[1]
+          if (atlas) {
+            const { e, f } = this.getTransform()
+            const attacking = atlas.endsWith('-attack')
+            const size = attacking ? 40 : 32
+            const frame = args[0] / size + (attacking ? 8 : 4) * (args[1] / size)
+            window.qaAttackFrames.push({ atlas, frame, x: e, y: f })
+            const key = `${atlas}-${frame}`
+            if (attacking && !window.qaFrameImages[key]) {
+              queueMicrotask(() => { window.qaFrameImages[key] ??= this.canvas.toDataURL() })
+            }
+          }
+        }
+        return drawImage.call(this, source, ...args)
+      }
+    })
+    mkdirSync('.qa/mio-combat-frames', { recursive: true })
+    for (const [facing, { x: dx, y: dy }] of [...directions, directions[1]].entries()) {
+      const moon = facing === 8
+      const heading = moon ? 1 : facing
+      if (moon) {
+        row.current.home.cleared = true
+        row.current.home.costume = 'moon'
+      }
+      player.facing = (heading + 4) % 8
+      row.current.run.rng = 17
+      floor.enemies = [{ id: 'slime', uid: ++row.current.run.serial, x: x + dx, y: y + dy, hp: 20, awake: true, stolen: 0, statuses: {} }]
+      await replaceSave(page, row)
+      await page.evaluate(() => { window.qaCaptureAttacks = true })
+      await page.getByRole('button', { name: '攻撃', exact: true }).tap()
+      await turn(page, 1)
+      await readyBoard(page)
+      const frames = await page.evaluate(() => window.qaAttackFrames)
+      const mioAtlas = moon ? 'mio-moon-attack' : 'mio-attack'
+      const poses = [heading, heading + 8, heading + 16]
+      for (const pose of poses) assert.ok(frames.some(frame => frame.atlas === mioAtlas && frame.frame === pose), `${mioAtlas} ${pose}`)
+      assert.ok(frames.some(frame => frame.atlas === mioAtlas && frame.frame === poses[1] &&
+        (frame.x - 144) * dx + (frame.y - 176) * dy > 3), `ミオの踏み込み ${heading}`)
+      assert.ok(frames.some(frame => frame.atlas === (moon ? 'mio-moon-walk' : 'mio-walk') && frame.frame === heading * 2))
+      assert.ok(frames.some(frame => frame.atlas === 'enemies' &&
+        (144 + dx * 32 - frame.x) * dx + (176 + dy * 32 - frame.y) * dy > 3), `敵の踏み込み ${facing}`)
+      assert.equal((await read(page)).current.run.player.facing, heading)
+      const images = await page.evaluate(() => window.qaFrameImages)
+      for (const pose of poses) {
+        const key = `${mioAtlas}-${pose}`
+        writeFileSync(`.qa/mio-combat-frames/${key}.png`, Buffer.from(images[key].split(',')[1], 'base64'))
+      }
+    }
+    player.xp = 8
+    floor.enemies[0].hp = 1
+    floor.enemies.push({ id: 'slime', uid: ++row.current.run.serial, x: x - 1, y,
+      hp: 30, awake: true, stolen: 0, statuses: {} })
+    floor.ground = [{ x, y, item: item(++row.current.run.serial, 'mirror') }]
+    await replaceSave(page, row)
+    await page.getByRole('button', { name: '攻撃', exact: true }).tap()
+    const panel = page.locator('#latest')
+    const level = page.locator('#latest[data-event="level"]')
+    await level.getByText('やった！ レベル2になったよ！').waitFor()
+    await panel.locator('.message-combat').getByText(/与ダメージ \d/).waitFor()
+    await layout(page, 320, 640)
+    await page.screenshot({ path: '.qa/mio-reaction-level-320.png' })
+    await readyBoard(page)
+    await page.getByRole('button', { name: '攻撃', exact: true }).tap()
+    await turn(page, 2)
+    await readyBoard(page)
+    await page.waitForTimeout(1750)
+    await level.getByText('やった！ レベル2になったよ！').waitFor()
+    await turn(page, 2)
+    const panelBounds = await panel.boundingBox()
+    await page.getByRole('button', { name: '拾う', exact: true }).tap()
+    await page.locator('#latest[data-event="rare"]').getByText(/白波鏡だ/).waitFor()
+    assert.deepEqual(await panel.boundingBox(), panelBounds)
+    await context.close()
+    console.log('320×640 8方向の専用3姿勢・月灯りの南東・会話の継続と固定レイアウト')
   }
   {
     const { page, context } = await open(320, 640)
@@ -668,6 +790,7 @@ try {
     await press('確定へ')
     await press('強化する')
     await dialog.getByRole('heading', { name: '加工完了' }).waitFor()
+    assert.equal(await dialog.locator('.mio-reaction[data-event="fusion"]').count(), 0)
     assert.deepEqual([(await read(page)).current.home.shards, (await read(page)).current.home.carry.find(entry => entry.uid === 100).upgrade], [6, 2])
     await press('工房へ')
     await dialog.getByRole('button', { name: /能力枠を拡張/ }).tap()
@@ -691,6 +814,7 @@ try {
     await press('確定へ')
     await press('合成する')
     await dialog.getByRole('heading', { name: '加工完了' }).waitFor()
+    await dialog.locator('.mio-reaction[data-event="fusion"]').getByText(/夢潮の珊瑚灯/).waitFor()
     const forged = (await read(page)).current.home
     assert.equal(forged.shards, 3)
     assert.ok(!forged.carry.some(entry => entry.uid === 101 || entry.uid === 104))
@@ -1006,6 +1130,7 @@ try {
       await dialog.getByRole('button', { name: 'ミオの状態', exact: true }).waitFor()
     }
     await page.locator('.resonance-banner').getByText(/宵火の連刃・星葬の鐘/).waitFor()
+    await dialog.locator('.mio-reaction[data-event="resonance"]').getByText(/宵火の連刃・星葬の鐘/).waitFor()
     await page.waitForFunction(() => window.qaNotes.includes(1760))
     await press('ミオの状態')
     assert.equal(await dialog.getByText('発動中', { exact: true }).count(), 2)

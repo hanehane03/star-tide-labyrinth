@@ -2,6 +2,10 @@ import walk from '../assets/mio-walk.webp?url'
 import actions from '../assets/mio-actions.webp?url'
 import moonWalk from '../assets/mio-moon-walk.webp?url'
 import moonActions from '../assets/mio-moon-actions.webp?url'
+import mioAttack from '../assets/mio-attack.webp?url'
+import moonAttack from '../assets/mio-moon-attack.webp?url'
+import mioDialogue from '../assets/mio-dialogue.webp?url'
+import moonDialogue from '../assets/mio-moon-dialogue.webp?url'
 import foes from '../assets/enemies.webp?url'
 import shopFoes from '../assets/shop-foes.webp?url'
 import bossArt from '../assets/boss.webp?url'
@@ -36,10 +40,11 @@ import type { Item, Run } from '../core/model.ts'
 import { isUnknown } from '../core/relic-state.ts'
 import type { Costume } from '../core/wardrobe.ts'
 
-export const art = { walk, actions, moonWalk, moonActions, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, depthsArt,
+export const art = { walk, actions, moonWalk, moonActions, mioAttack, moonAttack, mioDialogue, moonDialogue, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, depthsArt,
   craftArt, trapArt, spireArt, abyssArt, endlessArt, silentArt, trialLoot, lunarArt, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities }
 export const atlasSizes = {
   walk: [4, 4], actions: [4, 2], moonWalk: [4, 4], moonActions: [4, 2], foes: [5, 2], shopFoes: [2, 1], bossArt: [2, 1],
+  mioAttack: [8, 3], moonAttack: [8, 3], mioDialogue: [4, 2], moonDialogue: [4, 2],
   tideFoes: [2, 1], tideLoot: [3, 1], sanctumArt: [4, 1], depthsArt: [4, 1], special: [2, 1], dungeonTiles: [2, 1], loot: [8, 3], supplies: [4, 4],
   craftArt: [2, 1], trapArt: [4, 1],
   spireArt: [2, 1], abyssArt: [2, 1], endlessArt: [2, 1], silentArt: [2, 1], trialLoot: [2, 1], lunarArt: [3, 2],
@@ -48,6 +53,8 @@ export const atlasSizes = {
 export type Atlas = keyof typeof atlasSizes
 export const walkAtlas = (costume?: Costume) => costume === 'moon' ? 'moonWalk' : 'walk'
 export const actionsAtlas = (costume?: Costume) => costume === 'moon' ? 'moonActions' : 'actions'
+export const attackAtlas = (costume?: Costume) => costume === 'moon' ? 'moonAttack' : 'mioAttack'
+export const dialogueAtlas = (costume?: Costume) => costume === 'moon' ? 'moonDialogue' : 'mioDialogue'
 export function icon(atlas: Atlas, frame: number) {
   const [cols, rows] = atlasSizes[atlas]
   const x = (frame % cols) / (cols - 1) * 100

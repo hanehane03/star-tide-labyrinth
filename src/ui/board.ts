@@ -1,10 +1,12 @@
 import Phaser from 'phaser'
 import { enemies, finalFloor, statusNames, traps, type Status } from '../content/content.ts'
 import type { Action, Point, Run } from '../core/model.ts'
-import { distance, index, inside, same, walkable } from '../world/grid.ts'
-import { actionsAtlas, art, itemFrame, walkAtlas, type Atlas } from './art.ts'
+import { directions, distance, index, inside, same, walkable } from '../world/grid.ts'
+import { actionsAtlas, art, attackAtlas, itemFrame, walkAtlas, type Atlas } from './art.ts'
 import type { CombatPlayback } from './combat-playback.ts'
 import { CombatScene } from './combat-scene.ts'
+import { attackFrame, mioAttackDuration, strikeDirection } from './attack-motion.ts'
+import { drawSlash } from './slash.ts'
 import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { dungeonLayout } from '../content/dungeon-layouts.ts'
@@ -31,6 +33,8 @@ class DungeonScene extends Phaser.Scene {
   private motion?: Phaser.Time.TimerEvent
   private playerSprite?: Phaser.GameObjects.Image
   private combatScene?: CombatScene
+  private emptySwing?: { graphics: Phaser.GameObjects.Graphics; start: number; origin: Point; direction: Point
+    reduced: boolean; facing: number; atlas: Atlas; walk: Atlas }
 
   constructor(private readonly select: Input, private readonly stops: () => void, private readonly locked: () => boolean) { super('dungeon') }
 
@@ -39,6 +43,9 @@ class DungeonScene extends Phaser.Scene {
       'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'spireArt', 'abyssArt', 'endlessArt', 'silentArt', 'trialLoot', 'lunarArt',
       'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
+    }
+    for (const key of ['mioAttack', 'moonAttack'] as const) {
+      this.load.spritesheet(key, art[key], { frameWidth: 40, frameHeight: 40 })
     }
   }
 
@@ -77,6 +84,20 @@ class DungeonScene extends Phaser.Scene {
   }
 
   update() {
+    const swing = this.emptySwing
+    if (swing) {
+      const age = performance.now() - swing.start
+      if (age >= mioAttackDuration) {
+        this.playerSprite?.setPosition(swing.origin.x, swing.origin.y).setTexture(swing.walk, swing.facing * 2)
+        swing.graphics.destroy()
+        this.emptySwing = undefined
+      } else {
+        const distance = swing.reduced ? 0 : 8 * Math.sin(Math.PI * age / mioAttackDuration)
+        this.playerSprite?.setPosition(swing.origin.x + swing.direction.x * distance, swing.origin.y + swing.direction.y * distance)
+          .setTexture(swing.atlas, attackFrame(swing.facing, age, swing.reduced))
+        drawSlash(swing.graphics.clear(), swing.origin, swing.direction, age, 0x9aefda, swing.reduced)
+      }
+    }
     if (!this.combatScene || !this.cursor?.combat) return
     const now = performance.now()
     this.combatScene.draw(now)
@@ -90,6 +111,7 @@ class DungeonScene extends Phaser.Scene {
     this.motion?.remove()
     this.layer.removeAll(true)
     this.combatScene = undefined
+    this.emptySwing = undefined
     this.playerSprite = undefined
     const distantTrap = combat?.traps.find(event => event.player && traps[event.id].effect === 'warp' && distance(event.at, player) > 4)
     const focus = distantTrap?.at ?? player
@@ -174,12 +196,16 @@ class DungeonScene extends Phaser.Scene {
     this.layer.add(lamp)
     const frame = player.facing * 2
     const ritual = action === 'appraise' || action === 'cleanse'
-    const pose = player.statuses.sleep ? 4 : !combat && (action === 'attack' || action === 'shot' || action === 'throw') ? 0
+    const strike = !combat && !player.statuses.sleep && action === 'attack'
+    const reduced = strike && matchMedia('(prefers-reduced-motion: reduce)').matches
+    const pose = player.statuses.sleep ? 4
       : action === 'use' || ritual ? 2 : action === 'pick' || action === 'open' ? 3 : undefined
-    const step = action === 'move' && pose === undefined
+    const step = pose === undefined && (action === 'move' || action === 'shot' || action === 'throw')
     const walk = walkAtlas(costume)
     const poses = actionsAtlas(costume)
-    this.playerSprite = pose !== undefined ? paint(player, poses, pose) : paint(player, walk, step ? frame + 1 : frame)
+    const attacks = attackAtlas(costume)
+    this.playerSprite = strike ? paint(player, attacks, attackFrame(player.facing, 0, reduced))
+      : pose !== undefined ? paint(player, poses, pose) : paint(player, walk, step ? frame + 1 : frame)
     this.layer.add(overlay)
     const conditions = (['sleep', 'poison', 'confuse', 'slow', 'haste', 'regen'] as const satisfies readonly Status[])
       .filter(id => (player.statuses[id] ?? 0) > 0)
@@ -196,14 +222,23 @@ class DungeonScene extends Phaser.Scene {
       this.layer.add(ring)
       this.tweens.add({ targets: ring, alpha: 0, scale: 1.6, duration: 220, onComplete: () => ring.destroy() })
     }
+    const heading = directions[player.facing] ?? directions[0]
+    const emptyAttack = action === 'attack' && !combat?.beats.some(({ event }) => event.melee && event.attacker?.kind === 'mio')
+    const direction = emptyAttack ? strikeDirection({ x: 0, y: 0 }, heading) : undefined
     if (combat) {
       fighters.set('mio', this.playerSprite)
-      this.combatScene = new CombatScene(combat, this.layer, fighters, p => ({ x: xAt(p), y: yAt(p) }), WIDTH, HEIGHT, poses,
+      this.combatScene = new CombatScene(combat, this.layer, fighters, p => ({ x: xAt(p), y: yAt(p) }), WIDTH, HEIGHT, attacks,
         p => xAt(p) > 0 && xAt(p) < WIDTH && yAt(p) > 0 && yAt(p) < HEIGHT &&
-          inside(floor, p) && (visible(p) || distance(player, p) <= 1))
+          inside(floor, p) && (visible(p) || distance(player, p) <= 1),
+        direction ? { at: player, direction, facing: player.facing } : undefined)
       this.combatScene.draw(performance.now())
-    } else if (!player.statuses.sleep && (step || pose !== undefined)) {
-      this.motion = this.time.delayedCall(155, () => this.playerSprite?.setTexture(walk, frame))
+    } else if (!player.statuses.sleep && (step || pose !== undefined || strike)) {
+      if (strike && direction) {
+        const graphics = this.add.graphics()
+        this.layer.add(graphics)
+        this.emptySwing = { graphics, start: performance.now(), origin: { x: xAt(player), y: yAt(player) },
+          direction, reduced, facing: player.facing, atlas: attacks, walk }
+      } else this.motion = this.time.delayedCall(155, () => this.playerSprite?.setTexture(walk, frame))
     }
   }
 }

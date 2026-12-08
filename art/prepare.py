@@ -39,10 +39,41 @@ def sheet(name, frames, cols):
     atlas.save(ASSETS / f"{name}.webp", lossless=True)
 
 
+def attack_sheet(costume):
+    # Each column is a heading, each row is ready, strike or recovery.
+    east = list(split(load(f"mio{costume}-attack-east"), 4, 3))
+    west = list(split(load(f"mio{costume}-attack-west"), 4, 3))
+    frames = []
+    for row in range(3):
+        for tiles in (east, west):
+            for column in range(4):
+                tile = tiles[row * 4 + column]
+                alpha = tile.getchannel("A").point(lambda value: 255 if value >= 170 else 0)
+                tile.putalpha(alpha)
+                left, top, right, bottom = alpha.getbbox()
+                ready = tiles[column].getchannel("A").point(lambda value: 255 if value >= 170 else 0).getbbox()
+                anchor = (ready[0] + ready[2]) / 2
+                scale = 29 / (ready[3] - ready[1])
+                tile = tile.crop((left, top, right, bottom)).resize((
+                    round((right - left) * scale), round((bottom - top) * scale)
+                ), Image.Resampling.NEAREST)
+                frame = Image.new("RGBA", (40, 40))
+                x, y = 20 + round((left - anchor) * scale), 35 - tile.height
+                if x < 0 or y < 0 or x + tile.width > 40:
+                    raise ValueError(f"攻撃セルの外にはみ出した {costume}, {row}, {column}")
+                frame.paste(tile, (x, y))
+                frames.append(frame)
+    sheet(f"mio{costume}-attack", frames, 8)
+    sheet(f"mio{costume}-dialogue",
+          [sprite(tile, 46, 48, 170, size=48) for tile in split(load(f"mio{costume}-dialogue"), 4, 2)], 4)
+
+
 sheet("mio-walk", [sprite(tile, 30, 31) for tile in split(load("mio"), 4, 4)], 4)
 sheet("mio-actions", [sprite(tile, 30, 31) for tile in split(load("actions"), 4, 2)], 4)
 sheet("mio-moon-walk", [sprite(tile, 30, 31) for tile in split(load("moon-walk"), 4, 4)], 4)
 sheet("mio-moon-actions", [sprite(tile, 30, 31) for tile in split(load("moon-actions"), 4, 2)], 4)
+attack_sheet("")
+attack_sheet("-moon")
 sheet("enemies", [sprite(tile, 29, 30) for tile in split(load("enemies"), 5, 2)], 5)
 sheet("shop-foes", [sprite(load(name), 29, 30) for name in ("merchant", "pursuer")], 2)
 sheet("boss", [sprite(load("astral-warden"), 30, 31, 170), sprite(load("orbit-shard"), 26, 29)], 2)
