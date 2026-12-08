@@ -91,7 +91,8 @@ const shopSlots = slots.filter(slot => slot !== 'bag')
 const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'harbor' : 'title'
 const syncMusic = () => {
   const run = profile.run
-  sound.sync(previewMusic ?? (run && sealClosed(run) ? 'boss' : run?.dungeon.music ?? screen()), profile.settings)
+  const bossMusic = run?.floor.boss?.id === 'lunar-oracle' ? 'lunar-boss' : 'boss'
+  sound.sync(previewMusic ?? (run && sealClosed(run) ? bossMusic : run?.dungeon.music ?? screen()), profile.settings)
 }
 function endAudition() {
   if (!previewMusic) return
@@ -412,7 +413,7 @@ function updateRun(run: Run) {
   const restore = !floor.special?.spent && same(floor.start, p) && (floor.special?.id === 'spring' || floor.special?.id === 'rest')
     ? button(floor.special.id === 'spring' ? '星力を補う' : '休息する', 'attune', 'context-button',
       floor.special.id === 'spring' ? p.stars >= p.maxStars : p.hp >= p.maxHp) : ''
-  const passage = exit ? button(seal ? '守護者を倒すと開く' : final ? '踏破する' : '階段を降りる', 'stairs', 'context-button passage-button', seal)
+  const passage = exit ? button(seal ? 'ボスを倒すと開く' : final ? '踏破する' : '階段を降りる', 'stairs', 'context-button passage-button', seal)
     : gate ? button('帰還する', 'gate', 'context-button passage-button') : ''
   if (sleeping) {
     context.innerHTML = `<div class="sleep-count" role="status"><span>ミオは睡眠中</span><strong>残り ${sleep} ターン</strong></div>

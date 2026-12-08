@@ -36,7 +36,7 @@ class DungeonScene extends Phaser.Scene {
 
   preload() {
     for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'bossArt', 'tideFoes', 'tideLoot',
-      'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'spireArt', 'abyssArt', 'endlessArt', 'silentArt', 'trialLoot',
+      'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'spireArt', 'abyssArt', 'endlessArt', 'silentArt', 'trialLoot', 'lunarArt',
       'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }

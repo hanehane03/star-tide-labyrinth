@@ -33,6 +33,7 @@ const enemyAbilities: Record<NonNullable<EnemyDef['trait']>, string> = {
   support: '同じ部屋の傷ついた仲間を回復する',
   ranged: '一直線に飛び針を放つ',
   weft: '浅瀬で被ダメージを抑え、ときどき2回行動する',
+  'mirror-shell': '眠りや混乱中を除き、星弾のダメージを半減する',
 }
 
 function floorRanges(floors: number[]) {

@@ -12,6 +12,7 @@ const layouts: Record<string, Layout> = {
   'void-abyss': { columns: 4, rows: 3, dx: 9, dy: 8, width: 37, height: 26, terrainAtlas: 'abyssArt' },
   'endless-corridor': { columns: 4, rows: 3, dx: 9, dy: 8, width: 37, height: 27, terrainAtlas: 'endlessArt' },
   'silent-sanctum': { columns: 3, rows: 3, dx: 10, dy: 8, width: 30, height: 25, terrainAtlas: 'silentArt' },
+  'lunar-altar': { columns: 3, rows: 3, dx: 9, dy: 7, width: 29, height: 23, terrainAtlas: 'silentArt' },
 }
 
 export const dungeonLayout = (id: string): Layout => layouts[id] ?? old

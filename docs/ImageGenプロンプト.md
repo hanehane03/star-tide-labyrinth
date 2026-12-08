@@ -258,3 +258,29 @@ One square transparent RPG resonance-discovery sigil for Star Tide Labyrinth. Us
 `silent-pearl.png`
 
 > A single isolated alpha transparent pixel art relic icon '無音の真珠' for original Japanese star tide game, pearl in a triangular half-open matte jade shell, iridescent pale gray and cyan with a tiny magenta band on lip. Readable at 26px, crisp hand-placed square pixel clusters, top-down oblique lighting from top-left, simple centered composition with empty margins, alpha transparent, no text, no UI floor or shadow.
+
+## 月映の祭壇 第3弾（v0.8.7）
+
++`lunar-oracle.png`
+
+> Original isolated alpha transparent pixel art boss sprite for Japanese star-tide RPG, '月映の神託者'. An ethereal floating navy and icy blue silver mirror manta, crescent-wing silhouette with soft teal jewelry facets, one thin broken lunar disk halo and three small trailing star drops. No person or existing franchise. Crisp hard-edge hand-pixelated square clusters, oblique top-down slightly frontal view, strongly recognizable at game sprite 42px. Centered with large alpha margins, no floor or cast shadow, no text.
+
+`lunar-lens.png`
+
+> One isolated alpha transparent original 26px pixel art relic icon, '月映の硝子'. A half moon-shaped reflective icy mirror held by a thin midnight blue crescent frame and one small dangling round turquoise bead, restrained pink reflection. Strong clean silhouette, opaque crisp square clusters, oblique top-down 2D tile-world style, top-left lighting, centered wide alpha padding no floor shadow or text.
+
+`glint-guard.png`
+
+> One sprite for a Japanese original retro star-tide fantasy 2D dungeon, '月縁の衛士': a small squat soot-blue lunar ceramic gargoyle in a shell helmet and bearing a pale curved polished crescent shield, narrow pink eye under helmet, strongly legible simple silhouette at 32px. Same top-down oblique mini-RPG view, opaque chunky square pixels with hard clean lines, centered, alpha transparent, no floor shadow, no frames or words.
+
+`dawn-tonic.png`
+
+> A single isolated alpha transparent crisp square pixel artifact icon for Japanese star-tide dungeon game. '夜明けの小瓶', a stout rounded clear lilac glass vial with a compact wide gold neck and warm rose-gold medicine inside, one white sunrise shaped highlight. 26px inventory target, bold opaque square pixel cluster silhouette, oblique top-down with upper left light, centered wide alpha background, no floor, no text.
+
+`star-net.png`
+
+> One isolated alpha transparent collectible pixel art inventory sprite of a rectangular midnight teal travel sack, '星網の鞄', canvas body wrapped in diagonal silver diamond stitches and fastened by a rust red padded loop handle. The silhouette is trapezoid rather than round. Crisp opaque hand-pixelated clusters, oblique top-down compact game view, readable 26px, centered empty margin, no shadow, no labels or background.
+
+`night-silk.png`
+
+> One original alpha transparent 26px pixel art fantasy collectible relic icon '夜渡りの耳飾り'. A dangling pendant with crossed silver feather blade and a rolled pale plum silk ribbon, point of starlight cyan at both ends, vibrant distinct shape. Opaque chunky hand-pixelated squares, top-left top-down oblique game lighting, centered alpha margins, no cast shadow or floor, no lettering.

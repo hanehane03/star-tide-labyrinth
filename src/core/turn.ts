@@ -127,8 +127,8 @@ function kill(run: Run, enemy: Enemy, turn: TurnEffects): void {
     encounter.defeated = true
     delete encounter.attack
     run.floor.ground.push({ x: enemy.x, y: enemy.y, item: item(++run.serial, bosses[encounter.id].reward) })
-    say(run, '星環が砕けた。固有遺物が落ち、奥の星門が開いた。')
-  } else if (def.atlas !== 'bossArt' && roll(run, 100) < enemyDropChance(def, turn.tuning, passives.has('loot'))) {
+    say(run, '固有遺物が落ち、奥の星門が開いた。')
+  } else if (!Object.hasOwn(bosses, def.id) && roll(run, 100) < enemyDropChance(def, turn.tuning, passives.has('loot'))) {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, item: markFoundRelic(run, item(++run.serial, def.drop)) })
   }
 }
@@ -345,6 +345,10 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
   const p = run.player
   switch (effect.type) {
     case 'heal': heal(run, effect.power); return true
+    case 'dawn-heal':
+      heal(run, p.statuses.poison || p.statuses.confuse || p.statuses.slow ? effect.power * 2 : effect.power)
+      delete p.statuses.poison
+      return true
     case 'food':
     case 'feast':
       if (effect.type === 'feast') p.maxStars += 10
@@ -641,7 +645,10 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
         const modifiers = equippedResonances(p.inventory, p.gear, run)
         const bonus = modifiers.reduce((total, { effect }) =>
           total + (effect.kind === 'long-shot' && distance(p, enemy) >= effect.distance ? effect.damage : 0), 0)
-        hurtEnemy(run, enemy, def.effect.power + (stats(p).passives.has('focus') ? 4 : 0) + bonus, turn, { attacker: fighter(p) })
+        const power = def.effect.power + (stats(p).passives.has('focus') ? 4 : 0) + bonus
+        const shielded = enemies[enemy.id].trait === 'mirror-shell' && !enemy.statuses.sleep && !enemy.statuses.confuse
+        if (shielded) say(run, '月鏡の盾が星弾を逸らした。')
+        hurtEnemy(run, enemy, shielded ? Math.max(1, Math.floor(power / 2)) : power, turn, { attacker: fighter(p) })
         if (def.effect.status && enemy.hp > 0) grant(run, enemy, def.effect.status, 5, turn)
         if (enemy.hp > 0) for (const { effect } of modifiers) {
           if (effect.kind === 'shot-slow' && turn.number % effect.every === 0) grant(run, enemy, 'slow', effect.turns, turn)
@@ -652,7 +659,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       if (!enemy || roll(run, 100) >= 92) {
         floor.ground.push({ ...point, item: held })
         say(run, relicName(run, held) + 'が床に落ちた。')
-      } else if (def.kind === 'supply' && def.effect.type === 'heal') {
+      } else if (def.kind === 'supply' && (def.effect.type === 'heal' || def.effect.type === 'dawn-heal')) {
         if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, def.effect.power, turn, { attacker: fighter(p) })
         else {
           enemy.hp = Math.min(enemies[enemy.id].hp, enemy.hp + def.effect.power)
@@ -701,9 +708,19 @@ function bossTurn(run: Run, enemy: Enemy, close: boolean, turn: TurnEffects): bo
   if (run.floorTurn >= encounter.ready) {
     const move = rule.pattern[enemy.hp > def.hp * rule.hpThreshold ? 0 : 1]
     const spec = bossMoves[move]
-    encounter.attack = { move, center: { x: p.x, y: p.y }, due: run.floorTurn + spec.warningTurns }
+    const center = move === 'ring' ? enemy : p
+    encounter.attack = { move, center: { x: center.x, y: center.y }, due: run.floorTurn + spec.warningTurns }
     say(run, `${def.name}が${spec.name}を溜めている。光る床から離れよう。`)
     return true
+  }
+  if (distance(enemy, p) <= rule.retreatRange && !enemy.statuses.slow) {
+    const away = directions.map(dir => add(enemy, dir)).filter(at => !same(at, p) &&
+      canStep(run.floor, enemy, at) && vacant(run.floor, at) && distance(at, p) > distance(enemy, p))
+    if (away.length) {
+      Object.assign(enemy, away[0])
+      trigger(run, enemy, turn)
+      return true
+    }
   }
   return !close
 }

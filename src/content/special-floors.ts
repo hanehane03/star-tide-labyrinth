@@ -9,6 +9,7 @@ export const specialFloors = {
   erosion: { name: '侵蝕の淀み', hint: '侵蝕した遺物が混じる。浄潮の星符を探そう。', tint: 0xb2a1c6 },
   tidepool: { name: '潮溜まりの回廊', hint: '浅瀬が広がる。灯塩を使うと乾いた足場が増える。', tint: 0x88c4d5 },
   mimics: { name: '偽宝の庭', hint: '宝箱に見えるものが動く。星弾を構えて進もう。', tint: 0xd5bd8e },
+  armory: { name: '月弾の保管庫', hint: '異なる星弾が備蓄されている。敵に合わせて使い分けよう。', tint: 0xb2bfd9 },
 } as const
 
 export type SpecialFloorId = keyof typeof specialFloors

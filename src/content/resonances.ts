@@ -30,6 +30,8 @@ export const resonances: readonly Resonance[] = [
   { id: 'sewing-angle', name: '錨星の糸', relics: ['forge-spindle', 'goggles'], effect: { kind: 'shot-slow', every: 3, turns: 3 } },
   { id: 'far-wing', name: '帰り波の翼', relics: ['wing', 'forge-mariner'], effect: { kind: 'on-warp', hp: 5 } },
   { id: 'shore-mist', name: '澄んだ岸辺', relics: ['undertow-sigil', 'orb', 'bell'], effect: { kind: 'food-cure' } },
+  { id: 'lunar-prism', name: '月面の星路', relics: ['lunar-lens', 'lens', 'orbit-shard'], effect: { kind: 'long-shot', distance: 6, damage: 5 } },
+  { id: 'woven-mist', name: '夜霧の糸', relics: ['night-silk', 'lunar-lens'], effect: { kind: 'shot-slow', every: 2, turns: 2 } },
 ]
 
 export function describeResonance({ effect }: Resonance) {

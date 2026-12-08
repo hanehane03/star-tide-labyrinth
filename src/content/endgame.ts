@@ -25,3 +25,9 @@ export const silentSanctum = {
 } as const satisfies Dungeon
 
 export const endlessRules = { returnEvery: 10, milestone: 20, reward: 'endless-glass' } as const
+
+export const lunarAltar = {
+  id: 'lunar-altar', name: '月映の祭壇', floors: 6, carry: true, identified: true, identification: 'all',
+  boss: true, bossId: 'lunar-oracle', unlockAfter: 'silent-sanctum', music: 'silent',
+  specialFloors: ['treasure', 'spring', 'armory'],
+} as const satisfies Dungeon

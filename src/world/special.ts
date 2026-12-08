@@ -48,6 +48,12 @@ function setSpecial(run: Generation, floor: Floor, id: SpecialFloorId, random: {
       const at = candidates.splice(roll(random, candidates.length), 1)[0]
       floor.enemies.push(spawnEnemy(run, at, 'mimic'))
     }
+  } else if (id === 'armory') {
+    const reserve = places.slice().sort((a, b) => distance(a, floor.start) - distance(b, floor.start))
+    for (const shot of ['bolt', 'frost', 'fog']) {
+      const at = reserve.shift()
+      if (at) floor.ground.push({ ...at, item: item(++run.serial, shot) })
+    }
   }
   floor.special = { id }
 }

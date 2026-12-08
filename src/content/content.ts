@@ -1,7 +1,7 @@
 import type { SpecialFloorId } from './special-floors.ts'
 import type { BossId } from './bosses.ts'
 import { drownedSanctum, undertowSigil } from './sanctum.ts'
-import { endlessCorridor, primordialSpire, silentSanctum, voidAbyss } from './endgame.ts'
+import { endlessCorridor, lunarAltar, primordialSpire, silentSanctum, voidAbyss } from './endgame.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
 export const statusNames: Record<Status, string> = {
@@ -11,7 +11,7 @@ export const statusNames: Record<Status, string> = {
 export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect' | 'antidote'
   | 'lucid' | 'hurl' | 'mender' | 'haste' | 'loot' | 'focus' | 'trapward' | 'first' | 'sever' | 'deflect' | 'wade'
 export type Effect =
-  | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard' | 'dry'; power: number }
+  | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard' | 'dry' | 'dawn-heal'; power: number }
   | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
   | { type: 'cure' | 'return' | 'upgrade' | 'reveal' | 'fuse' | 'expand' | 'appraise' | 'cleanse' }
   | { type: 'shot'; power: number; status?: Status }
@@ -29,10 +29,10 @@ export const abilityNames: Record<Ability, string> = {
 type Loot = { id: string; name: string; art: number; min: number; weight: number; onlyIn?: string }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
-  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt' | 'craftArt' | 'trialLoot'
+  sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt' | 'craftArt' | 'trialLoot' | 'lunarArt'
 }
-export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' }
-export type Bag = Loot & { kind: 'bag'; capacity: number; floatLimit?: number; atlas?: 'depthsArt' }
+export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' | 'lunarArt' }
+export type Bag = Loot & { kind: 'bag'; capacity: number; floatLimit?: number; atlas?: 'depthsArt' | 'lunarArt' }
 export type ItemDef = Relic | Supply | Bag
 export const rarities = ['一般', '良質', '希少', '極稀', '伝説', '幻']
 
@@ -77,6 +77,10 @@ export const relics = [
     { type: 'warp', power: 0 }, 0, 3), atlas: 'trialLoot', onlyIn: endlessCorridor.id },
   { ...relic('silent-pearl', '無音の真珠', 1, 9, 3, [1, 2], 'antidote', '静かな祈りを泡に封じた真珠。割れると傷を少しずつ癒やす。',
     { type: 'status', status: 'regen', power: 7, target: 'self' }, 3, 2), atlas: 'trialLoot', onlyIn: silentSanctum.id },
+  { ...relic('lunar-lens', '月映の硝子', 1, 6, 4, [1, 3], 'reflect', '月明かりを記憶した硝子。砕けても周囲に夜が残る。',
+    { type: 'status', status: 'confuse', power: 5, target: 'area' }, 0, 3), atlas: 'lunarArt', onlyIn: lunarAltar.id },
+  { ...relic('night-silk', '夜渡りの耳飾り', 5, 1, 3, [2, 0], 'hurl', '羽根と航針を編んだ耳飾り。夜でも足取りが軽くなる。',
+    { type: 'status', status: 'haste', power: 4, target: 'self' }, 0, 3), atlas: 'lunarArt' },
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -107,6 +111,8 @@ export const supplies = [
   { ...supply('calm-sand', '歩調の星砂', 2, 3, 5, '周囲3マスの見えている敵を4ターン鈍足にする。', { type: 'status', status: 'slow', power: 4, target: 'area' }), atlas: 'tideLoot' },
   { ...supply('flare-salt', '潮照らしの灯塩', 3, 12, 4, '周囲2マスの浅瀬を乾かす。乾かせる場所で使用。', { type: 'dry', power: 2 }),
     atlas: 'depthsArt', onlyIn: drownedSanctum.id },
+  { ...supply('dawn-tonic', '夜明けの小瓶', 3, 2, 9, '通常HP8回復。毒・混乱・鈍足中はHP16回復し、毒を解除。', { type: 'dawn-heal', power: 8 }),
+    atlas: 'lunarArt', onlyIn: lunarAltar.id },
 ] satisfies Supply[]
 
 export const bags = [
@@ -115,6 +121,7 @@ export const bags = [
   { id: 'trunk', name: '月箱の背嚢', art: 20, min: 6, weight: 2, capacity: 30, kind: 'bag' },
   { id: 'float-sling', name: '浮標の星嚢', art: 2, min: 5, weight: 4, capacity: 22, floatLimit: 12,
     kind: 'bag', atlas: 'depthsArt', onlyIn: drownedSanctum.id },
+  { id: 'star-net', name: '星網の鞄', art: 4, min: 4, weight: 3, capacity: 27, kind: 'bag', atlas: 'lunarArt', onlyIn: lunarAltar.id },
 ] satisfies Bag[]
 export const items: Record<string, ItemDef> = Object.fromEntries([...relics, ...supplies, ...bags].map(def => [def.id, def]))
 
@@ -127,14 +134,15 @@ export const forgeRecipes = [
   { pair: ['lantern', 'lens'], result: 'dream-beacon' },
   { pair: ['wake-needle', 'flint'], result: 'forge-spindle' },
   { pair: ['compass', 'mirror'], result: 'forge-mariner' },
+  { pair: ['wing', 'forge-mariner'], result: 'night-silk' },
 ] as const
 export const relicRules = {
   erosionDepth: 2, erosionChance: 5, workshopCleanse: 2, partialDivisor: 2,
   appraisal: 'appraisal', purification: 'purification',
 } as const
 
-type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock' | 'support' | 'ranged' | 'weft'
-export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' | 'bossArt' | 'tideFoes' | 'depthsArt' }
+type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock' | 'support' | 'ranged' | 'weft' | 'mirror-shell'
+export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' | 'bossArt' | 'tideFoes' | 'depthsArt' | 'lunarArt' }
 export const tideEnemyRules = {
   support: { every: 3, reach: 3, heal: 5, weakness: 4 },
   ranged: { every: 2, reach: 4, ward: 4 },
@@ -158,6 +166,8 @@ export const enemyList = [
   { id: 'weft-matron', name: '波織りの古クラゲ', art: 0, min: 18, weight: 2, hp: 26, attack: 9, defense: 2, xp: 24, trait: 'weft',
     drop: 'undertide-comb', hint: '浅瀬で傷を軽減し、時々2回動く。鈍足にするか、乾いた足場へ誘い出そう。',
     atlas: 'depthsArt', onlyIn: drownedSanctum.id },
+  { id: 'glint-guard', name: '月縁の衛士', art: 2, min: 2, weight: 19, hp: 16, attack: 5, defense: 2, xp: 13, trait: 'mirror-shell',
+    drop: 'dawn-tonic', hint: '月鏡の盾で星弾を逸らす。近接、睡眠、投擲で隙を作ろう。', atlas: 'lunarArt', onlyIn: lunarAltar.id },
 ] satisfies EnemyDef[]
 const shopEnemies: EnemyDef[] = [
   { id: 'shopkeeper', name: '灯商い', art: 0, min: 3, weight: 0, hp: 32, attack: 10, defense: 4, xp: 35, drop: 'purification',
@@ -168,6 +178,8 @@ const shopEnemies: EnemyDef[] = [
 const bossEnemies: EnemyDef[] = [
   { id: 'astral-warden', name: '星環の守護者', art: 0, min: 1, weight: 0, hp: 34, attack: 6, defense: 1, xp: 16,
     drop: 'orbit-shard', hint: 'HPが半分になると予告範囲が変わる。光る床から退き、眠りや星弾で間合いを作る。', atlas: 'bossArt' },
+  { id: 'lunar-oracle', name: '月映の神託者', art: 0, min: 6, weight: 0, hp: 42, attack: 7, defense: 2, xp: 25,
+    drop: 'lunar-lens', hint: '近づくと退き、十字光を放つ。HP半分以下では自分の周囲2マスに輪を作る。鈍足で退避を抑えられる。', atlas: 'lunarArt' },
 ]
 export const enemies: Record<string, EnemyDef> = Object.fromEntries([...enemyList, ...shopEnemies, ...bossEnemies].map(def => [def.id, def]))
 
@@ -221,7 +233,7 @@ export const astralSanctum: Dungeon = {
   bossId: 'astral-warden', unlockAfter: corridor.id,
 }
 export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze, astralSanctum, drownedSanctum,
-  primordialSpire, voidAbyss, endlessCorridor, silentSanctum]
+  primordialSpire, voidAbyss, endlessCorridor, silentSanctum, lunarAltar]
 export const dungeonDepthLimit = (dungeon: Dungeon) => dungeon.endless ? Number.MAX_SAFE_INTEGER : dungeon.floors
 export const finalFloor = (dungeon: Dungeon, depth: number) => !dungeon.endless && depth === dungeon.floors
 export const balance = {

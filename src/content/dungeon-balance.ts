@@ -118,6 +118,8 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
       loot: { supportDraws: 2, fixedSupplies: ['salve'], itemWeights: { salve: 26, tonic: 16, dew: 12 } },
       recovery: { hpEvery: 0 }, shards: { clear: 10, first: 6 } },
   },
+  'lunar-altar': { all: { enemies: { initial: 5, weights: { 'glint-guard': 22, wisp: 17 } },
+    loot: { itemWeights: { salve: 20, bolt: 13 } }, shards: { clear: 11, first: 7 } } },
 }
 
 function merge(base: FloorBalance, values?: FloorBalanceOverrides): FloorBalance {

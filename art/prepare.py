@@ -57,6 +57,9 @@ sheet("deep-traps", [sprite(load(name), 27, 29, 145) for name in ("trap-rust", "
 for terrain in ("spire-tiles", "abyss-tiles", "endless-tiles", "silent-tiles"):
     sheet(terrain, [tile.resize((32, 32), Image.Resampling.NEAREST) for tile in split(load(terrain), 2, 1)], 2)
 sheet("trial-loot", [sprite(load(name), 27, 29, 145) for name in ("endless-glass", "silent-pearl")], 2)
+sheet("lunar", [sprite(load(name), extent, 30, 150) for name, extent in (
+    ("lunar-oracle", 30), ("lunar-lens", 27), ("glint-guard", 29),
+    ("dawn-tonic", 26), ("star-net", 26), ("night-silk", 27))], 3)
 sheet("special", [sprite(load("secret-wall"), 28, 30), sprite(load("secret-relic"), 28, 29)], 2)
 sheet("dungeon-tiles", [tile.resize((32, 32), Image.Resampling.NEAREST) for tile in split(load("dungeon-tiles"), 2, 1)], 2)
 extra = list(split(load("extras"), 4, 1))

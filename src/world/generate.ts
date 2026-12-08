@@ -102,7 +102,7 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
     .map(def => ({ ...def, weight: lootWeight(def, tuning.loot) })).filter(def => def.weight > 0)
   const loot = available.filter(def => def.id !== 'aurora')
   const commonRelics = loot.filter(def => def.kind === 'relic')
-  const supplies = loot.filter(def => def.kind === 'supply' && ['heal', 'food', 'feast'].includes(def.effect.type))
+  const supplies = loot.filter(def => def.kind === 'supply' && ['heal', 'dawn-heal', 'food', 'feast'].includes(def.effect.type))
   const reserved = supplies.length ? Math.min(tuning.loot.draws, tuning.loot.supportDraws) : 0
   const treasure = available.filter(def => def.kind === 'relic')
   const drop = (id: string, random: { rng: number } = run) =>

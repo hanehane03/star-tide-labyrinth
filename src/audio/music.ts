@@ -35,7 +35,10 @@ const endless = [[98, 146.83, 293.66, 493.88], [110, 164.81, 329.63, 440],
 const silent = [[65.41, 98, 130.81, 220], [58.27, 87.31, 146.83, 196],
   [55, 82.41, 123.47, 185], [51.91, 77.78, 116.54, 174.61],
   [55, 82.41, 123.47, 196], [58.27, 87.31, 138.59, 207.65]]
-export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss' | DungeonMusic
+const lunar = [[82.41, 123.47, 220, 311.13, 415.3], [87.31, 130.81, 261.63, 349.23, 440],
+  [73.42, 110, 196, 293.66, 392], [69.3, 103.83, 207.65, 277.18, 369.99],
+  [82.41, 123.47, 196, 329.63, 440], [73.42, 110, 220, 293.66, 392]]
+export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss' | 'lunar-boss' | DungeonMusic
 export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   title: { name: '星潮航路', scene: 'タイトル' },
   harbor: { name: '星灯の港', scene: '拠点' },
@@ -46,8 +49,9 @@ export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   abyss: { name: '深淵の残響', scene: '虚空の深淵' },
   endless: { name: '遠ざかる足音', scene: '無限回廊' },
   silent: { name: '静星の祈り', scene: '静星の禁域' },
+  'lunar-boss': { name: '月鏡の神託', scene: '月映の神託者' },
 }
-const scores = { title, harbor, dungeon, boss, drowned, spire, abyss, endless, silent }
+const scores = { title, harbor, dungeon, boss, drowned, spire, abyss, endless, silent, 'lunar-boss': lunar }
 type TrapCue = `trap-${TrapDef['effect'] | 'missed' | 'blocked'}`
 type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | 'boss-warning' | TrapCue
 const cues: Record<Cue, number[]> = {
@@ -136,6 +140,11 @@ export class Soundtrack {
     if (!this.context || !this.music || document.hidden) return
     const score = scores[this.scene]
     const notes = score[this.bar++ % score.length]
+    if (this.scene === 'lunar-boss') {
+      this.note(this.music, notes[0], delay, 2.9, 0.034, 'triangle', 0.11)
+      notes.slice(1).forEach((note, index) => this.note(this.music!, note, delay + index * 0.5 + 0.18, 1.65, 0.024, 'sine', 0.085))
+      return
+    }
     if (this.scene === 'drowned' || this.scene === 'abyss' || this.scene === 'silent') {
       this.note(this.music, notes[0], delay, 4.0, 0.021, 'sine', 0.48)
       notes.slice(1).forEach((note, i) => this.note(this.music!, note, delay + i * 0.62 + 0.3, 1.9, 0.023, 'sine', 0.16))

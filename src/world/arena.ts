@@ -15,13 +15,27 @@ const arena = [
   '#.........#',
   '###########',
 ]
+const lunarArena = [
+  '###########',
+  '#.........#',
+  '#.........#',
+  '#.#.....#.#',
+  '#.........#',
+  '#.........#',
+  '#.........#',
+  '#..#...#..#',
+  '#.........#',
+  '#.........#',
+  '###########',
+]
 
 export function generateArena(run: Pick<Run, 'depth' | 'serial' | 'rng'>, bossId: BossId): Floor {
-  const width = arena[0].length
-  const height = arena.length
+  const map = bossId === 'lunar-oracle' ? lunarArena : arena
+  const width = map[0].length
+  const height = map.length
   const boss = spawnEnemy(run, { x: 5, y: 4 }, bossId)
   return {
-    width, height, tiles: arena.flatMap(row => Array.from(row, t => t === '#' ? 0 : 1)),
+    width, height, tiles: map.flatMap(row => Array.from(row, t => t === '#' ? 0 : 1)),
     rooms: [{ x: 1, y: 1, w: width - 2, h: height - 2 }],
     start: { x: 5, y: 8 }, exit: { x: 5, y: 1 },
     enemies: [boss], ground: [], traps: [], chests: [],
