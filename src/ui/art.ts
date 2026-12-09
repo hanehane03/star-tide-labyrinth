@@ -47,6 +47,9 @@ import foesVeil from '../assets/foes-veil.webp?url'
 import bossTide from '../assets/boss-tide.webp?url'
 import bossStars from '../assets/boss-stars.webp?url'
 import bossRewards from '../assets/boss-rewards.webp?url'
+import expeditionTools from '../assets/expedition-tools.webp?url'
+import expeditionBags from '../assets/expedition-bags.webp?url'
+import expeditionTraps from '../assets/expedition-traps.webp?url'
 import { items, type EnemyDef, type ItemDef } from '../content/content.ts'
 import type { Item, Run } from '../core/model.ts'
 import { isUnknown } from '../core/relic-state.ts'
@@ -55,7 +58,8 @@ import type { Costume } from '../core/wardrobe.ts'
 export const art = { walk, actions, moonWalk, moonActions, mioAttack, moonAttack, mioDialogue, moonDialogue, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, depthsArt,
   craftArt, trapArt, trialLoot, lunarArt, special, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities,
   corridorTerrain, corridorProps, corridorFoes, corridorItems, terrainTide, terrainDepth, terrainFar, terrainBeacons,
-  relicHunt, relicWard, relicTrail, foesTide, foesWeft, foesVeil, bossTide, bossStars, bossRewards }
+  relicHunt, relicWard, relicTrail, foesTide, foesWeft, foesVeil, bossTide, bossStars, bossRewards,
+  expeditionTools, expeditionBags, expeditionTraps }
 export const atlasSizes = {
   walk: [4, 4], actions: [4, 2], moonWalk: [4, 4], moonActions: [4, 2], foes: [5, 2], shopFoes: [2, 1], bossArt: [2, 1],
   mioAttack: [8, 3], moonAttack: [8, 3], mioDialogue: [4, 2], moonDialogue: [4, 2],
@@ -67,6 +71,7 @@ export const atlasSizes = {
   terrainTide: [5, 3], terrainDepth: [5, 3], terrainFar: [5, 3], terrainBeacons: [3, 3],
   relicHunt: [4, 3], relicWard: [4, 3], relicTrail: [4, 3],
   foesTide: [5, 3], foesWeft: [5, 3], foesVeil: [5, 3], bossTide: [5, 2], bossStars: [5, 2], bossRewards: [4, 1],
+  expeditionTools: [4, 3], expeditionBags: [5, 1], expeditionTraps: [4, 3],
 } as const
 export type Atlas = keyof typeof atlasSizes
 export const walkAtlas = (costume?: Costume) => costume === 'moon' ? 'moonWalk' : 'walk'

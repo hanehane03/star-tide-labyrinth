@@ -3,7 +3,7 @@ import { abilityNames, balance, corridor, dungeons, enemies, finalFloor, forgeRu
 import { slots, slotNames, type Action, type ForgeRequest, type Item, type Point, type Profile, type Run, type Slot, type TrapEvent } from './core/model.ts'
 import type { CombatEvent } from './core/combat.ts'
 import { canAccess, capacity, changeGear, newProfile, start, transfer, transferItems } from './core/profile.ts'
-import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
+import { applyAction, canShoveTarget, meleeTarget, pressure, stats } from './core/turn.ts'
 import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.ts'
 import { bound, isUnknown, knownErosion, relicName, revealRelic } from './core/relic-state.ts'
 import { activeResonances, recordResonances } from './core/resonance.ts'
@@ -27,7 +27,7 @@ import { facilities, facilityView, harborName, harborView, type Facility } from 
 import { HarborWalk } from './ui/harbor-walk.ts'
 import { archiveTabs, archiveView, type ArchiveTab } from './ui/archive.ts'
 import { catalogueItem } from './core/codex.ts'
-import { describeEffect } from './ui/effects.ts'
+import { describeBag, describeEffect } from './ui/effects.ts'
 import { chooseTitle, currentTitle, journalRules, recordAchievements } from './core/adventure.ts'
 import { monumentTabs, monumentView, type MonumentTab } from './ui/monument.ts'
 import { costumes, wear, type Costume } from './core/wardrobe.ts'
@@ -298,7 +298,9 @@ async function commit(
     if (action) flash = action
     if (db) storageStatus = 'オートセーブ'
     if (selected !== undefined && !profile.run?.floor.enemies.some(enemy => enemy.uid === selected)) selected = undefined
-    if (combat.length || trapEvents.length) present(combat, trapEvents, old, resolvedRun)
+    if (old && resolvedRun && old.depth !== resolvedRun.depth) {
+      for (const event of trapEvents.filter(event => event.player)) sound.playTrap(traps[event.id].effect, event.outcome)
+    } else if (combat.length || trapEvents.length) present(combat, trapEvents, old, resolvedRun)
     if (old && !profile.run) {
       harborEntered = true
       harborWalk.place(rooms['star-gate'].door)
@@ -786,7 +788,7 @@ function showItem(uid: number) {
     <dl><dt>発動</dt><dd>${describeEffect(def.effect)} ${value.upgrade === 0 ?
       fixed ? '消滅を伴う発動は侵蝕解除後に使えます。' : '発動すると消滅します。' :
       value.upgrade < 0 ? '強化値が負のため発動できません。' : '強化値を1消費。'}</dd></dl>`
-    : def.kind === 'supply' ? `<p>${def.label}</p>` : `<p>所持上限を ${def.capacity} 枠に拡張。${def.floatLimit ? `手荷物が${def.floatLimit}個以下なら浅瀬で星力を消費しない。` : ''}</p>`
+    : def.kind === 'supply' ? `<p>${def.label}</p>` : `<p>${describeBag(def)}</p>`
   const equip = (def.kind === 'relic' ? shopSlots : def.kind === 'bag' ? ['bag'] as const : []).map(key => {
     const previous = inventory().find(entry => entry.uid === gear[key])
     const oldDef = previous && items[previous.id]
@@ -1058,7 +1060,7 @@ function showVaultItem(uid: number) {
   const peers = def.kind === 'relic' ? [...carry, ...warehouse].filter(entry => entry.id === value.id && entry.uid !== uid)
     .sort((a, b) => b.upgrade - a.upgrade || a.uid - b.uid).slice(0, 24) : []
   const stats = def.kind === 'relic' ? `<p>${storageFamily(value)} · ${rarities[def.rarity]} · 攻撃 ${def.attack + value.upgrade} · 防御 ${def.defense + value.upgrade}</p>${relicSkills(value)}`
-    : def.kind === 'supply' ? `<p>${esc(def.label)}</p>` : `<p>所持上限 ${def.capacity}枠</p>`
+    : def.kind === 'supply' ? `<p>${esc(def.label)}</p>` : `<p>${describeBag(def)}</p>`
   modal(itemName(value), `<div class="item-detail">${visibleItemIcon(undefined, value)}<div>${stats}</div></div>
     <div class="button-row">${button(value.favorite ? 'お気に入り解除' : 'お気に入り登録', `vault-flag:favorite:${uid}`)}
       ${def.kind === 'relic' ? button(value.locked ? '保護解除' : '保護する', `vault-flag:locked:${uid}`) : ''}
@@ -1261,6 +1263,12 @@ function showUse(uid: number) {
         `<p class="muted">${appraise ? '未識別・未判定の遺物がありません。' : '侵蝕が判明した遺物がありません。'}</p>`}</div>`)
   } else if (effect.type === 'fuse' || effect.type === 'expand') {
     if (profile.run) beginForge(effect.type, uid)
+  } else if (effect.type === 'shove' && profile.run) {
+    const run = profile.run
+    const targets = run.floor.enemies.filter(enemy => canShoveTarget(run, enemy, effect.pull))
+    modal(effect.pull ? '引き寄せる敵' : '吹き飛ばす敵', `<div class="item-list">${targets.map(enemy =>
+      button(enemy.awake ? enemies[enemy.id].name : '宝箱', `use-target:${uid}:${enemy.uid}`, enemy.uid === selected ? 'primary' : '')
+    ).join('') || '<p class="muted">対象になる敵がいません。</p>'}</div>`)
   } else if (effect.type === 'upgrade') {
     const gear = currentGear()
     modal('どの装備を強化する？', `<div class="item-list">${shopSlots.map(key => {
@@ -1689,6 +1697,10 @@ async function command(raw: string) {
       return
     }
     case 'use-menu': showUse(uid); return
+    case 'use-target':
+      closeSheet()
+      if (!await perform({ type: 'use', uid, target: Number(extra) })) toast('敵を動かせる空きマスがありません。')
+      return
     case 'ritual-target': {
       const tool = inventory().find(entry => entry.uid === uid)
       const target = inventory().find(entry => entry.uid === Number(extra))

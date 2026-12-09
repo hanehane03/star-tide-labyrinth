@@ -4,7 +4,9 @@ import { test } from 'node:test'
 import { bags, balance, corridor, enemies, enemyList, items, relics, supplies, trapList } from '../src/content/content.ts'
 import type { Enemy, Point } from '../src/core/model.ts'
 import { capacity, changeGear, enterFloor, newProfile, start, transfer } from '../src/core/profile.ts'
-import { applyAction, meleeTarget, pressure, stats } from '../src/core/turn.ts'
+import { applyAction, canShoveTarget, meleeTarget, pressure, stats } from '../src/core/turn.ts'
+import { returnSlots } from '../src/core/relic-tactics.ts'
+import { decode, debugProfile } from '../src/save/store.ts'
 import type { CombatEvent } from '../src/core/combat.ts'
 import { item } from '../src/world/generate.ts'
 import { canStep, directions, index, route, safePath, same, sight, walkable } from '../src/world/grid.ts'
@@ -39,6 +41,74 @@ function skirmish() {
   sight(f, p)
   return { ...state, foe }
 }
+
+test('収納の薬効と複合消耗品は通常の装備・使用を通じて作用する', () => {
+  const { profile, run, p } = skirmish()
+  const bandage = item(++run.serial, 'moon-flask')
+  const bag = item(++run.serial, 'medicine-roll')
+  p.inventory.push(bandage, bag)
+  p.gear.bag = bag.uid
+  p.hp = 5
+  assert.ok(applyAction(profile, { type: 'use', uid: bandage.uid }))
+  assert.equal(p.hp, Math.min(p.maxHp, 5 + 12 + 4))
+  assert.equal(p.guard, 2)
+  assert.ok(!p.inventory.includes(bandage))
+
+  const wayfarer = item(++run.serial, 'wayfarer-case')
+  const drawstring = item(++run.serial, 'starlit-drawstring')
+  p.inventory.push(wayfarer, drawstring)
+  p.gear.bag = wayfarer.uid
+  const slotsWithBag = returnSlots(run)
+  p.gear.ability = drawstring.uid
+  assert.equal(returnSlots(run), slotsWithBag)
+  delete p.gear.bag
+  assert.equal(returnSlots(run), slotsWithBag)
+})
+
+test('押し引きは視認した有効な敵に作用し、着地した罠を1ターン内で発動する', () => {
+  const { profile, run, p, f, foe } = skirmish()
+  const enemy = foe(1, 0)
+  enemy.statuses.sleep = 3
+  f.traps.push({ id: 'binding-vine', x: p.x + 2, y: p.y, shown: false, debugChance: 100 })
+  const whistle = item(++run.serial, 'bone-whistle')
+  const magnet = item(++run.serial, 'tide-magnet')
+  p.inventory.push(whistle, magnet)
+  assert.ok(canShoveTarget(run, enemy))
+  assert.ok(applyAction(profile, { type: 'use', uid: whistle.uid, target: enemy.uid }))
+  assert.equal(enemy.x, p.x + 2)
+  assert.equal(f.traps[0].shown, true)
+  assert.ok(enemy.statuses.slow)
+  assert.equal(run.turn, 1)
+  assert.ok(!canShoveTarget(run, enemy))
+  assert.ok(canShoveTarget(run, enemy, true))
+  assert.ok(applyAction(profile, { type: 'use', uid: magnet.uid, target: enemy.uid }))
+  assert.equal(enemy.x, p.x + 1)
+  assert.equal(run.turn, 2)
+})
+
+test('落星の穴は持ち物と罠の履歴を保持し、次の階の0ターンから再開できる', () => {
+  const profile = debugProfile()
+  start(profile, 73, corridor, 8)
+  const run = profile.run!
+  const p = run.player
+  const floor = run.floor
+  const to = directions.map(dir => ({ x: p.x + dir.x, y: p.y + dir.y })).find(point => canStep(floor, p, point))!
+  floor.enemies = []
+  floor.chests = []
+  floor.traps = [{ id: 'hollow-well', ...to, shown: false, debugChance: 100 }]
+  p.inventory.push(item(++run.serial, 'wayfarer-case'))
+  p.gold = 38
+  const bag = p.inventory.map(value => value.uid)
+  assert.ok(applyAction(profile, { type: 'move', to }))
+  assert.equal(run.depth, 9)
+  assert.equal(run.turn, 1)
+  assert.equal(run.floorTurn, 0)
+  assert.equal(p.gold, 38)
+  assert.deepEqual(p.inventory.map(value => value.uid), bag)
+  const saved = decode(JSON.parse(JSON.stringify(profile)), true).run!
+  assert.equal(saved.depth, 9)
+  assert.equal(saved.trapHistory?.at(-1)?.id, 'hollow-well')
+})
 
 test('近接は隣接フォーカス、正面、他の隣接の順。遠い対象には移動も攻撃もしない', () => {
   const a = skirmish()
@@ -126,12 +196,12 @@ test('階段で道具を拾っても同じ階に留まり、進む操作は別�
 })
 
 test('全定義の個数・IDと敵ドロップが一致', () => {
-  assert.deepEqual([relics.length, supplies.length, enemyList.length, trapList.length, bags.length], [73, 22, 23, 9, 5])
-  assert.equal(Object.keys(items).length, 100)
+  assert.deepEqual([relics.length, supplies.length, enemyList.length, trapList.length, bags.length], [73, 34, 23, 20, 10])
+  assert.equal(Object.keys(items).length, 117)
   const foes = Object.values(enemies)
   assert.equal(foes.length, 31)
   for (const enemy of foes) assert.ok(items[enemy.drop], enemy.id)
-  assert.equal(new Set([...relics, ...supplies, ...bags, ...foes, ...trapList].map(def => def.id)).size, 140)
+  assert.equal(new Set([...relics, ...supplies, ...bags, ...foes, ...trapList].map(def => def.id)).size, 168)
 })
 
 test('固定seed96通り・960階層で全最終出口へ到達できる', () => {

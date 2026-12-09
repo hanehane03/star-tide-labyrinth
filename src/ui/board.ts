@@ -49,7 +49,8 @@ class DungeonScene extends Phaser.Scene {
       'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'trialLoot', 'lunarArt',
       'special', 'loot', 'supplies', 'forge', 'ritual', 'tiles',
       'corridorTerrain', 'corridorProps', 'corridorFoes', 'corridorItems', 'terrainTide', 'terrainDepth', 'terrainFar', 'terrainBeacons',
-      'relicHunt', 'relicWard', 'relicTrail', 'foesTide', 'foesWeft', 'foesVeil', 'bossRewards'] as const) {
+      'relicHunt', 'relicWard', 'relicTrail', 'foesTide', 'foesWeft', 'foesVeil', 'bossRewards',
+      'expeditionTools', 'expeditionBags', 'expeditionTraps'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
     for (const key of ['mioAttack', 'moonAttack'] as const) {

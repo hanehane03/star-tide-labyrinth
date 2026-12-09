@@ -145,7 +145,9 @@ export class CombatScene {
     if (age < 0 || age >= duration) return
     const progress = this.reduced ? 0 : age / duration
     const palette = { damage: 0xffad75, sleep: 0xbfa9ff, poison: 0xa8ec96, warp: 0x99ebff, drain: 0xe599d9,
-      rust: 0xe49a65, confuse: 0xeeb0ff, summon: 0xffd971, scatter: 0x92e8d4 }
+      rust: 0xe49a65, confuse: 0xeeb0ff, summon: 0xffd971, scatter: 0x92e8d4, slow: 0x83dd9b,
+      bounce: 0xffba80, quicken: 0xd2bdff, starlace: 0xaad9fa, erode: 0xe79ccd, 'coin-spill': 0xf5d687,
+      cloud: 0xb3e7a2, scald: 0xffaf72, exchange: 0xd2def9, wellspring: 0x88d9ec, pit: 0xe2c5af }
     for (const event of this.playback.traps) {
       const { x, y } = this.locate(event.at)
       if (x <= 0 || x >= this.width || y <= 0 || y >= this.height) continue

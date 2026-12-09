@@ -5,6 +5,7 @@ import { endlessCorridor, lunarAltar, primordialSpire, silentSanctum, voidAbyss 
 import { storageRules } from './storage.ts'
 import { expandedRelics } from './expanded-relics.ts'
 import { bossRewards, expandedBosses, expandedEnemies } from './expanded-foes.ts'
+import { expandedBags, expandedSupplies, expandedTraps } from './expanded-tools.ts'
 import type { RelicTactic } from './relic-tactics.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
@@ -14,11 +15,14 @@ export const statusNames: Record<Status, string> = {
 
 export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect' | 'antidote'
   | 'lucid' | 'hurl' | 'mender' | 'haste' | 'loot' | 'focus' | 'trapward' | 'first' | 'sever' | 'deflect' | 'wade'
-export type Effect =
+type SimpleEffect =
   | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard' | 'dry' | 'dawn-heal'; power: number }
+  | { type: 'reveal-local' | 'disarm'; power: number }
+  | { type: 'shove'; power: number; pull?: true }
   | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
   | { type: 'cure' | 'return' | 'upgrade' | 'reveal' | 'fuse' | 'expand' | 'appraise' | 'cleanse' | 'trace' }
-  | { type: 'shot'; power: number; status?: Status }
+  | { type: 'shot'; power: number; status?: Status; push?: number }
+export type Effect = SimpleEffect | { type: 'mix'; effects: readonly SimpleEffect[] }
 
 export const abilityNames: Record<Ability, string> = {
   keen: '会心率が上がる', shell: '静止時に防御上昇', scout: '近くの罠を発見', leech: '討伐でHP回復',
@@ -37,8 +41,9 @@ export type Relic = Loot & {
     | 'relicHunt' | 'relicWard' | 'relicTrail' | 'bossRewards'
   tactic?: RelicTactic
 }
-export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' | 'lunarArt' }
-export type Bag = Loot & { kind: 'bag'; capacity: number; floatLimit?: number; atlas?: 'depthsArt' | 'lunarArt' }
+export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' | 'lunarArt' | 'expeditionTools' }
+export type Bag = Loot & { kind: 'bag'; capacity: number; floatLimit?: number; atlas?: 'depthsArt' | 'lunarArt' | 'expeditionBags';
+  mealBonus?: number; salveBonus?: number; trapReduction?: number; anchor?: true; extraReturn?: true }
 export type ItemDef = Relic | Supply | Bag
 export const rarities = ['一般', '良質', '希少', '極稀', '伝説', '幻']
 
@@ -121,6 +126,7 @@ export const supplies = [
     atlas: 'depthsArt', onlyIn: drownedSanctum.id },
   { ...supply('dawn-tonic', '夜明けの小瓶', 3, 2, 9, '通常HP8回復。毒・混乱・鈍足中はHP16回復し、毒を解除。', { type: 'dawn-heal', power: 8 }),
     atlas: 'lunarArt', onlyIn: lunarAltar.id },
+  ...expandedSupplies,
 ] satisfies Supply[]
 
 export const bags = [
@@ -130,9 +136,10 @@ export const bags = [
   { id: 'float-sling', name: '浮標の星嚢', art: 2, min: 5, weight: 4, capacity: 22, floatLimit: 12,
     kind: 'bag', atlas: 'depthsArt', onlyIn: drownedSanctum.id },
   { id: 'star-net', name: '星網の鞄', art: 4, min: 4, weight: 3, capacity: 27, kind: 'bag', atlas: 'lunarArt', onlyIn: lunarAltar.id },
+  ...expandedBags,
 ] satisfies Bag[]
 export const items: Record<string, ItemDef> = Object.fromEntries([...relics, ...supplies, ...bags].map(def => [def.id, def]))
-export const appearsAt = (def: ItemDef, dungeon: string, depth: number) =>
+export const appearsAt = (def: Pick<Loot, 'min' | 'max' | 'onlyIn'>, dungeon: string, depth: number) =>
   depth >= def.min && (def.max === undefined || depth <= def.max) && (!def.onlyIn || def.onlyIn === dungeon)
 
 export const forgeRules = {
@@ -202,7 +209,8 @@ export const enemies: Record<string, EnemyDef> = Object.fromEntries([...enemyLis
 
 export type TrapDef = Loot & {
   effect: 'damage' | 'sleep' | 'poison' | 'warp' | 'drain' | 'rust' | 'confuse' | 'summon' | 'scatter'
-  power: number; chance: number; atlas?: 'trapArt'
+    | 'slow' | 'bounce' | 'quicken' | 'starlace' | 'erode' | 'coin-spill' | 'cloud' | 'scald' | 'exchange' | 'wellspring' | 'pit'
+  power: number; chance: number; atlas?: 'trapArt' | 'expeditionTraps'
 }
 export const trapList = [
   { id: 'spike', name: '古びた針床', art: 8, min: 1, weight: 12, effect: 'damage', power: 7, chance: 66 },
@@ -214,6 +222,7 @@ export const trapList = [
   { id: 'mist-rune', name: '迷霧の印', art: 1, min: 4, weight: 6, effect: 'confuse', power: 3, chance: 55, atlas: 'trapArt' },
   { id: 'calling-bell', name: '招潮の鐘', art: 2, min: 8, weight: 4, effect: 'summon', power: 1, chance: 50, atlas: 'trapArt' },
   { id: 'spill-rune', name: '散荷の印', art: 3, min: 5, weight: 4, effect: 'scatter', power: 1, chance: 55, atlas: 'trapArt' },
+  ...expandedTraps,
 ] satisfies TrapDef[]
 export const traps: Record<string, TrapDef> = Object.fromEntries(trapList.map(def => [def.id, def]))
 

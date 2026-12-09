@@ -4,6 +4,7 @@ import type { TacticAction, TacticCondition } from '../content/relic-tactics.ts'
 import type { Enemy, Run } from './model.ts'
 import { canStep, distance, inRoom } from '../world/grid.ts'
 import { shallowAt } from '../world/flood.ts'
+import { wornBag } from './profile.ts'
 
 function equippedTactics(run: Run) {
   const gear = Object.values(run.player.gear)
@@ -50,5 +51,6 @@ export function tacticBonus(run: Run, enemy: Enemy, action: TacticAction) {
 export function returnSlots(run: Run) {
   const limit = run.floor.returnLimit
   if (limit === undefined) return
-  return limit + Number(equippedTactics(run).some(tactic => tactic.kind === 'slots'))
+  return limit + Number(!!wornBag(run.player.inventory, run.player.gear)?.extraReturn ||
+    equippedTactics(run).some(tactic => tactic.kind === 'slots'))
 }

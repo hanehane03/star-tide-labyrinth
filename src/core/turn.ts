@@ -1,6 +1,6 @@
 import { balance, corridor, dungeonDepthLimit, enemies, finalFloor, forgeRules, items, relicRules, statusNames, tideEnemyRules, traps, type Ability, type Effect, type Status } from '../content/content.ts'
 import { type Action, type Actor, type Enemy, type Home, type Item, type Outcome, type Point, type Profile, type Run, type Slot, type TrapEvent, slots } from './model.ts'
-import { capacity, changeGear, enterFloor, hasDungeonClear, removeGear } from './profile.ts'
+import { capacity, changeGear, enterFloor, hasDungeonClear, removeGear, wornBag } from './profile.ts'
 import { choose, roll, weighted } from './random.ts'
 import { enemyPool, item, spawnEnemy, vacant } from '../world/generate.ts'
 import { add, canStep, closedChest, directions, distance, inRoom, index, occupied, offset, route, same, sight, walkable } from '../world/grid.ts'
@@ -17,14 +17,14 @@ import { closeJourney, noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
 import { inBossDanger, sealClosed } from './boss.ts'
-import { dryShallows, shallowAt } from '../world/flood.ts'
+import { dryShallows, shallowAt, shallowWater } from '../world/flood.ts'
 import { storageCapacity, usedSlots } from './storage.ts'
 import { floorStayWarning } from '../content/floor-stay.ts'
 import { returnSlots, tacticBonus } from './relic-tactics.ts'
 
 interface TurnEffects {
   home: Home; tuning: FloorBalance; combat: CombatEvent[]; traps: TrapEvent[]; number: number
-  refreshed: Map<Actor, Set<Status>>; invincible: boolean
+  refreshed: Map<Actor, Set<Status>>; invincible: boolean; pitfall?: true
 }
 
 export interface PlayerStats { attack: number; defense: number; passives: Set<Ability>; needXp: number }
@@ -203,6 +203,33 @@ function warp(run: Run, actor: Actor) {
   }
 }
 
+function slideActor(run: Run, actor: Actor, direction: Point, steps: number, touchTrap: boolean) {
+  const { floor, player } = run
+  let moved = 0
+  while (moved < steps) {
+    const to = add(actor, direction)
+    if (!canStep(floor, actor, to) || occupied(floor, to) || same(player, to) || closedChest(floor, to)) break
+    const trapped = floor.traps.some(trap => same(trap, to))
+    if (trapped && !touchTrap) break
+    Object.assign(actor, to)
+    moved++
+    if (trapped) break
+  }
+  return moved
+}
+
+function hurtByTrap(run: Run, actor: Actor, turn: TurnEffects, power: number) {
+  if (actor !== run.player) {
+    hurtEnemy(run, actor as Enemy, power, turn, { trap: true })
+    return power
+  }
+  const padding = wornBag(run.player.inventory, run.player.gear)?.trapReduction ?? 0
+  const damage = Math.min(Math.max(0, power - padding), Math.max(0, actor.hp - 1))
+  actor.hp -= damage
+  if (damage) turn.combat.push({ target: fighter(run.player), damage, trap: true })
+  return damage
+}
+
 function trigger(run: Run, actor: Actor, turn: TurnEffects, cause = '') {
   const trap = run.floor.traps.find(value => same(value, actor))
   if (!trap) return
@@ -240,22 +267,94 @@ function trigger(run: Run, actor: Actor, turn: TurnEffects, cause = '') {
   }
   switch (def.effect) {
     case 'damage':
+    case 'scald': {
       if ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && player && turn.invincible) {
         return result('blocked', '無敵モードでダメージを防いだ。')
       }
-      if (!player) {
-        hurtEnemy(run, actor as Enemy, def.power, turn, { trap: true })
-        return result('activated', `発動し、${def.power}ダメージを受けた。`)
-      }
-      const damage = Math.min(def.power, Math.max(0, p.hp - 1))
-      p.hp -= damage
-      if (damage) turn.combat.push({ target: fighter(p), damage, trap: true })
-      return result('activated', damage ? `発動し、${damage}ダメージを受けた。` : '発動したが、HP1で踏みとどまった。')
+      const dry = def.effect === 'scald' && dryShallows(run.floor, at, 1)
+      const damage = hurtByTrap(run, actor, turn, def.power)
+      return result('activated', (damage ? `発動し、${damage}ダメージを受けた。`
+        : p.hp === 1 ? '発動したが、HP1で踏みとどまった。' : '発動したが、ダメージは受けなかった。') +
+        (dry ? '近くの浅瀬も乾いた。' : ''))
+    }
     case 'sleep':
     case 'poison':
     case 'confuse':
+    case 'slow':
       grant(run, actor, def.effect, def.power, turn)
       return result('activated', `発動し、${statusNames[def.effect]}になった（残り${actor.statuses[def.effect]}ターン）。`)
+    case 'bounce': {
+      if (player && wornBag(p.inventory, p.gear)?.anchor) return result('blocked', '錨殻が吹き飛ばしを防いだ。')
+      const direction = player ? directions[p.facing] : offset(p, actor)
+      const moved = slideActor(run, actor, direction, def.power, false)
+      return result('activated', moved > 0 ? `弾かれて${moved}マス移動した。` : '発動したが、向こう側に空きがなかった。')
+    }
+    case 'quicken': {
+      const nearby = run.floor.enemies.filter(enemy => enemy.hp > 0 && distance(at, enemy) <= 2 && !isNeutralKeeper(run, enemy))
+      for (const enemy of nearby) grant(run, enemy, 'haste', def.power, turn)
+      return result('activated', nearby.length ? `近くの敵${nearby.length}体が倍速になった。` : '倍速になる敵がいなかった。')
+    }
+    case 'starlace': {
+      const loss = player ? Math.min(def.power, p.stars) : 0
+      if (player) p.stars -= loss
+      grant(run, actor, 'slow', 2, turn)
+      return result('activated', player ? `星力が${loss}減り、鈍足になった。` : '鈍足になった。')
+    }
+    case 'erode': {
+      if (!player) return result('activated', '侵蝕する手荷物がなかった。')
+      const eligible = p.inventory.filter(value => items[value.id].kind === 'relic' && !value.eroded && !value.locked && !value.favorite &&
+        !Object.values(p.gear).includes(value.uid) && unpaidPrice(run, value.uid) === undefined)
+      if (!eligible.length) return result('activated', '侵蝕する遺物がなかった。')
+      const value = choose(run, eligible)
+      value.eroded = true
+      if (!isUnknown(run, value)) value.erosionKnown = true
+      return result('activated', `${relicName(run, value)}に侵蝕の気配がした。`)
+    }
+    case 'coin-spill': {
+      const carrier = player ? p : actor as Enemy
+      const amount = Math.min(def.power, 'gold' in carrier ? carrier.gold : carrier.stolen)
+      if (!amount) return result('activated', '転がる星貨がなかった。')
+      if ('gold' in carrier) carrier.gold -= amount
+      else carrier.stolen -= amount
+      const to = directions.map(dir => add(at, dir)).find(point => canStep(run.floor, at, point) &&
+        vacant(run.floor, point) && !run.floor.traps.some(trap => same(trap, point))) ?? at
+      run.floor.ground.push({ ...to, gold: amount })
+      return result('activated', `星貨${amount}が床に落ちた。拾い直せる。`)
+    }
+    case 'cloud': {
+      const victims = [p, ...run.floor.enemies].filter(value => value.hp > 0 && (same(at, value) || canStep(run.floor, at, value)))
+      for (const victim of victims) grant(run, victim, 'poison', def.power, turn)
+      return result('activated', '足元と隣のマスに毒の霧が広がった。')
+    }
+    case 'exchange': {
+      if (wornBag(p.inventory, p.gear)?.anchor) return result('blocked', '錨殻が位置の入れ替えを防いだ。')
+      const other = player ? run.floor.enemies.find(enemy => enemy.awake && canStep(run.floor, at, enemy) && !isNeutralKeeper(run, enemy)) :
+        canStep(run.floor, at, p) ? p : undefined
+      if (!other) return result('activated', '入れ替わる相手が近くにいなかった。')
+      Object.assign(actor, { x: other.x, y: other.y })
+      Object.assign(other, at)
+      return result('activated', 'ミオと隣の敵の位置を入れ替えた。')
+    }
+    case 'wellspring': {
+      const { floor } = run
+      const adjacent = directions.filter(dir => dir.x === 0 || dir.y === 0).map(dir => add(at, dir))
+      const protectedPoints = [floor.start, floor.exit, ...(floor.gate ? [floor.gate] : []), ...floor.chests]
+      for (const point of adjacent) if (walkable(floor, point) && !protectedPoints.some(value => same(value, point))) {
+        floor.tiles[index(floor, point)] = shallowWater
+      }
+      return result('activated', '水が湧き、周囲の歩ける床に浅瀬ができた。')
+    }
+    case 'pit':
+      if (!player) {
+        const damage = hurtByTrap(run, actor, turn, def.power)
+        return result('activated', `落星の穴で${damage}ダメージを受けた。`)
+      }
+      if (finalFloor(run.dungeon, run.depth) || run.depth >= dungeonDepthLimit(run.dungeon) ||
+        !Number.isSafeInteger(run.depth + 1) || shopBlocksReturn(run) || shopDebt(run)) {
+        return result('blocked', '底の星格子が落下を防いだ。')
+      }
+      turn.pitfall = true
+      return result('activated', '足場が崩れ、ひとつ下の階へ落ちた。')
     case 'warp':
       warp(run, actor)
       return result('activated', same(at, actor) ? '発動したが、転移先がなかった。' : '発動し、別の場所へ転移した。')
@@ -360,18 +459,30 @@ function ray(run: Run, dir: Point, reach: number) {
   return { point, enemy: undefined }
 }
 
-function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgradeSlot?: Slot): boolean {
+export function canShoveTarget(run: Run, enemy: Enemy, pull = false) {
+  return enemy.hp > 0 && seen(run, enemy) && (pull
+    ? ray(run, offset(run.player, enemy), 4).enemy === enemy
+    : canStep(run.floor, run.player, enemy))
+}
+
+function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgradeSlot?: Slot, supply = false): boolean {
   const p = run.player
+  const bag = supply ? wornBag(p.inventory, p.gear) : undefined
   switch (effect.type) {
-    case 'heal': heal(run, effect.power); return true
+    case 'mix': {
+      let applied = false
+      for (const part of effect.effects) applied = special(run, part, turn, uid, upgradeSlot, supply) || applied
+      return applied
+    }
+    case 'heal': heal(run, effect.power + (bag?.salveBonus ?? 0)); return true
     case 'dawn-heal':
-      heal(run, p.statuses.poison || p.statuses.confuse || p.statuses.slow ? effect.power * 2 : effect.power)
+      heal(run, (p.statuses.poison || p.statuses.confuse || p.statuses.slow ? effect.power * 2 : effect.power) + (bag?.salveBonus ?? 0))
       delete p.statuses.poison
       return true
     case 'food':
     case 'feast':
       if (effect.type === 'feast') p.maxStars += 10
-      p.stars = Math.min(p.maxStars, p.stars + effect.power)
+      p.stars = Math.min(p.maxStars, p.stars + effect.power + (bag?.mealBonus ?? 0))
       if (equippedResonances(p.inventory, p.gear, run).some(recipe => recipe.effect.kind === 'food-cure')) {
         delete p.statuses.poison
         delete p.statuses.slow
@@ -381,6 +492,24 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
     case 'warp': warp(run, p); return true
     case 'guard': p.guard = effect.power; return true
     case 'reveal': reveal(run, true); return true
+    case 'reveal-local': reveal(run, false, effect.power); return true
+    case 'disarm': {
+      const disarmed = new Set(run.floor.traps.filter(trap => trap.shown && distance(p, trap) <= 2 &&
+        run.floor.visible[index(run.floor, trap)] === 1).slice(0, effect.power))
+      if (!disarmed.size) return false
+      run.floor.traps = run.floor.traps.filter(trap => !disarmed.has(trap))
+      say(run, `消し波の青墨で罠を${disarmed.size}つ消した。`)
+      return true
+    }
+    case 'shove': {
+      const enemy = targetEnemy(run, uid)
+      if (!enemy || !canShoveTarget(run, enemy, effect.pull)) return false
+      const direction = effect.pull ? offset(enemy, p) : offset(p, enemy)
+      if (!slideActor(run, enemy, direction, effect.power, true)) return false
+      say(run, `${enemies[enemy.id].name}を${effect.pull ? '引き寄せた。' : '吹き飛ばした。'}`)
+      trigger(run, enemy, turn, '押し流されて')
+      return true
+    }
     case 'trace': {
       const { x, y } = offset(p, run.floor.exit)
       const direction = (y < 0 ? '北' : y > 0 ? '南' : '') + (x < 0 ? '西' : x > 0 ? '東' : '')
@@ -646,7 +775,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     const cannotActivate = def.kind === 'relic' && (held.upgrade < 0 ||
       (held.upgrade === 0 && (held.locked || bound(p.gear, held))))
     const target = blind ? meleeTarget(run, action.target)?.uid : action.target
-    if (cannotActivate || (def.effect.type !== 'return' && !special(run, def.effect, turn, target, action.upgradeSlot))) return blind
+    if (cannotActivate || (def.effect.type !== 'return' && !special(run, def.effect, turn, target, action.upgradeSlot, def.kind === 'supply'))) return blind
     catalogueItem(profile.home, held, run, 'used')
     if (def.effect.type === 'return') {
       takeAway(run, held.uid)
@@ -681,19 +810,24 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
         if (shielded) say(run, '月鏡の盾が星弾を逸らした。')
         hurtEnemy(run, enemy, shielded ? Math.max(1, Math.floor(power / 2)) : power, turn, { attacker: fighter(p) })
         if (def.effect.status && enemy.hp > 0) grant(run, enemy, def.effect.status, 5, turn)
+        if (def.effect.push && enemy.hp > 0 && slideActor(run, enemy, offset(p, enemy), def.effect.push, true)) {
+          trigger(run, enemy, turn, '星弾に押されて')
+        }
         if (enemy.hp > 0) for (const { effect } of modifiers) {
           if (effect.kind === 'shot-slow' && turn.number % effect.every === 0) grant(run, enemy, 'slow', effect.turns, turn)
         }
       } else say(run, '星弾は闇に消えた。')
     } else {
       takeAway(run, held.uid)
+      const medicine = def.kind === 'supply' && (def.effect.type === 'mix' ? def.effect.effects : [def.effect])
+      const heal = medicine && medicine.find(effect => effect.type === 'heal' || effect.type === 'dawn-heal')
       if (!enemy || roll(run, 100) >= 92) {
         floor.ground.push({ ...point, item: held })
         say(run, relicName(run, held) + 'が床に落ちた。')
-      } else if (def.kind === 'supply' && (def.effect.type === 'heal' || def.effect.type === 'dawn-heal')) {
-        if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, def.effect.power, turn, { attacker: fighter(p) })
+      } else if (heal && (heal.type === 'heal' || heal.type === 'dawn-heal')) {
+        if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, heal.power, turn, { attacker: fighter(p) })
         else {
-          enemy.hp = Math.min(enemies[enemy.id].hp, enemy.hp + def.effect.power)
+          enemy.hp = Math.min(enemies[enemy.id].hp, enemy.hp + heal.power)
           say(run, enemies[enemy.id].name + 'のHPが回復した。')
         }
       } else if (def.kind === 'supply' && (def.effect.type === 'appraise' || def.effect.type === 'cleanse' ||
@@ -888,6 +1022,10 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
         break
       }
       case 'knock': {
+        if (wornBag(p.inventory, p.gear)?.anchor) {
+          say(run, '錨殻が吹き飛ばしを防いだ。')
+          break
+        }
         const to = add(p, offset(enemy, p))
         if (canStep(floor, p, to) && !occupied(floor, to) && !closedChest(floor, to)) {
           Object.assign(p, to)
@@ -956,6 +1094,16 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   }
   run.turn++
   run.floorTurn++
+  const fallToNextFloor = () => {
+    run.depth++
+    enterFloor(run)
+    noteJourney(profile, run)
+    recordSpecialFloor(profile)
+    catalogueFloor(profile, run)
+    say(run, '落星の穴から下の階へ着いた。')
+    return true
+  }
+  if (turn.pitfall) return fallToNextFloor()
   sight(run.floor, p)
   const flags = stats(p).passives
   if (flags.has('scout')) reveal(run, false, 2)
@@ -965,6 +1113,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const extra = !sleeping && ((before.haste && run.turn % 2 === 0) || (flags.has('haste') && run.turn % 5 === 0))
     && !before.slow
   for (const enemy of [...run.floor.enemies]) {
+    if (turn.pitfall) break
     if (!run.floor.enemies.includes(enemy) || p.hp <= 0) continue
     const previous = { ...enemy.statuses }
     // Effects bestowed before this enemy's phase already affect its current turn.
@@ -982,6 +1131,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     if (enemy.hp > 0) tickStatus(run, enemy, previous, turn)
     if (enemy.hp <= 0) kill(run, enemy, turn)
   }
+  if (turn.pitfall && p.hp > 0) return fallToNextFloor()
   if (p.hp > 0) tickStatus(run, p, before, turn)
   if (!sleeping && run.trapFeedback?.turn !== turn.number) delete run.trapFeedback
   if (p.hp > 0) checkTheft()

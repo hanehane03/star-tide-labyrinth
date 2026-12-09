@@ -21,9 +21,13 @@ export function newProfile(): Profile {
 }
 
 export function capacity(inventory: Item[], gear: Player['gear']): number {
+  return wornBag(inventory, gear)?.capacity ?? balance.bagCapacity
+}
+
+export function wornBag(inventory: Item[], gear: Player['gear']) {
   const bag = inventory.find(value => value.uid === gear.bag)
   const def = bag && items[bag.id]
-  return def?.kind === 'bag' ? def.capacity : balance.bagCapacity
+  return def?.kind === 'bag' ? def : undefined
 }
 
 export function removeGear<T extends { gear: Player['gear'] }>(owner: T, uid: number): void {

@@ -430,3 +430,24 @@ A Star Tide Labyrinth in-game production spritesheet of original fantasy creatur
 ```text
 Exactly 4 single isolated transparent native pixel item icons in a 4 column by 1 row production sheet, Star Tide Labyrinth, same pixel density as supplied reference, separate frames with safe margins, no text. From left: a rose-coral ammonite clasp set in ivory; a grey lavender wax-feather reliquary vial with silver cap; a three-jointed miniature brass orrery serpent with turquoise star; and a deep purple solid crescent shaped like a chipped glass axe on a black enamel handle. Beautiful strong silhouettes at 28 pixels, generous margin, front 3/4 view and light from top left.
 ```
+
+## v0.9.5の道具・収納装備・罠
+
+
+### expedition-tools.png
+
+```text
+Production asset sheet for an original commercial top-down 2D pixel-art RPG. Use supplied image only as quality reference for palette, bold silhouette, top-left soft light and pixel density. Genuine transparent canvas, equal cells, one visually distinct object centered in every cell, generous transparency margins, no labels, no glyph text, no contact shadows, nothing across grid lines. Preserve clear shapes when cropped to 28 pixels. EXACTLY 4 columns by 3 rows. The twelve objects left-to-right top-to-bottom: green stone medicine mortar with purple petals; long slim pale-gold insulated thermos with white cloth; bruised violet pear bound with black licorice leaves; broad dark turquoise medicine vial with white enamel wings; hand-carved bone wind whistle with blue ribbon; amber round glass ampoule with a bell-shaped stopper; tiny grey pouch bound in bright golden threads; a split moonstone tablet with two blue prongs; a chunky silver-blue magnetic horseshoe with a teal crescent; small lantern cap folded into a parchment map; faceted pale blue wall chalk with three painted wax bands; a bright rose glass projectile with black needle and teal fletching.
+```
+
+### expedition-bags.png
+
+```text
+Production asset sheet for an original commercial top-down 2D pixel-art RPG. Use supplied image only as quality reference for palette, bold silhouette, top-left soft light and pixel density. Genuine transparent canvas, equal cells, one visually distinct object centered in every cell, generous transparency margins, no labels, no glyph text, no contact shadows, nothing across grid lines. Preserve clear shapes when cropped to 28 pixels. EXACTLY 5 columns by 1 row, five storage devices. Left-to-right violet padded field satchel with cross-stitched corner band; natural bark woven gardener seed pouch with leaf belt; dark blue essential medicine roll with pale ceramic containers and copper buckles; rigid brass shell overhead backpack molded to rounded rectangular profile; small navy belt-pouch with star clasp and light blue endcaps. Keep them distinct in silhouette, no letters or emblem text.
+```
+
+### expedition-traps.png
+
+```text
+Production asset sheet for an original commercial top-down 2D pixel-art RPG. Use supplied image only as quality reference for palette, bold silhouette, top-left soft light and pixel density. Genuine transparent canvas, equal cells, one visually distinct object centered in every cell, generous transparency margins, no labels, no glyph text, no contact shadows, nothing across grid lines. Preserve clear shapes when cropped to 28 pixels. EXACTLY 4 columns by 3 rows. 12 compact dungeon trap floor plates seen from a slight top-down tilt, isolated after discovery. Row 1 thorny green vine coiled on a square tile; bronze inward spring plate with pale coral arrow grooves; violet time bell on a slate round tile; blue smoking star-shaped glass basin on an inlaid square tile. Row 2 cracked rose obsidian on a black tile; coin-siphon iron funnel set in a comb-shaped brass grid; green fuming round vent with a leaf pattern; hammered copper plate with a spray of candle sparks. Row 3 a silver wind vane mounted to a small green star-shaped pedestal; a broken stone channel where glowing shallow tide wells up; an open dark circular well with a ladder stub and deep rim on an old stone plate; neutral unused chipped teal tile. Recognizable physical floor plates, not flat UI icons.
+```

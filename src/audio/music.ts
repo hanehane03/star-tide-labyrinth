@@ -66,6 +66,11 @@ const cues: Record<Cue, number[]> = {
   'trap-rust': [164.81, 138.59], 'trap-confuse': [349.23, 466.16, 293.66],
   'trap-summon': [220, 293.66, 220], 'trap-scatter': [523.25, 392, 587.33],
   'trap-missed': [240], 'trap-blocked': [659.25, 987.77],
+  'trap-slow': [293.66, 246.94], 'trap-bounce': [392, 523.25, 277.18],
+  'trap-quicken': [440, 587.33, 783.99], 'trap-starlace': [349.23, 220, 164.81],
+  'trap-erode': [233.08, 185], 'trap-coin-spill': [830.61, 659.25, 987.77],
+  'trap-cloud': [220, 261.63, 174.61], 'trap-scald': [277.18, 146.83],
+  'trap-exchange': [523.25, 659.25, 392], 'trap-wellspring': [261.63, 392, 493.88], 'trap-pit': [392, 246.94, 130.81],
   floor: [523, 392, 330], return: [392, 523, 659], death: [330, 247, 165], clear: [392, 523, 659, 784, 1047],
 }
 

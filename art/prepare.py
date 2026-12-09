@@ -127,6 +127,16 @@ def expanded_foe_sheets():
     sheet("boss-rewards", rewards, 4)
 
 
+def expedition_sheets():
+    for name, cols, rows in (("tools", 4, 3), ("bags", 5, 1), ("traps", 4, 3)):
+        key = f"expedition-{name}"
+        raw = list(split(load(key), cols, rows))
+        if name == "traps":
+            raw = [keep_subject(tile) for tile in raw[:11]]
+        frames = [sprite(tile, 28, 29, 150) for tile in raw]
+        sheet(key, frames, cols)
+
+
 def walk_sheet(costume, original):
     frames = [sprite(tile, 30, 31) for tile in split(load(original), 4, 4)]
     # The original SE idle and step are both drawn facing screen-left. Keep SW intact.
@@ -224,3 +234,4 @@ corridor_sheets()
 dungeon_terrain_sheets()
 expanded_relic_sheets()
 expanded_foe_sheets()
+expedition_sheets()

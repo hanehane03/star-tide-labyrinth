@@ -9,7 +9,9 @@ import { newProfile, start } from '../src/core/profile.ts'
 import { expandedRelics } from '../src/content/expanded-relics.ts'
 import { item } from '../src/world/generate.ts'
 import { items } from '../src/content/content.ts'
-import { directions } from '../src/world/grid.ts'
+import { directions, sight } from '../src/world/grid.ts'
+import { expandedBags, expandedSupplies, expandedTraps } from '../src/content/expanded-tools.ts'
+import { roll } from '../src/core/random.ts'
 
 const browsers = [
   process.env.LABYRINTH_BROWSER,
@@ -2220,6 +2222,50 @@ try {
     assert.deepEqual(errors, [])
     console.log('320×568 新規遺物36点の全専用コマ、未識別表示、階段探知と帰還枠')
     await context.close()
+  }
+  {
+    const out = '.qa/v095'
+    mkdirSync(out, { recursive: true })
+    const { page, context } = await open(320, 568)
+    const profile = newProfile()
+    assert.ok(start(profile, 17))
+    const run = profile.run
+    const { floor, player } = run
+    floor.chests = []; floor.ground = []; floor.enemies = []
+    Object.assign(player, { x: 10, y: 10, gear: {} })
+    for (let y = 5; y <= 15; y++) for (let x = 6; x <= 14; x++) floor.tiles[y * floor.width + x] = 1
+    sight(floor, player)
+    floor.traps = expandedTraps.map((trap, index) => ({ x: 7 + index % 6, y: 8 + Math.floor(index / 6), id: trap.id, shown: true }))
+    player.inventory = [...expandedBags, ...expandedSupplies].map(def => item(++run.serial, def.id))
+    await replaceSave(page, { revision: 1, current: profile, backup: profile })
+    await layout(page, 320, 568)
+    await page.screenshot({ path: `${out}/traps-320.png` })
+    await page.getByRole('button', { name: '道具', exact: true }).tap()
+    const dialog = page.getByRole('dialog')
+    const icons = await dialog.locator('.item-list .sprite-icon').evaluateAll(images => images.map(image => [image.style.backgroundImage, image.style.backgroundPosition]))
+    assert.equal(icons.length, 17)
+    for (const [sheet, expected] of [['expedition-bags', 5], ['expedition-tools', 12]]) {
+      assert.equal(new Set(icons.filter(([url]) => url.includes(sheet)).map(([, pos]) => pos)).size, expected)
+    }
+    await page.screenshot({ path: `${out}/items-320.png` })
+    floor.enemies = [{ uid: ++run.serial, id: 'slime', x: 12, y: 10, hp: 12, statuses: { sleep: 3 }, awake: true, stolen: 0 }]
+    floor.traps = [{ id: 'binding-vine', x: 11, y: 10, shown: false }]
+    run.rng = Array.from({ length: 1000 }, (_, i) => i + 1).find(seed => roll({ rng: seed }, 100) < 60)
+    await replaceSave(page, { revision: 1, current: profile, backup: profile })
+    await page.getByRole('button', { name: '道具', exact: true }).tap()
+    await dialog.getByRole('button', { name: /潮磁の弧/ }).tap()
+    await dialog.getByRole('button', { name: '使う', exact: true }).tap()
+    await dialog.getByRole('button', { name: '潮しずく', exact: true }).tap()
+    await turn(page, 1)
+    const played = (await read(page)).current.run
+    assert.equal(played.floor.enemies[0].x, 11)
+    assert.equal(played.floor.traps[0].shown, true)
+    assert.equal(played.trapHistory.at(-1).outcome, 'activated')
+    assert.equal(played.trapHistory.at(-1).player, false)
+    await page.screenshot({ path: `${out}/pulled-trap-320.png` })
+    assert.deepEqual(errors, [])
+    await context.close()
+    console.log('320×568 消耗品12種と収納5種の専用アイコン、罠11種、対象指定から敵を引き寄せ、罠と1ターンの保存')
   }
   if (process.env.LABYRINTH_TEST_RELEASE) {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]

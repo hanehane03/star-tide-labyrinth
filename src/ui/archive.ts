@@ -7,7 +7,7 @@ import { readableCodex, terrain, type TerrainId } from '../core/codex.ts'
 import { totalKills } from '../core/adventure.ts'
 import type { Home } from '../core/model.ts'
 import { enemyIcon, icon, itemIcon } from './art.ts'
-import { describeEffect } from './effects.ts'
+import { describeBag, describeEffect } from './effects.ts'
 
 export const archiveTabs = { relic: '遺物', enemy: '敵', resonance: '共鳴', fusion: '合成', item: '道具', exploration: '探索' } as const
 export type ArchiveTab = keyof typeof archiveTabs
@@ -21,7 +21,12 @@ const category = (def: Relic) => def.attack === def.defense ? '能力向き' : d
 const trapHints = { damage: '踏むと傷を負う。', sleep: '眠りで行動できなくなる。', poison: '毒で時間とともにHPを失う。',
   warp: '離れた部屋へ転移する。', drain: '残りの星力を奪う。', rust: '装備した遺物を劣化させる。',
   confuse: '移動がままならなくなる。', summon: '近くへ魔物を呼び寄せる。',
-  scatter: '装備・保護していない手荷物が周囲に散らばる。' } as const
+  scatter: '装備・保護していない手荷物が周囲に散らばる。',
+  slow: '動きが鈍くなる。', bounce: '足元から弾かれる。', quicken: '周囲の魔物に倍速を与える。',
+  starlace: '星力を吸い、動きを鈍らせる。', erode: '装備していない遺物を侵蝕する。',
+  'coin-spill': '星貨が床に落ちる。拾い直せる。', cloud: '隣のマスにも毒の霧が広がる。',
+  scald: '熱で傷を負い、周囲の浅瀬が乾く。', exchange: 'ミオと隣の魔物の位置が入れ替わる。',
+  wellspring: '周囲の床が浅瀬になる。', pit: '下の階へ落ちる。最終階や未精算時は落下しない。' } as const
 const enemyAbilities: Record<NonNullable<EnemyDef['trait']>, string> = {
   guard: '硬い殻でダメージを抑える',
   fast: 'ときどき2回行動する',
@@ -102,7 +107,7 @@ export function archiveView(home: Home, tab: ArchiveTab) {
         itemIcon(items[recipe.result]), '発見済み')).join('')
   } else if (tab === 'item') {
     content = Object.values(items).filter((def): def is Bag | Supply => def.kind !== 'relic' && !!book.items[def.id]).map(def =>
-      entry(def.name, `<p>${def.kind === 'supply' ? def.label : `収納上限 ${def.capacity} 枠${def.floatLimit ? `。手荷物が${def.floatLimit}個以下なら浅瀬で星力を消費しない。` : ''}`}</p>`, itemIcon(def), `入手 ${book.items[def.id].count}`)).join('')
+      entry(def.name, `<p>${def.kind === 'supply' ? def.label : describeBag(def)}</p>`, itemIcon(def), `入手 ${book.items[def.id].count}`)).join('')
   } else {
     content = book.traps.map(id => entry(traps[id].name, `<p>${trapHints[traps[id].effect]}</p>`, icon(traps[id].atlas ?? 'tiles', traps[id].art))).join('')
     content += book.terrain.map((id: TerrainId) => entry(terrain[id][0], `<p>${terrain[id][1]}</p>`)).join('')
