@@ -23,7 +23,7 @@ export interface Codex {
   fusions?: string[]
 }
 
-const empty = (): Codex => ({ items: {}, enemies: {}, traps: [], terrain: [] })
+const empty = (): Codex => ({ items: {}, enemies: {}, traps: [], terrain: [], fusions: [] })
 export const codex = (home: Home): Codex => home.codex ??= empty()
 
 export function catalogueDefeat(home: Home, run: Run, enemyId: string) {
@@ -59,8 +59,12 @@ export function catalogueFusion(home: Home, id: string) {
   if (!recipes.includes(id)) recipes.push(id)
 }
 
+export function catalogueTrap(home: Home, id: string) {
+  const traps = codex(home).traps
+  if (!traps.includes(id)) traps.push(id)
+}
+
 export function catalogueFloor(profile: Profile, run: Run) {
-  const book = codex(profile.home)
   const know = (id: TerrainId) => catalogueTerrain(profile.home, id)
   const { floor } = run
   const known = (point: { x: number; y: number }) => floor.known[index(floor, point)] === 1
@@ -72,7 +76,7 @@ export function catalogueFloor(profile: Profile, run: Run) {
   if (floor.secret?.opened) know('secret')
   if (floor.chests.some(chest => walkable(floor, chest) && known(chest))) know('chest')
   for (const trap of floor.traps) {
-    if (trap.shown && !book.traps.includes(trap.id)) book.traps.push(trap.id)
+    if (trap.shown) catalogueTrap(profile.home, trap.id)
   }
 }
 

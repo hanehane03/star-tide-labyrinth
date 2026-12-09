@@ -102,9 +102,13 @@ export function archiveView(home: Home, tab: ArchiveTab) {
     content = resonances.filter(recipe => home.resonances?.includes(recipe.id)).map(recipe =>
       entry(recipe.name, `<p>${describeResonance(recipe)}</p><p>${recipe.relics.map(id => items[id].name).join(' ＋ ')}</p>`, '', '発見済み')).join('')
   } else if (tab === 'fusion') {
-    content = forgeRecipes.filter(recipe => book.fusions?.includes(recipe.result)).map(recipe =>
-      entry(items[recipe.result].name, `<p>${recipe.pair.map(id => items[id].name).join(' ＋ ')}</p>`,
-        itemIcon(items[recipe.result]), '発見済み')).join('')
+    content = forgeRecipes.filter(recipe => book.fusions?.includes(recipe.result)).map(recipe => {
+      const relic = items[recipe.result] as Relic
+      return entry(relic.name, `<p>${recipe.pair.map(id => items[id].name).join(' ＋ ')}</p>
+        <p>攻撃 ${relic.attack} / 防御 ${relic.defense} · 継承枠 ${relic.sockets}</p>
+        <p>固有能力　${abilityNames[relic.passive]}</p>${relic.tactic ? `<p>${describeTactic(relic.tactic)}</p>` : ''}
+        <p>発動　${describeEffect(relic.effect)}</p>`, itemIcon(relic), '発見済み')
+    }).join('')
   } else if (tab === 'item') {
     content = Object.values(items).filter((def): def is Bag | Supply => def.kind !== 'relic' && !!book.items[def.id]).map(def =>
       entry(def.name, `<p>${def.kind === 'supply' ? def.label : describeBag(def)}</p>`, itemIcon(def), `入手 ${book.items[def.id].count}`)).join('')

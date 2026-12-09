@@ -34,6 +34,7 @@ function scene(ids: string[]) {
 }
 
 test('二種・三種の固有IDだけを評価し、枠順、継承能力、強化値、侵蝕に左右されない', () => {
+  assert.equal(resonances.length, 30)
   assert.equal(new Set(resonances.map(entry => entry.id)).size, resonances.length)
   assert.ok(resonances.every(entry => entry.relics.every(id => items[id]?.kind === 'relic')))
   const { profile, equipment: [a, b, c], gear } = set(['flint', 'dagger', 'bell'])
@@ -50,6 +51,36 @@ test('二種・三種の固有IDだけを評価し、枠順、継承能力、強
   b.id = 'void' // shares dagger's leech but has a different intrinsic ID
   gear.defense = b.uid
   assert.deepEqual(activeResonances(profile), [])
+})
+
+test('追加共鳴30種の構成は一意で、各組の装備を外すと記録だけ残る', () => {
+  assert.equal(new Set(resonances.map(entry => [...entry.relics].sort().join('+'))).size, resonances.length)
+  for (const entry of resonances) {
+    const { profile, gear } = set([...entry.relics].reverse())
+    assert.ok(recordResonances(profile).some(found => found.id === entry.id))
+    delete gear.attack
+    assert.ok(!activeResonances(profile).some(found => found.id === entry.id))
+    assert.ok(decode(structuredClone(profile)).home.resonances?.includes(entry.id))
+  }
+})
+
+test('薬の共鳴で毒と混乱を解除し、階段探知は階層移動時に一度だけ記録する', () => {
+  const medicine = scene(['topaz-ward', 'star-dropper'])
+  const supply = item(++medicine.run.serial, 'moon-flask')
+  medicine.p.inventory.push(supply)
+  medicine.p.statuses = { poison: 5, confuse: 5, slow: 5 }
+  assert.ok(applyAction(medicine.profile, { type: 'use', uid: supply.uid }))
+  assert.deepEqual(medicine.p.statuses, {})
+  assert.equal(medicine.run.turn, 1)
+
+  const guide = scene(['forked-dowser', 'sky-sextant'])
+  Object.assign(guide.p, guide.run.floor.exit)
+  assert.ok(applyAction(guide.profile, { type: 'descend' }))
+  assert.equal(guide.run.depth, 2)
+  const messages = () => guide.run.log.filter(line => line.startsWith('階段は'))
+  assert.equal(messages().length, 1)
+  assert.ok(applyAction(guide.profile, { type: 'wait' }))
+  assert.equal(messages().length, 1)
 })
 
 test('装備の成立時に発見し、外すと効果だけ解除。死亡・保存再開後も発見を維持', () => {

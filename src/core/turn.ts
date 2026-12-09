@@ -12,7 +12,7 @@ import { isNeutralKeeper, raiseAlarm, sellInDungeon, settleDungeonShop, shopBloc
 import { exploration, openSecret, recordSpecialFloor } from '../world/special.ts'
 import { defaultFloorBalance, enemyDropChance, enemyExperience, experienceRequired, resolveFloorBalance,
   trapActivationChance, type FloorBalance } from '../content/dungeon-balance.ts'
-import { catalogueDefeat, catalogueFloor, catalogueItem, catalogueTerrain } from './codex.ts'
+import { catalogueDefeat, catalogueFloor, catalogueItem, catalogueTerrain, catalogueTrap } from './codex.ts'
 import { closeJourney, noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
@@ -121,10 +121,13 @@ function kill(run: Run, enemy: Enemy, turn: TurnEffects): void {
   }
   const passives = stats(p).passives
   if (passives.has('leech')) heal(run, 3)
+  let undeadRecovery = 0
   for (const { effect } of equippedResonances(p.inventory, p.gear, run)) {
     if (effect.kind === 'on-kill') heal(run, effect.hp)
+    if (effect.kind === 'kill-undead' && def.trait === 'undead') undeadRecovery = Math.max(undeadRecovery, effect.hp)
     if (effect.kind === 'kill-stars' && turn.number % effect.every === 0) p.stars = Math.min(p.maxStars, p.stars + effect.stars)
   }
+  if (undeadRecovery) heal(run, undeadRecovery)
   if (enemy.stolen || roll(run, 100) < gold.enemyChance) {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, gold: enemy.stolen + gold.enemyBase + roll(run, gold.enemyRandom) })
   }
@@ -241,6 +244,7 @@ function trigger(run: Run, actor: Actor, turn: TurnEffects, cause = '') {
   if (notify) {
     trap.shown = true
     run.floor.known[cell] = 1
+    catalogueTrap(turn.home, trap.id)
   }
   const def = traps[trap.id]
   const effect = def.effect
@@ -460,9 +464,29 @@ function ray(run: Run, dir: Point, reach: number) {
 }
 
 export function canShoveTarget(run: Run, enemy: Enemy, pull = false) {
-  return enemy.hp > 0 && seen(run, enemy) && (pull
+  return enemy.hp > 0 && !isNeutralKeeper(run, enemy) && seen(run, enemy) && (pull
     ? ray(run, offset(run.player, enemy), 4).enemy === enemy
     : canStep(run.floor, run.player, enemy))
+}
+
+function stairDirection(run: Run) {
+  const { x, y } = offset(run.player, run.floor.exit)
+  const direction = (y < 0 ? '北' : y > 0 ? '南' : '') + (x < 0 ? '西' : x > 0 ? '東' : '')
+  const target = finalFloor(run.dungeon, run.depth) ? '踏破門' : '階段'
+  return direction ? `${target}は${direction}、${distance(run.player, run.floor.exit)}マス先。` : `${target}は足元にある。`
+}
+
+function revealStairsOnArrival(run: Run) {
+  if (equippedResonances(run.player.inventory, run.player.gear, run).some(({ effect }) => effect.kind === 'entry-trace')) {
+    say(run, stairDirection(run))
+  }
+}
+
+function waterCover(run: Run) {
+  const p = run.player
+  if (!shallowAt(run.floor, p)) return 0
+  return equippedResonances(p.inventory, p.gear, run).reduce((best, { effect }) =>
+    effect.kind === 'water-cover' ? Math.max(best, effect.defense) : best, 0)
 }
 
 function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgradeSlot?: Slot, supply = false): boolean {
@@ -474,11 +498,18 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
       for (const part of effect.effects) applied = special(run, part, turn, uid, upgradeSlot, supply) || applied
       return applied
     }
-    case 'heal': heal(run, effect.power + (bag?.salveBonus ?? 0)); return true
-    case 'dawn-heal':
-      heal(run, (p.statuses.poison || p.statuses.confuse || p.statuses.slow ? effect.power * 2 : effect.power) + (bag?.salveBonus ?? 0))
-      delete p.statuses.poison
+    case 'heal':
+    case 'dawn-heal': {
+      const dawn = effect.type === 'dawn-heal'
+      heal(run, effect.power * (dawn && (p.statuses.poison || p.statuses.confuse || p.statuses.slow) ? 2 : 1) + (bag?.salveBonus ?? 0))
+      if (dawn) delete p.statuses.poison
+      if (supply && equippedResonances(p.inventory, p.gear, run).some(({ effect }) => effect.kind === 'salve-cure')) {
+        delete p.statuses.poison
+        delete p.statuses.confuse
+        delete p.statuses.slow
+      }
       return true
+    }
     case 'food':
     case 'feast':
       if (effect.type === 'feast') p.maxStars += 10
@@ -510,13 +541,7 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
       trigger(run, enemy, turn, '押し流されて')
       return true
     }
-    case 'trace': {
-      const { x, y } = offset(p, run.floor.exit)
-      const direction = (y < 0 ? '北' : y > 0 ? '南' : '') + (x < 0 ? '西' : x > 0 ? '東' : '')
-      const target = finalFloor(run.dungeon, run.depth) ? '踏破門' : '階段'
-      say(run, direction ? `${target}は${direction}、${distance(p, run.floor.exit)}マス先。` : `${target}は足元にある。`)
-      return true
-    }
+    case 'trace': say(run, stairDirection(run)); return true
     case 'dry':
       if (!dryShallows(run.floor, p, effect.power)) return false
       say(run, '灯塩で周囲の浅瀬が乾いた。')
@@ -673,6 +698,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       run.turn++
       enterFloor(run)
       recordSpecialFloor(profile)
+      revealStairsOnArrival(run)
       if (escaped) say(run, '下の階へ逃げ切った。')
     }
     return true
@@ -964,7 +990,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   if (!close && (def.trait === 'ranged' || def.trait === 'ranged-slow') && run.floorTurn % tideEnemyRules.ranged.every === 0 && seen(run, enemy) &&
     ray(run, offset(p, enemy), tideEnemyRules.ranged.reach).enemy === enemy) {
     const { defense, passives } = stats(p)
-    const power = Math.max(1, def.attack - defense - (passives.has('deflect') ? tideEnemyRules.ranged.ward : 0) - tacticBonus(run, enemy, 'guard'))
+    const power = Math.max(1, def.attack - defense - (passives.has('deflect') ? tideEnemyRules.ranged.ward : 0) - tacticBonus(run, enemy, 'guard') - waterCover(run))
     if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
       p.hp -= power
       combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power })
@@ -985,7 +1011,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   }
   if (close) {
     const { defense, passives } = stats(p)
-    const power = Math.max(1, def.attack - defense - (still && passives.has('shell') ? 2 : 0) + roll(run, 3) - 1 - tacticBonus(run, enemy, 'guard'))
+    const power = Math.max(1, def.attack - defense - (still && passives.has('shell') ? 2 : 0) + roll(run, 3) - 1 - tacticBonus(run, enemy, 'guard') - waterCover(run))
     if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
       p.hp -= power
       combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power, melee: true })
@@ -1100,6 +1126,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     noteJourney(profile, run)
     recordSpecialFloor(profile)
     catalogueFloor(profile, run)
+    revealStairsOnArrival(run)
     say(run, '落星の穴から下の階へ着いた。')
     return true
   }

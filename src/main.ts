@@ -1267,7 +1267,7 @@ function showUse(uid: number) {
     const run = profile.run
     const targets = run.floor.enemies.filter(enemy => canShoveTarget(run, enemy, effect.pull))
     modal(effect.pull ? '引き寄せる敵' : '吹き飛ばす敵', `<div class="item-list">${targets.map(enemy =>
-      button(enemy.awake ? enemies[enemy.id].name : '宝箱', `use-target:${uid}:${enemy.uid}`, enemy.uid === selected ? 'primary' : '')
+      button(enemy.awake ? enemies[enemy.id].name : '宝箱', `${def.kind === 'relic' && value.upgrade === 0 ? 'use-target-review' : 'use-target'}:${uid}:${enemy.uid}`, enemy.uid === selected ? 'primary' : '')
     ).join('') || '<p class="muted">対象になる敵がいません。</p>'}</div>`)
   } else if (effect.type === 'upgrade') {
     const gear = currentGear()
@@ -1697,6 +1697,11 @@ async function command(raw: string) {
       return
     }
     case 'use-menu': showUse(uid); return
+    case 'use-target-review': {
+      const relic = inventory().find(entry => entry.uid === uid)
+      if (relic) confirm('遺物を発動', `${itemName(relic)}は発動すると消滅します。`, `use-target:${uid}:${extra}`, '発動', true)
+      return
+    }
     case 'use-target':
       closeSheet()
       if (!await perform({ type: 'use', uid, target: Number(extra) })) toast('敵を動かせる空きマスがありません。')

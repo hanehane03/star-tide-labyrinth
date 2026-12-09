@@ -12,6 +12,7 @@ import { items } from '../src/content/content.ts'
 import { directions, sight } from '../src/world/grid.ts'
 import { expandedBags, expandedSupplies, expandedTraps } from '../src/content/expanded-tools.ts'
 import { roll } from '../src/core/random.ts'
+import { collectionRelics } from '../src/content/collection-fusions.ts'
 
 const browsers = [
   process.env.LABYRINTH_BROWSER,
@@ -2266,6 +2267,59 @@ try {
     assert.deepEqual(errors, [])
     await context.close()
     console.log('320×568 消耗品12種と収納5種の専用アイコン、罠11種、対象指定から敵を引き寄せ、罠と1ターンの保存')
+  }
+  {
+    const out = '.qa/v096'
+    mkdirSync(out, { recursive: true })
+    const { page, context } = await open(320, 568)
+    const dialog = page.getByRole('dialog')
+    const press = (name, scope = dialog) => scope.getByRole('button', { name, exact: true }).tap()
+    const book = newProfile()
+    book.home.carry = collectionRelics.map((def, index) => item(index + 30, def.id))
+    await replaceSave(page, { revision: 1, current: book, backup: book })
+    await enterHarbor(page)
+    await page.getByRole('button', { name: /手荷物/ }).tap()
+    const frames = await dialog.locator('.item-list .sprite-icon').evaluateAll(icons => icons.map(icon => [icon.style.backgroundImage, icon.style.backgroundPosition]))
+    assert.equal(frames.length, 16)
+    assert.ok(frames.every(([image]) => image.includes('collection-forge')))
+    assert.equal(new Set(frames.map(([, position]) => position)).size, 16)
+    await page.screenshot({ path: `${out}/fusion-items-320.png` })
+
+    const profile = newProfile()
+    profile.home.carry = [item(31, 'chime-fork', 2), item(32, 'wick-shears', 3)]
+    profile.home.shards = 3
+    await replaceSave(page, { revision: 1, current: profile, backup: profile })
+    await enterHarbor(page)
+    const forge = await enterFacility(page, '星の工房')
+    await press('作業台', forge)
+    await press('遺物を合成')
+    await dialog.getByRole('button', { name: /鈴断ちの音叉/ }).tap()
+    await dialog.getByRole('button', { name: /灯芯切り/ }).tap()
+    await dialog.getByText('火葬鐘の音叉 ＋5', { exact: false }).waitFor()
+    await page.screenshot({ path: `${out}/fusion-preview-320.png` })
+    await press('確定へ')
+    await press('合成する')
+    await dialog.getByRole('heading', { name: '加工完了' }).waitFor()
+    const crafted = (await read(page)).current
+    assert.deepEqual(crafted.home.codex.fusions, ['ember-fork'])
+    assert.equal(crafted.home.carry[0].upgrade, 5)
+    assert.equal(crafted.home.shards, 0)
+    await page.reload()
+    await enterHarbor(page)
+    const archive = await enterFacility(page, '星の書庫')
+    await press('閲覧台', archive)
+    await press('共鳴')
+    assert.equal(await dialog.locator('.archive-entry').count(), 0)
+    await press('合成')
+    assert.equal(await dialog.locator('.archive-entry').count(), 1)
+    await dialog.getByText('火葬鐘の音叉', { exact: true }).tap()
+    await dialog.getByText(/鈴断ちの音叉.*灯芯切り/).waitFor()
+    await dialog.getByText('発動', { exact: false }).last().waitFor()
+    assert.equal(await dialog.getByText('蝕刻の砂架').count(), 0)
+    await page.screenshot({ path: `${out}/fusion-codex-320.png` })
+    assert.deepEqual(errors, [])
+    await context.close()
+    console.log('320×568 特殊合成16種の専用アイコン、工房での合成と保存再開、未発見の組み合わせと幻を秘匿')
   }
   if (process.env.LABYRINTH_TEST_RELEASE) {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]

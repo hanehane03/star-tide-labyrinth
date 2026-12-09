@@ -108,6 +108,7 @@ test('落星の穴は持ち物と罠の履歴を保持し、次の階の0ター�
   const saved = decode(JSON.parse(JSON.stringify(profile)), true).run!
   assert.equal(saved.depth, 9)
   assert.equal(saved.trapHistory?.at(-1)?.id, 'hollow-well')
+  assert.ok(profile.home.codex?.traps.includes('hollow-well'))
 })
 
 test('近接は隣接フォーカス、正面、他の隣接の順。遠い対象には移動も攻撃もしない', () => {
@@ -196,12 +197,12 @@ test('階段で道具を拾っても同じ階に留まり、進む操作は別�
 })
 
 test('全定義の個数・IDと敵ドロップが一致', () => {
-  assert.deepEqual([relics.length, supplies.length, enemyList.length, trapList.length, bags.length], [73, 34, 23, 20, 10])
-  assert.equal(Object.keys(items).length, 117)
+  assert.deepEqual([relics.length, supplies.length, enemyList.length, trapList.length, bags.length], [89, 34, 23, 20, 10])
+  assert.equal(Object.keys(items).length, 133)
   const foes = Object.values(enemies)
   assert.equal(foes.length, 31)
   for (const enemy of foes) assert.ok(items[enemy.drop], enemy.id)
-  assert.equal(new Set([...relics, ...supplies, ...bags, ...foes, ...trapList].map(def => def.id)).size, 168)
+  assert.equal(new Set([...relics, ...supplies, ...bags, ...foes, ...trapList].map(def => def.id)).size, 184)
 })
 
 test('固定seed96通り・960階層で全最終出口へ到達できる', () => {

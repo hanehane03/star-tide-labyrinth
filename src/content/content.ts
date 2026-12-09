@@ -6,6 +6,7 @@ import { storageRules } from './storage.ts'
 import { expandedRelics } from './expanded-relics.ts'
 import { bossRewards, expandedBosses, expandedEnemies } from './expanded-foes.ts'
 import { expandedBags, expandedSupplies, expandedTraps } from './expanded-tools.ts'
+import { collectionRecipes, collectionRelics } from './collection-fusions.ts'
 import type { RelicTactic } from './relic-tactics.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
@@ -38,7 +39,7 @@ type Loot = { id: string; name: string; art: number; min: number; weight: number
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
   sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt' | 'craftArt' | 'trialLoot' | 'lunarArt'
-    | 'relicHunt' | 'relicWard' | 'relicTrail' | 'bossRewards'
+    | 'relicHunt' | 'relicWard' | 'relicTrail' | 'bossRewards' | 'collectionForge'
   tactic?: RelicTactic
 }
 export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' | 'lunarArt' | 'expeditionTools' }
@@ -94,6 +95,7 @@ export const relics = [
     { type: 'status', status: 'haste', power: 4, target: 'self' }, 0, 3), atlas: 'lunarArt' },
   ...expandedRelics,
   ...bossRewards,
+  ...collectionRelics,
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -147,12 +149,13 @@ export const forgeRules = {
   normalCost: 2, specialCost: 3, maxExpansion: 2,
   crucible: 'forge-crucible', socketStone: 'forge-slot',
 } as const
-export const forgeRecipes = [
+export const legacyForgeRecipes = [
   { pair: ['lantern', 'lens'], result: 'dream-beacon' },
   { pair: ['wake-needle', 'flint'], result: 'forge-spindle' },
   { pair: ['compass', 'mirror'], result: 'forge-mariner' },
   { pair: ['wing', 'forge-mariner'], result: 'night-silk' },
 ] as const
+export const forgeRecipes = [...legacyForgeRecipes, ...collectionRecipes] as const
 export const relicRules = {
   erosionDepth: 2, erosionChance: 5, workshopCleanse: 2, partialDivisor: 2,
   appraisal: 'appraisal', purification: 'purification',

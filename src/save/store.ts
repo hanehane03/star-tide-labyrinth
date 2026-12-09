@@ -1,4 +1,4 @@
-import { abilityNames, dungeonMusic, forgeRecipes, forgeRules, items, enemies, traps, statusNames } from '../content/content.ts'
+import { abilityNames, dungeonMusic, forgeRecipes, forgeRules, items, enemies, traps, statusNames, legacyForgeRecipes } from '../content/content.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
 import { shallowWater } from '../world/flood.ts'
 import type { Item, Profile } from '../core/model.ts'
@@ -241,7 +241,7 @@ export function decode(value: unknown, debug = false): Profile {
   if (new Set(owned).size !== owned.length || (run && owned.some(uid => uid > run.serial))) throw new Error('セーブ内の個体番号が無効です。')
   const codex = profile.home.codex
   if (codex && codex.fusions === undefined) {
-    const inferred = forgeRecipes.filter(recipe => codex.items[recipe.result]).map(recipe => recipe.result)
+    const inferred = legacyForgeRecipes.filter(recipe => codex.items[recipe.result]).map(recipe => recipe.result)
     if (inferred.length) codex.fusions = inferred
   }
   return profile
