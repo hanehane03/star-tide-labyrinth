@@ -8,6 +8,7 @@ import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.t
 import { bound, isUnknown, knownErosion, relicName, revealRelic } from './core/relic-state.ts'
 import { activeResonances, recordResonances } from './core/resonance.ts'
 import { enemyVisible } from './core/perception.ts'
+import { canApproach, inactiveTurns } from './core/conditions.ts'
 import { harborPurchase, harborSale, harborStock, salePrice, shopSale } from './core/shop.ts'
 import { isNeutralKeeper, leavingWithDebt, shopBlocksReturn, shopDebt, shopOpen, shopWanted, unpaidPrice } from './core/dungeon-shop.ts'
 import { specialFloors } from './content/special-floors.ts'
@@ -122,11 +123,11 @@ function atStation(site: Facility) {
 
 // Only a committed turn can start playback. Actions arriving during it are discarded.
 const inputLocked = () => busy || playback !== undefined
-const sleepTurns = () => profile.run?.player.statuses.sleep ?? 0
+const blockedTurns = () => profile.run ? inactiveTurns(profile.run.player) : 0
 const hasStatus = (run: Run) => Object.values(run.player.statuses).some(turns => turns > 0)
 
 function canAdvanceSleep() {
-  return !!updateBoard && sleepTurns() > 0 && !sleepSaveFailed && !advancingSleep && !document.hidden && !sheet.open && !inputLocked()
+  return !!updateBoard && blockedTurns() > 0 && !sleepSaveFailed && !advancingSleep && !document.hidden && !sheet.open && !inputLocked()
 }
 
 function syncSleep() {
@@ -359,7 +360,7 @@ async function commit(
   }
 }
 function perform(action: Action, quiet = false) {
-  if (!updateBoard || inputLocked() || (sleepTurns() > 0 && action.type !== 'wait')) return Promise.resolve(false)
+  if (!updateBoard || inputLocked() || (blockedTurns() > 0 && action.type !== 'wait')) return Promise.resolve(false)
   const combat: CombatEvent[] = []
   const trapEvents: TrapEvent[] = []
   const subject = action.type === 'equip' || action.type === 'use' ? inventory().find(value => value.uid === action.uid) : undefined
@@ -421,7 +422,7 @@ async function loadBoard() {
     const { createBoard } = await import('./ui/board.ts')
     boardHost.replaceChildren()
     updateBoard = createBoard(boardHost, point => void mapPoint(point), () => { stop(); renderBoard() },
-      () => inputLocked() || sheet.open || sleepTurns() > 0)
+      () => inputLocked() || sheet.open || blockedTurns() > 0)
     render()
   } catch {
     boardHost.innerHTML = `<div class="board-status" role="status"><p>探索マップを読み込めませんでした。</p>
@@ -459,10 +460,13 @@ function updateRun(run: Run) {
   const attack = meleeTarget(run, selected)
   const conditions = app.querySelector<HTMLElement>('#conditions')!
   conditions.innerHTML = statusBadges(p.statuses) +
-    (shallowAt(floor, p) ? '<span class="condition" data-terrain="shallows" title="歩くと星力を消費する地形">浅瀬</span>' : '')
+    (shallowAt(floor, p) ? '<span class="condition" data-terrain="shallows" title="歩くと星力を消費する地形">浅瀬</span>' : '') +
+    (__DEBUG_TOOLS__ && debugMode && run.collapseAt !== undefined ?
+      `<span class="condition" data-status="fear">強制退出まで <strong>${Math.max(0, run.collapseAt - run.floorTurn)}T</strong></span>` : '')
   conditions.hidden = !conditions.innerHTML
   const sleep = p.statuses.sleep ?? 0
-  const sleeping = sleep > 0
+  const remaining = inactiveTurns(p)
+  const sleeping = remaining > 0
   const context = app.querySelector('#context')!
   const here = floor.ground.filter(pile => same(pile, p))
   const loot = here.find(pile => pile.item)?.item
@@ -479,7 +483,7 @@ function updateRun(run: Run) {
   const passage = exit ? button(seal ? 'ボスを倒すと開く' : final ? '踏破する' : '階段を降りる', 'stairs', 'context-button passage-button', seal)
     : gate ? button('帰還する', 'gate', 'context-button passage-button') : ''
   if (sleeping) {
-    context.innerHTML = `<div class="sleep-count" role="status"><span>ミオは睡眠中</span><strong>残り ${sleep} ターン</strong></div>
+    context.innerHTML = `<div class="sleep-count" role="status"><span>ミオは${sleep > 0 ? '睡眠' : '麻痺'}中</span><strong>残り ${remaining} ターン</strong></div>
       ${sleepSaveFailed ? button('再試行', 'sleep-retry', 'context-button') : ''}`
   } else if (aim) {
     context.innerHTML = `<span>${aim.type === 'shot' ? '星弾' : '投擲'}の方向を選ぶ</span>${button('取消', 'cancel-aim', 'context-button')}`
@@ -491,7 +495,8 @@ function updateRun(run: Run) {
     context.innerHTML = `<span>${exit ? final ? '最深部の星門' : '下り階段' : '帰還星門'}</span>${passage}`
   } else if (target) {
     const def = enemies[target.id]
-    context.innerHTML = `<span>${enemyIcon(def)}${target.awake ? def.name : '宝箱'} ${target.awake ? `<small>HP ${target.hp}/${def.hp}</small>` : ''}</span><div class="context-actions">${button('詳細', 'enemy', 'context-button')}${shop}</div>`
+    context.innerHTML = p.statuses.delirium ? `<span>${icon('ritual', 2)}姿の揺れる影</span>${shop}` :
+      `<span>${enemyIcon(def)}${target.awake ? def.name : '宝箱'} ${target.awake ? `<small>HP ${target.hp}/${def.hp}</small>` : ''}</span><div class="context-actions">${button('詳細', 'enemy', 'context-button')}${shop}</div>`
   } else if (shop) {
     context.innerHTML = `<span>灯商いの店</span>${shop}`
   } else if (restore) {
@@ -550,7 +555,7 @@ function render() {
 async function march() {
   timer = undefined
   const before = profile.run
-  if (!before || sleepTurns() > 0 || sheet.open || inputLocked() || document.hidden || !travel.length) {
+  if (!before || blockedTurns() > 0 || sheet.open || inputLocked() || document.hidden || !travel.length) {
     stop()
     render()
     return
@@ -576,7 +581,7 @@ async function march() {
 
 async function mapPoint(point: Point) {
   if (travel.length || timer !== undefined) { stop(); render(); return }
-  if (inputLocked() || sleepTurns() > 0 || sheet.open || !profile.run) return
+  if (inputLocked() || blockedTurns() > 0 || sheet.open || !profile.run) return
   const run = profile.run
   const { player: p, floor } = run
   if (aim) {
@@ -608,13 +613,13 @@ async function mapPoint(point: Point) {
     return
   }
   if (!profile.settings.pad && distance(p, point) > 1 && !hasStatus(run) &&
-    p.hp * 3 > p.maxHp && p.stars > 15 && !floor.enemies.some(value => value.awake && !isNeutralKeeper(run, value) && floor.visible[index(floor, value)])) {
+    p.hp * 3 > p.maxHp && p.stars > 15 && !floor.enemies.some(value => value.awake && !isNeutralKeeper(run, value) && enemyVisible(run, value))) {
     travel = safePath(floor, p, point)
     if (travel.length) { renderBoard(); await march() }
   }
 }
 async function direction(to: Point) {
-  if (inputLocked() || sleepTurns() > 0 || !profile.run) return
+  if (inputLocked() || blockedTurns() > 0 || !profile.run) return
   if (aim) {
     const pending = aim
     aim = undefined
@@ -627,6 +632,7 @@ async function direction(to: Point) {
 
 async function shopAwareMove(to: Point, quiet = false) {
   const run = profile.run
+  if (run && !canApproach(run, run.player, to)) { toast('恐怖で近づけない。横や後ろへ退こう。'); return }
   if (run && canStep(run.floor, run.player, to) && leavingWithDebt(run, to)) {
     confirm('未払いで店を出る？', '追徴の衛兵が現れ、帰還できなくなります。逃げ切るには下の階へ進みます。',
       `shop-leave:${to.x}:${to.y}`, '未払いのまま出る', true)
@@ -788,6 +794,7 @@ function relicSkills(value: Item) {
   return `<dl class="relic-skills"><dt>固有能力</dt><dd>${abilityNames[def.passive]}</dd>
     ${def.tactic ? `<dt>追加効果</dt><dd>${describeTactic(def.tactic)}</dd>` : ''}
     ${def.strikeStars ? `<dt>攻撃枠での消費</dt><dd>近接攻撃の命中ごとに星力${def.strikeStars}。</dd>` : ''}
+    ${def.resists?.length ? `<dt>装備中の耐性</dt><dd>${def.resists.map(status => statusNames[status]).join('・')}を防ぐ。</dd>` : ''}
     <dt>継承能力 ${inherited.length}/${sockets(value)}</dt>
     <dd>${inherited.map(flag => abilityNames[flag]).join('・') || 'なし'}</dd></dl>`
 }
@@ -830,9 +837,10 @@ function showItem(uid: number) {
   const use = carried && def.kind !== 'bag' ? (
     def.effect.type === 'shot' ? button('星弾を構える', `aim:shot:${uid}`, 'primary') :
     button(unknown ? '発動して識別' : def.kind === 'relic' ? '発動' : '使う', `use-menu:${uid}`, 'primary',
-      !unknown && def.kind === 'relic' && (value.upgrade < 0 || ((value.locked || fixed) && value.upgrade === 0)))
+      def.kind === 'relic' && (!!carried.player.statuses.seal || !unknown && (value.upgrade < 0 || ((value.locked || fixed) && value.upgrade === 0))))
   ) : ''
   modal(itemName(value), `<div class="item-detail">${visibleItemIcon(profile.run, value)}<div>${powers}</div></div>
+    ${def.kind === 'relic' && carried?.player.statuses.seal ? '<p class="muted">封印中のため遺物を発動できません。</p>' : ''}
     ${equip ? `<div class="button-row">${equip}</div>` : ''}
     <div class="button-row">${use}${carried && !value.locked && !fixed ? button('投げる', `throw-confirm:${uid}`) + button('置く', `drop-confirm:${uid}`) +
     (standingOnLoot(carried) && carried.floor.ground.some(value => value.item && same(value, carried.player)) ? button('足元と交換', `swap-confirm:${uid}`) : '') : ''}
@@ -1271,6 +1279,7 @@ function showUse(uid: number) {
   if (!value) return
   const def = items[value.id]
   if (def.kind === 'bag') return
+  if (def.kind === 'relic' && profile.run?.player.statuses.seal) return
   if (isUnknown(profile.run, value)) {
     confirm('未識別の遺物を発動', '1ターン使って正体を調べます。発動できる場合は効果が起き、遺物が消滅することがあります。',
       `use:${uid}`, '発動して識別', true)
@@ -1895,7 +1904,7 @@ const keys: Record<string, number> = {
   Numpad2: 0, Numpad3: 1, Numpad6: 2, Numpad9: 3, Numpad8: 4, Numpad7: 5, Numpad4: 6, Numpad1: 7,
 }
 window.addEventListener('keydown', event => {
-  if (event.repeat || inputLocked() || sleepTurns() > 0 || !profile.run || sheet.open || event.ctrlKey || event.altKey || event.metaKey) return
+  if (event.repeat || inputLocked() || blockedTurns() > 0 || !profile.run || sheet.open || event.ctrlKey || event.altKey || event.metaKey) return
   const dir = Object.hasOwn(keys, event.code) ? keys[event.code] : undefined
   if (dir !== undefined) {
     event.preventDefault()

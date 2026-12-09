@@ -2432,6 +2432,57 @@ try {
     await context.close()
     console.log('320×568 追加55体の表示と選択、遺物61種・道具26種の固有コマと表示')
   }
+  {
+    const { page, context } = await open(320, 568)
+    const out = '.qa/v0910'
+    mkdirSync(out, { recursive: true })
+    const profile = newProfile()
+    assert.ok(start(profile, 17))
+    const run = profile.run
+    run.floor.enemies = []; run.floor.traps = []; run.floor.chests = []; run.floor.ground = []
+    run.player.inventory = [item(++run.serial, 'flint', 1)]
+    run.player.statuses = { paralysis: 4, seal: 12, darkness: 12, weakness: 12, delirium: 12 }
+    const beforePoint = { x: run.player.x, y: run.player.y }
+    sight(run.floor, run.player)
+    await replaceSave(page, { revision: 1, current: profile, backup: profile })
+    await page.getByText('ミオは麻痺中', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('button', { name: '足踏み' }).isDisabled(), true)
+    await layout(page, 320, 568)
+    await page.screenshot({ path: `${out}/paralyzed-320.png` })
+    await turn(page, 4)
+    const normal = await read(page)
+    assert.deepEqual({ x: normal.current.run.player.x, y: normal.current.run.player.y }, beforePoint)
+    assert.equal(normal.current.run.player.statuses.paralysis, undefined)
+    assert.equal(normal.current.run.player.statuses.seal, 8)
+    const dialog = page.getByRole('dialog')
+    const press = (name, target = dialog) => target.getByRole('button', { name, exact: true }).tap()
+    await press('道具', page)
+    await dialog.getByRole('button', { name: /星火の穂先/ }).tap()
+    await dialog.getByText('封印中のため遺物を発動できません。').waitFor()
+    assert.equal(await dialog.getByRole('button', { name: '発動', exact: true }).isDisabled(), true)
+    await press('×')
+    await press('設定', page)
+    await press('デバッグモード')
+    await press('通常セーブを複製して開く')
+    await press('複製して開く')
+    await press('ミオ')
+    await press('状態異常をすべて解除')
+    await dialog.getByText('反映しました。').waitFor()
+    await press('場所')
+    await press('強制退出の検証を開始')
+    await dialog.getByText('反映しました。').waitFor()
+    await press('×')
+    await page.getByText('強制退出まで').waitFor()
+    await page.screenshot({ path: `${out}/collapse-320.png` })
+    for (let i = 5; i < 9; i++) { await press('足踏み', page); await turn(page, i) }
+    await press('足踏み', page)
+    await page.getByRole('heading', { name: '星灯の港', exact: true }).waitFor()
+    assert.equal((await read(page, 'star-tide-labyrinth-debug')).current.home.last.outcome, 'death')
+    assert.deepEqual(await read(page), normal)
+    assert.deepEqual(errors, [])
+    await context.close()
+    console.log('320×568 麻痺の自動復帰・封印中の発動制限・デバッグ枠限定の強制退出と通常セーブ分離')
+  }
   if (process.env.LABYRINTH_TEST_RELEASE) {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]
     assert.ok(entry)

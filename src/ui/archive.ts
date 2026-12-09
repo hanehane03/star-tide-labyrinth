@@ -8,6 +8,7 @@ import { totalKills } from '../core/adventure.ts'
 import type { Home } from '../core/model.ts'
 import { enemyIcon, icon, itemIcon } from './art.ts'
 import { describeBag, describeEffect } from './effects.ts'
+import { conditionNotes } from '../content/conditions.ts'
 
 export const archiveTabs = { relic: '遺物', enemy: '敵', resonance: '共鳴', fusion: '合成', item: '道具', exploration: '探索' } as const
 export type ArchiveTab = keyof typeof archiveTabs
@@ -62,7 +63,7 @@ function floorRanges(floors: number[]) {
 }
 
 function enemyEntry(def: EnemyDef, count: number, places: Record<string, number[]> | undefined) {
-  const ability = def.contact ? `攻撃によって${statusNames[def.contact.status]}を与える` : def.trait ? enemyAbilities[def.trait] :
+  const ability = def.trait ? enemyAbilities[def.trait] :
     Object.hasOwn(bosses, def.id) ? '体力に応じて予告付きの攻撃を使い分ける' :
     def.id === 'pursuer' ? '盗みを働いたミオを追跡する' :
     def.id === 'shopkeeper' ? '盗みや攻撃を受けると敵対する' : 'なし'
@@ -70,7 +71,8 @@ function enemyEntry(def: EnemyDef, count: number, places: Record<string, number[
   const names = Object.entries(places ?? {}).filter(([, floors]) => floors.length).map(([id, floors]) =>
     `<li>${dungeons.find(dungeon => dungeon.id === id)?.name ?? '検証ダンジョン'} ${floorRanges(floors)}</li>`)
   const locations = names.length ? `<ul class="enemy-places">${names.join('')}</ul>` : '<p>出現場所は未記録です。</p>'
-  return entry(def.name, `<p>特殊能力　${ability}</p>${advice ? `<p>${advice}</p>` : ''}
+  const contact = def.contact ? `攻撃で${statusNames[def.contact.status]}を与える` : ''
+  return entry(def.name, `<p>特殊能力　${[ability === 'なし' && contact ? '' : ability, contact].filter(Boolean).join('。')}</p>${advice ? `<p>${advice}</p>` : ''}
     <p>HP ${def.hp} · 攻撃 ${def.attack} · 防御 ${def.defense}</p>
     <strong>討伐を記録した場所</strong>${locations}`, enemyIcon(def), `討伐 ${count}`)
 }
@@ -94,7 +96,8 @@ export function archiveView(home: Home, tab: ArchiveTab) {
       return entry(def.name, `<p>${def.lore}</p><p>${rarities[def.rarity]} · ${category(def)} · 攻撃 ${def.attack} / 防御 ${def.defense}</p>
         <p>累計入手 ${found.count} · 最高強化値 ${found.highest >= 0 ? '+' : ''}${found.highest}</p>
         ${found.used ? `<p>固有能力　${abilityNames[def.passive]}</p>${def.tactic ? `<p>追加効果　${describeTactic(def.tactic)}</p>` : ''}
-          ${def.strikeStars ? `<p>攻撃枠で近接攻撃を当てるたび星力${def.strikeStars}。</p>` : ''}<p>発動　${describeEffect(def.effect)}</p>`
+          ${def.strikeStars ? `<p>攻撃枠で近接攻撃を当てるたび星力${def.strikeStars}。</p>` : ''}
+          ${def.resists?.length ? `<p>装備中は${def.resists.map(status => statusNames[status]).join('・')}を防ぐ。</p>` : ''}<p>発動　${describeEffect(def.effect)}</p>`
           : '<p>使用すると能力が記録されます。</p>'}`, itemIcon(def), state)
     }).join('')
   } else if (tab === 'enemy') {
@@ -120,6 +123,8 @@ export function archiveView(home: Home, tab: ArchiveTab) {
     content = book.traps.map(id => entry(traps[id].name, `<p>${trapHints[traps[id].effect]}</p>`, icon(traps[id].atlas ?? 'tiles', traps[id].art))).join('')
     content += book.terrain.map((id: TerrainId) => entry(terrain[id][0], `<p>${terrain[id][1]}</p>`)).join('')
     content += (home.exploration?.floors ?? []).map(id => entry(specialFloors[id].name, `<p>${specialFloors[id].hint}</p>`)).join('')
+    content += (book.conditions ?? []).filter(id => Object.hasOwn(conditionNotes, id)).map(id =>
+      entry(statusNames[id], `<p>${conditionNotes[id as keyof typeof conditionNotes]}</p>`)).join('')
     if (home.exploration?.secretRooms) content += `<p>隠し部屋の発見 ${home.exploration.secretRooms} 回</p>`
   }
   return `<nav class="button-row archive-tabs" aria-label="図鑑の種類">${tabs}</nav>

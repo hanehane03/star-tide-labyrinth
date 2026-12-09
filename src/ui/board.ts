@@ -4,6 +4,7 @@ import type { Action, Point, Run } from '../core/model.ts'
 import { directions, distance, index, inside, same, walkable } from '../world/grid.ts'
 import { actionsAtlas, art, attackAtlas, finalAtlases, itemFrame, walkAtlas, type Atlas } from './art.ts'
 import { enemyVisible } from '../core/perception.ts'
+import { inactiveTurns } from '../core/conditions.ts'
 import type { CombatPlayback } from './combat-playback.ts'
 import { CombatScene, hasEnemyProfileSprite } from './combat-scene.ts'
 import { attackFrame, mioAttackDuration, strikeDirection } from './attack-motion.ts'
@@ -223,13 +224,14 @@ class DungeonScene extends Phaser.Scene {
     const chestAt = (p: Point) => backdrop ? prop(p, 5) : paint(p, 'tiles', 6)
     for (const chest of floor.chests) if (walkable(floor, chest) && visible(chest)) chestAt(chest)
     const drawn = new Set<number>()
+    const delirium = !!player.statuses.delirium
     const priorities = [...floor.ground].sort((a, b) => Number(!!b.item) - Number(!!a.item))
     for (const pile of priorities) {
       const k = index(floor, pile)
       if (!visible(pile) || drawn.has(k)) continue
       drawn.add(k)
       if (backdrop) this.layer.add(this.add.ellipse(xAt(pile), yAt(pile) + 9, 22, 7, 0x0e1c2e, 0.76))
-      const image = pile.item ? paint(pile, ...itemFrame(run, pile.item)) : paint(pile, 'supplies', 15)
+      const image = pile.item ? delirium ? paint(pile, 'ritual', 2, 0xe3bdf1) : paint(pile, ...itemFrame(run, pile.item)) : paint(pile, 'supplies', 15)
       image.setScale(backdrop ? 0.9 : 0.78)
     }
     for (const point of route) overlay.fillStyle(0xaadfd6, 0.62).fillCircle(xAt(point), yAt(point), 1.7)
@@ -237,11 +239,11 @@ class DungeonScene extends Phaser.Scene {
     for (const enemy of floor.enemies) {
       if (!visible(enemy) || !enemyVisible(run, enemy)) continue
       const def = enemies[enemy.id]
-      const idle = enemyPose(enemy.id, sample)
+      const idle = !delirium && enemyPose(enemy.id, sample)
       if (!enemy.awake) chestAt(enemy)
       else {
-        const sprite = idle ? paint(enemy, ...idle) : paint(enemy, def.atlas ?? 'foes', def.art)
-        fighters.set(enemy.uid, sprite.setFlipX(this.rightFacingEnemies.has(enemy.uid)).setAlpha(enemy.statuses.sleep ? 0.8 : 1))
+        const sprite = delirium ? paint(enemy, 'foes', 1, 0xd8adf1) : idle ? paint(enemy, ...idle) : paint(enemy, def.atlas ?? 'foes', def.art)
+        fighters.set(enemy.uid, sprite.setFlipX(this.rightFacingEnemies.has(enemy.uid)).setAlpha(inactiveTurns(enemy) ? 0.8 : 1))
       }
       if (enemy.uid === selected) {
         overlay.lineStyle(1, 0xf5d290, 1).strokeRoundedRect(xAt(enemy) - 15, yAt(enemy) - 15, 30, 30, 4)
@@ -257,7 +259,7 @@ class DungeonScene extends Phaser.Scene {
     this.layer.add(lamp)
     const frame = player.facing * 2
     const ritual = action === 'appraise' || action === 'cleanse'
-    const strike = !combat && !player.statuses.sleep && action === 'attack'
+    const strike = !combat && !inactiveTurns(player) && action === 'attack'
     const reduced = strike && matchMedia('(prefers-reduced-motion: reduce)').matches
     const pose = player.statuses.sleep ? 4
       : action === 'use' || ritual ? 2 : action === 'pick' || action === 'open' ? 3 : undefined
@@ -268,7 +270,7 @@ class DungeonScene extends Phaser.Scene {
     this.playerSprite = strike ? paint(player, attacks, attackFrame(player.facing, 0, reduced))
       : pose !== undefined ? paint(player, poses, pose) : paint(player, walk, step ? frame + 1 : frame)
     this.layer.add(overlay)
-    const conditions = (['sleep', 'poison', 'confuse', 'slow', 'haste', 'regen'] as const satisfies readonly Status[])
+    const conditions = (['sleep', 'paralysis', 'seal', 'darkness', 'fear', 'weakness', 'delirium', 'poison', 'confuse', 'slow', 'haste', 'regen'] as const satisfies readonly Status[])
       .filter(id => (player.statuses[id] ?? 0) > 0)
     if (conditions.length && !combat) {
       const label = conditions.slice(0, 2).map(id => statusNames[id]).join('・')
@@ -292,7 +294,7 @@ class DungeonScene extends Phaser.Scene {
         p => xAt(p) > 0 && xAt(p) < WIDTH && yAt(p) > 0 && yAt(p) < HEIGHT &&
           inside(floor, p) && (visible(p) || distance(player, p) <= 1),
         direction ? { at: player, direction, facing: player.facing } : undefined,
-        sample, this.enemyDepartures)
+        sample, this.enemyDepartures, delirium)
       this.combatScene.draw(performance.now())
     } else if (!player.statuses.sleep && (step || pose !== undefined || strike)) {
       if (strike && direction) {
@@ -302,7 +304,7 @@ class DungeonScene extends Phaser.Scene {
           direction, reduced, facing: player.facing, atlas: attacks, walk }
       } else this.motion = this.time.delayedCall(155 / speed, () => this.playerSprite?.setTexture(walk, frame))
     }
-    if (!combat) {
+    if (!combat && !delirium) {
       for (const [uid, from] of this.enemyDepartures) {
         const sprite = fighters.get(uid)
         if (!sprite) continue

@@ -1,4 +1,5 @@
 import type { EnemyDef } from './content.ts'
+import { conditionRules } from './conditions.ts'
 
 export const finalFoeAtlases = ['finalFoesLantern', 'finalFoesRuins', 'finalFoesMoon', 'finalFoesDepth', 'finalFoesSpire',
   'finalFoesAbyss', 'finalFoesEndless', 'finalFoesSilent', 'finalFoesAltar', 'finalFoesDeep', 'finalFoesWander'] as const
@@ -87,9 +88,15 @@ const groups: readonly { habitat: string | readonly string[]; foes: readonly Spe
 ]
 
 const deepHabitats = ['drowned-sanctum', 'primordial-spire', 'void-abyss', 'primordial-spire', 'endless-corridor']
+const afflictions: Readonly<Partial<Record<string, keyof typeof conditionRules.newDuration>>> = {
+  'triple-clockworm': 'paralysis', 'cairn-rook': 'seal', 'wax-owl': 'darkness',
+  'crease-phantom': 'fear', 'amphora-wight': 'weakness', 'lantern-toad': 'delirium',
+}
 export const finalEnemies: EnemyDef[] = groups.flatMap(({ habitat, foes }, sheet) => foes.map((entry, row) => {
   const [id, name, min, hp, attack, defense, xp, weight, trait, drop, hint, contact] = entry
   const onlyIn = typeof habitat === 'string' ? habitat : sheet === 9 ? deepHabitats[row] : undefined
-  return { id, name, min, hp, attack, defense, xp, weight, trait, drop, hint, contact, onlyIn,
+  const status = afflictions[id]
+  return { id, name, min, hp, attack, defense, xp, weight, trait, drop, hint, onlyIn,
+    contact: status ? { status, turns: conditionRules.newDuration[status], chance: conditionRules.contactChance } : contact,
     habitats: onlyIn ? undefined : habitat as readonly string[], art: row * 5, atlas: finalFoeAtlases[sheet] }
 }))

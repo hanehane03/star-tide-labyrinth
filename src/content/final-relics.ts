@@ -1,4 +1,5 @@
-import type { Ability, Effect, Relic } from './content.ts'
+import type { Ability, Effect, Relic, Status } from './content.ts'
+import { conditionRules } from './conditions.ts'
 import type { RelicTactic } from './relic-tactics.ts'
 
 export const finalRelicAtlases = ['finalRelicsShore', 'finalRelicsCurrent', 'finalRelicsGloam', 'finalRelicsNight'] as const
@@ -86,8 +87,21 @@ const groups: readonly Spec[][] = [
 ]
 
 const rarityWeights = [6, 5, 3, 2, 1, 1]
+const wards: Readonly<Partial<Record<string, Status>>> = {
+  'moth-ribbon': 'paralysis', 'pivot-slate': 'seal', 'spindle-lamp': 'darkness',
+  'heart-bookmark': 'fear', 'reed-mat': 'weakness', 'foam-mirror': 'delirium',
+}
+const casts: Readonly<Partial<Record<string, keyof typeof conditionRules.newDuration>>> = {
+  'bronze-tooth': 'paralysis', 'copper-reed': 'seal', 'folded-scepter': 'darkness',
+  'red-quill': 'fear', 'deep-spinner': 'delirium',
+  'basalt-hatchet': 'weakness',
+}
 export const finalRelics: Relic[] = groups.flatMap((group, sheet) => group.map((entry, art) => {
   const [id, name, onlyIn, min, rarity, attack, defense, sockets, passive, effect, tactic, lore, options] = entry
-  return { id, name, onlyIn, min, rarity, attack, defense, sockets, passive, effect, tactic, lore, art, kind: 'relic',
+  const ward = wards[id]
+  const cast = casts[id]
+  return { id, name, onlyIn, min, rarity, attack, defense, sockets, passive, tactic, lore, art, kind: 'relic',
+    resists: ward ? [ward] : undefined,
+    effect: cast ? { type: 'status', status: cast, power: conditionRules.newDuration[cast], target: 'enemy' } : effect,
     atlas: finalRelicAtlases[sheet], weight: options?.dropOnly ? 0 : rarityWeights[rarity], max: options?.max, strikeStars: options?.strikeStars }
 }))

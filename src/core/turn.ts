@@ -12,15 +12,17 @@ import { isNeutralKeeper, raiseAlarm, sellInDungeon, settleDungeonShop, shopBloc
 import { exploration, openSecret, recordSpecialFloor } from '../world/special.ts'
 import { defaultFloorBalance, enemyDropChance, enemyExperience, experienceRequired, resolveFloorBalance,
   trapActivationChance, type FloorBalance } from '../content/dungeon-balance.ts'
-import { catalogueDefeat, catalogueFloor, catalogueItem, catalogueTerrain, catalogueTrap } from './codex.ts'
+import { catalogueCondition, catalogueDefeat, catalogueFloor, catalogueItem, catalogueTerrain, catalogueTrap } from './codex.ts'
 import { closeJourney, noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
 import { inBossDanger, sealClosed } from './boss.ts'
 import { dryShallows, shallowAt, shallowWater } from '../world/flood.ts'
 import { storageCapacity, usedSlots } from './storage.ts'
-import { floorStayWarning } from '../content/floor-stay.ts'
+import { floorStay, floorStayWarning } from '../content/floor-stay.ts'
 import { enemyVisible } from './perception.ts'
+import { conditionRules } from '../content/conditions.ts'
+import { canApproach, clearParalysis, inactiveTurns, weakened } from './conditions.ts'
 import { returnSlots, tacticBonus } from './relic-tactics.ts'
 
 interface TurnEffects {
@@ -46,10 +48,10 @@ export function stats(player: Run['player'], progression = defaultFloorBalance.p
       balance.baseDefense + (player.level - 1) * balance.defenseGrowth + trainingBonus(player.training, 'defense'),
   }
   return {
-    attack: base.attack + (a?.kind === 'relic' ? a.attack + attack!.upgrade : 0)
-      + (player.hp === player.maxHp && passives.has('first') ? 3 : 0),
-    defense: base.defense + player.guard
-      + (d?.kind === 'relic' ? d.defense + defense!.upgrade : 0),
+    attack: weakened(base.attack + (a?.kind === 'relic' ? a.attack + attack!.upgrade : 0)
+      + (player.hp === player.maxHp && passives.has('first') ? 3 : 0), player),
+    defense: weakened(base.defense + player.guard
+      + (d?.kind === 'relic' ? d.defense + defense!.upgrade : 0), player),
     passives, needXp: experienceRequired(player.level, progression),
   }
 }
@@ -166,6 +168,7 @@ function hurtEnemy(run: Run, enemy: Enemy, power: number, turn: TurnEffects,
     say(run, '浅瀬の潮が攻撃を和らげた。')
   }
   enemy.hp -= power
+  if (power > 0 && clearParalysis(enemy) && enemy.hp > 0) say(run, enemies[enemy.id].name + 'の麻痺が被弾で解けた。')
   enemy.awake = true
   turn.combat.push({ ...strike, target: fighter(enemy), damage: power, defeated: enemy.hp <= 0 })
   say(run, `${enemies[enemy.id].name}に ${power} ダメージ。`)
@@ -175,8 +178,12 @@ function hurtEnemy(run: Run, enemy: Enemy, power: number, turn: TurnEffects,
 const resistsStatus = (passives: ReadonlySet<Ability>, status: Status) =>
   (status === 'sleep' && passives.has('lucid')) || (status === 'poison' && passives.has('antidote'))
 
-function grant(run: Run, actor: Actor, status: Status, turns: number, turn: TurnEffects): void {
-  if (actor === run.player && resistsStatus(stats(run.player).passives, status)) {
+function grant(run: Run, actor: Actor, status: Status, turns: number, turn: TurnEffects, source?: Enemy): void {
+  if (actor === run.player && (resistsStatus(stats(run.player).passives, status) ||
+    run.player.inventory.some(value => {
+      const def = items[value.id]
+      return def.kind === 'relic' && def.resists?.includes(status) && Object.values(run.player.gear).includes(value.uid)
+    }))) {
     say(run, statusNames[status] + 'を防いだ。')
     return
   }
@@ -184,12 +191,15 @@ function grant(run: Run, actor: Actor, status: Status, turns: number, turn: Turn
   if (status === 'sleep' && encounter && actor !== run.player && (actor as Enemy).uid === encounter.uid) {
     turns = Math.min(turns, bosses[encounter.id].sleepLimit)
   }
+  if (status === 'paralysis' && encounter?.uid === (actor as Enemy).uid) turns = Math.min(turns, conditionRules.bossLimit)
   if (turns >= (actor.statuses[status] ?? 0)) {
     actor.statuses[status] = turns
+    if (status === 'fear' && actor === run.player) actor.fearOf = source?.uid
     const refreshed = turn.refreshed.get(actor) ?? new Set<Status>()
     refreshed.add(status)
     turn.refreshed.set(actor, refreshed)
   }
+  if (actor === run.player || enemyVisible(run, actor as Enemy)) catalogueCondition(turn.home, status)
   say(run, `${actor === run.player ? 'ミオ' : enemies[(actor as Enemy).id].name}に${statusNames[status]}。`)
 }
 
@@ -230,7 +240,10 @@ function hurtByTrap(run: Run, actor: Actor, turn: TurnEffects, power: number) {
   const padding = wornBag(run.player.inventory, run.player.gear)?.trapReduction ?? 0
   const damage = Math.min(Math.max(0, power - padding), Math.max(0, actor.hp - 1))
   actor.hp -= damage
-  if (damage) turn.combat.push({ target: fighter(run.player), damage, trap: true })
+  if (damage) {
+    clearParalysis(actor)
+    turn.combat.push({ target: fighter(run.player), damage, trap: true })
+  }
   return damage
 }
 
@@ -520,7 +533,7 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
         delete p.statuses.slow
       }
       return true
-    case 'cure': p.statuses = {}; return true
+    case 'cure': p.statuses = {}; delete p.fearOf; return true
     case 'blood-haste':
       if (p.hp <= 4) return false
       p.hp -= 4
@@ -594,7 +607,7 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
       else if (effect.target === 'area') {
         for (const enemy of run.floor.enemies) if (seen(run, enemy) && distance(p, enemy) <= 3) grant(run, enemy, effect.status, effect.power, turn)
       } else {
-        const enemy = targetEnemy(run, uid)
+        const enemy = targetEnemy(run, uid) ?? (uid === undefined ? meleeTarget(run) : undefined)
         if (!enemy || !canStep(run.floor, p, enemy)) return false
         face(run, offset(p, enemy))
         grant(run, enemy, effect.status, effect.power, turn)
@@ -665,11 +678,11 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     return true
   }
   if (action.type === 'move') {
-    if (!canStep(floor, p, action.to) || occupied(floor, action.to) || closedChest(floor, action.to)) return false
+    if (!canStep(floor, p, action.to) || occupied(floor, action.to) || closedChest(floor, action.to) || !canApproach(run, p, action.to)) return false
     let to = action.to
     if (p.statuses.confuse) {
       const options = directions.map(dir => add(p, dir)).filter(point => canStep(floor, p, point) &&
-        !occupied(floor, point) && !closedChest(floor, point))
+        !occupied(floor, point) && !closedChest(floor, point) && canApproach(run, p, point))
       if (!options.length) return false
       to = choose(run, options)
     }
@@ -705,7 +718,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       const critical = roll(run, 100) < balance.critical + (passives.has('keen') ? 15 : 0)
       if (critical) say(run, '会心の一撃！')
       const weakness = (def.trait === 'support' || def.trait === 'reef') && passives.has('sever') ? tideEnemyRules.support.weakness : 0
-      const power = Math.max(1, attack - def.defense + roll(run, 3) - 1 + weakness + tacticBonus(run, enemy, 'melee')) * (critical ? 2 : 1)
+      const power = Math.max(1, attack - weakened(def.defense, enemy) + roll(run, 3) - 1 + weakness + tacticBonus(run, enemy, 'melee')) * (critical ? 2 : 1)
       hurtEnemy(run, enemy, power, turn, { attacker: fighter(p), melee: true, critical })
       const weapon = p.inventory.find(value => value.uid === p.gear.attack)
       const heldDef = weapon && items[weapon.id]
@@ -713,11 +726,12 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
         p.stars = Math.max(0, p.stars - heldDef.strikeStars)
         say(run, `${heldDef.name}が星力を使った。`)
       }
-      if (def.trait === 'riposte' && enemy.hp > 0 && !enemy.statuses.sleep && !enemy.statuses.confuse && !enemy.statuses.slow &&
+      if (def.trait === 'riposte' && enemy.hp > 0 && !inactiveTurns(enemy) && !enemy.statuses.confuse && !enemy.statuses.slow && !enemy.statuses.seal &&
         (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible)) {
         const damage = Math.min(2, p.hp - 1)
         if (damage > 0) {
           p.hp -= damage
+          clearParalysis(p)
           combat.push({ attacker: fighter(enemy), target: fighter(p), damage, melee: true })
           say(run, `${def.name}が打撃を返した。${damage}ダメージ。`)
         }
@@ -844,6 +858,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   }
   if (action.type === 'use') {
     if (def.kind === 'bag' || def.effect.type === 'shot') return false
+    if (def.kind === 'relic' && p.statuses.seal) return false
     if (def.effect.type === 'return' && shopBlocksReturn(run)) return false
     const blind = isUnknown(run, held)
     if (blind) {
@@ -884,7 +899,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
         const bonus = modifiers.reduce((total, { effect }) =>
           total + (effect.kind === 'long-shot' && distance(p, enemy) >= effect.distance ? effect.damage : 0), 0)
         const power = def.effect.power + (stats(p).passives.has('focus') ? 4 : 0) + bonus + tacticBonus(run, enemy, 'shot')
-        const shielded = enemies[enemy.id].trait === 'mirror-shell' && !enemy.statuses.sleep && !enemy.statuses.confuse
+        const shielded = enemies[enemy.id].trait === 'mirror-shell' && !inactiveTurns(enemy) && !enemy.statuses.confuse && !enemy.statuses.seal
         if (shielded) say(run, '月鏡の盾が星弾を逸らした。')
         hurtEnemy(run, enemy, shielded ? Math.max(1, Math.floor(power / 2)) : power, turn, { attacker: fighter(p) })
         if (def.effect.status && enemy.hp > 0) grant(run, enemy, def.effect.status, 5, turn)
@@ -934,6 +949,10 @@ function bossTurn(run: Run, enemy: Enemy, close: boolean, turn: TurnEffects): bo
   const rule = bosses[encounter.id]
   const attack = encounter.attack
   const p = run.player
+  if (enemy.statuses.seal || enemy.statuses.darkness) {
+    delete encounter.attack
+    return false
+  }
   if (attack) {
     if (run.floorTurn < attack.due) return true
     delete encounter.attack
@@ -941,8 +960,9 @@ function bossTurn(run: Run, enemy: Enemy, close: boolean, turn: TurnEffects): bo
     const spec = bossMoves[attack.move]
     const hit = inBossDanger(p, attack)
     if (hit && (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible)) {
-      const damage = Math.max(1, spec.power - stats(p).defense)
+      const damage = Math.max(1, weakened(spec.power, enemy) - stats(p).defense)
       p.hp -= damage
+      clearParalysis(p)
       turn.combat.push({ attacker: fighter(enemy), target: fighter(p), damage })
       say(run, `${spec.name}で ${damage} ダメージ。`)
       if (p.hp <= 0) run.fall = `enemy:${enemy.id}`
@@ -985,14 +1005,15 @@ function bossTurn(run: Run, enemy: Enemy, close: boolean, turn: TurnEffects): bo
 }
 
 const waterGuard = (run: Run, enemy: Enemy) =>
-  enemies[enemy.id].trait === 'weft' && !enemy.statuses.slow && !enemy.statuses.sleep && shallowAt(run.floor, enemy)
+  enemies[enemy.id].trait === 'weft' && !enemy.statuses.slow && !enemy.statuses.seal && !inactiveTurns(enemy) && shallowAt(run.floor, enemy)
 
 function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   if (isNeutralKeeper(run, enemy)) return
   const { combat } = turn
   const { floor, player: p } = run
   const def = enemies[enemy.id]
-  if (enemy.statuses.sleep || (enemy.statuses.slow && run.floorTurn % 2)) return
+  const trait = enemy.statuses.seal ? undefined : def.trait
+  if (inactiveTurns(enemy) || (enemy.statuses.slow && run.floorTurn % 2)) return
   const close = canStep(floor, enemy, p)
   if (!enemy.awake) {
     if (!close) return
@@ -1000,12 +1021,19 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     say(run, '宝箱が動いた！')
     return
   }
-  if (enemy.statuses.confuse) {
+  if (enemy.statuses.fear && distance(enemy, p) <= 5) {
+    if (floor.boss?.uid === enemy.uid) delete floor.boss.attack
+    const retreat = directions.map(dir => add(enemy, dir)).find(to => canStep(floor, enemy, to) && vacant(floor, to) &&
+      distance(to, p) > distance(enemy, p))
+    if (retreat) { Object.assign(enemy, retreat); trigger(run, enemy, turn) }
+    return
+  }
+  if (enemy.statuses.confuse || enemy.statuses.delirium) {
     if (run.floor.boss?.uid === enemy.uid) delete run.floor.boss.attack
     const to = add(enemy, choose(run, directions))
     if (!canStep(floor, enemy, to) || same(to, p) || closedChest(floor, to)) return
     const other = floor.enemies.find(value => same(value, to))
-    if (other) hurtEnemy(run, other, Math.max(1, def.attack - enemies[other.id].defense), turn, { attacker: fighter(enemy), melee: true })
+    if (other) hurtEnemy(run, other, Math.max(1, weakened(def.attack, enemy) - weakened(enemies[other.id].defense, other)), turn, { attacker: fighter(enemy), melee: true })
     else {
       Object.assign(enemy, to)
       trigger(run, enemy, turn)
@@ -1013,7 +1041,8 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     return
   }
   if (bossTurn(run, enemy, close, turn)) return
-  if ((def.trait === 'weft' || def.trait === 'swim') && !shallowAt(floor, enemy) && !enemy.statuses.slow && seen(run, enemy)) {
+  if (enemy.statuses.darkness && !close) return
+  if ((trait === 'weft' || trait === 'swim') && !shallowAt(floor, enemy) && !enemy.statuses.slow && seen(run, enemy)) {
     const water = directions.map(dir => add(enemy, dir)).find(to => !same(p, to) &&
       canStep(floor, enemy, to) && vacant(floor, to) && shallowAt(floor, to))
     if (water) {
@@ -1021,7 +1050,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
       return
     }
   }
-  if (def.trait === 'weaver' && seen(run, enemy) && run.floorTurn % tideEnemyRules.weaver.every === 0) {
+  if (trait === 'weaver' && seen(run, enemy) && run.floorTurn % tideEnemyRules.weaver.every === 0) {
     const ally = floor.enemies.find(ally => ally !== enemy && ally.awake && !ally.statuses.haste && !ally.statuses.sleep &&
       distance(ally, enemy) <= tideEnemyRules.weaver.reach && !isNeutralKeeper(run, ally) && !Object.hasOwn(bosses, ally.id))
     if (ally) {
@@ -1030,12 +1059,12 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
       return
     }
   }
-  const healing = def.trait === 'support' ? tideEnemyRules.support : def.trait === 'reef' ? tideEnemyRules.reef : undefined
+  const healing = trait === 'support' ? tideEnemyRules.support : trait === 'reef' ? tideEnemyRules.reef : undefined
   if (healing && seen(run, enemy) && run.floorTurn % healing.every === 0) {
     const room = floor.rooms.find(value => inRoom(value, enemy))
     const ally = room && floor.enemies.find(value => value !== enemy && value.hp > 0 && inRoom(room, value) &&
       distance(enemy, value) <= tideEnemyRules.support.reach && !isNeutralKeeper(run, value) &&
-      value.uid !== floor.boss?.uid && value.hp < enemies[value.id].hp && (def.trait !== 'reef' || shallowAt(floor, value)))
+      value.uid !== floor.boss?.uid && value.hp < enemies[value.id].hp && (trait !== 'reef' || shallowAt(floor, value)))
     if (ally) {
       const recovered = Math.min(healing.heal, enemies[ally.id].hp - ally.hp)
       ally.hp += recovered
@@ -1043,16 +1072,17 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
       return
     }
   }
-  if (!close && (def.trait === 'ranged' || def.trait === 'ranged-slow') && run.floorTurn % tideEnemyRules.ranged.every === 0 && seen(run, enemy) &&
+  if (!close && (trait === 'ranged' || trait === 'ranged-slow') && run.floorTurn % tideEnemyRules.ranged.every === 0 && seen(run, enemy) &&
     ray(run, offset(p, enemy), tideEnemyRules.ranged.reach).enemy === enemy) {
     const { defense, passives } = stats(p)
-    const power = Math.max(1, def.attack - defense - (passives.has('deflect') ? tideEnemyRules.ranged.ward : 0) - tacticBonus(run, enemy, 'guard') - waterCover(run))
+    const power = Math.max(1, weakened(def.attack, enemy) - defense - (passives.has('deflect') ? tideEnemyRules.ranged.ward : 0) - tacticBonus(run, enemy, 'guard') - waterCover(run))
     if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
       p.hp -= power
+      clearParalysis(p)
       combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power })
-      say(run, `${def.name}の${def.trait === 'ranged-slow' ? '冷気' : '飛び針'}で ${power} ダメージ。`)
+      say(run, `${def.name}の${trait === 'ranged-slow' ? '冷気' : '飛び針'}で ${power} ダメージ。`)
       if (p.hp <= 0) run.fall = `enemy:${enemy.id}`
-      else if (def.trait === 'ranged-slow') grant(run, p, 'slow', 3, turn)
+      else if (trait === 'ranged-slow') grant(run, p, 'slow', 3, turn)
     }
     return
   }
@@ -1067,17 +1097,18 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   }
   if (close) {
     const { defense, passives } = stats(p)
-    const power = Math.max(1, def.attack - defense - (still && passives.has('shell') ? 2 : 0) + roll(run, 3) - 1 - tacticBonus(run, enemy, 'guard') - waterCover(run))
+    const power = Math.max(1, weakened(def.attack, enemy) - defense - (still && passives.has('shell') ? 2 : 0) + roll(run, 3) - 1 - tacticBonus(run, enemy, 'guard') - waterCover(run))
     if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
       p.hp -= power
+      clearParalysis(p)
       combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power, melee: true })
       say(run, `${def.name}から ${power} ダメージ。`)
     }
     if (p.hp <= 0) { run.fall = `enemy:${enemy.id}`; return }
     if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)), turn, { attacker: fighter(p) })
-    if (enemy.hp <= 0 || roll(run, 100) >= (def.contact?.chance ?? (def.trait === 'steal-item' ? tideEnemyRules.thief.itemChance : 25))) return
-    if (def.contact) grant(run, p, def.contact.status, def.contact.turns, turn)
-    switch (def.trait) {
+    if (enemy.hp <= 0 || enemy.statuses.seal || roll(run, 100) >= (def.contact?.chance ?? (trait === 'steal-item' ? tideEnemyRules.thief.itemChance : 25))) return
+    if (def.contact) grant(run, p, def.contact.status, def.contact.turns, turn, enemy)
+    switch (trait) {
       case 'sleep': grant(run, p, 'sleep', 3, turn); break
       case 'drain': p.stars = Math.max(0, p.stars - turn.tuning.hunger.enemyDrain); say(run, '星力を吸われた。'); break
       case 'degrade': {
@@ -1121,6 +1152,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   }
   if (enemy.id === 'pursuer' || (distance(enemy, p) <= 6 && (seen(run, enemy) || distance(enemy, p) <= 3))) {
     const next = route(floor, enemy, p, to => same(to, p) || (!occupied(floor, to) && !closedChest(floor, to)))[0]
+    if (next && !canApproach(run, enemy, next)) return
     if (next && !same(next, p)) {
       Object.assign(enemy, next)
       trigger(run, enemy, turn)
@@ -1140,6 +1172,7 @@ function tickStatus(run: Run, actor: Actor, previous: Partial<Record<Status, num
     if (duration <= 1) delete actor.statuses[key]
     else actor.statuses[key] = duration - 1
   }
+  if (!actor.statuses.fear) delete actor.fearOf
 }
 
 export function applyAction(profile: Profile, action: Action, combat: CombatEvent[] = [], traps: TrapEvent[] = []): boolean {
@@ -1149,6 +1182,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const before = { ...p.statuses }
   const depth = run.depth
   const sleeping = (before.sleep ?? 0) > 0
+  const inactive = inactiveTurns(p) > 0
   const changesGear = action.type === 'equip' || action.type === 'forge'
   const previouslyActive = changesGear ? new Set(activeResonances(profile).map(entry => entry.id)) : undefined
   const previouslyKnown = profile.home.resonances
@@ -1156,7 +1190,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const tuning = resolveFloorBalance(run.dungeon, depth)
   const turn: TurnEffects = { home: profile.home, tuning, combat, traps, number: run.turn + 1, refreshed: new Map(),
     invincible: (typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug?.invincible === true }
-  if (sleeping && action.type !== 'wait') return false
+  if (inactive && action.type !== 'wait') return false
   if (!playerAct(profile, run, action, turn)) return false
   if (profile.run) noteJourney(profile, profile.run)
   const checkTheft = () => {
@@ -1194,7 +1228,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   const active = equippedResonances(p.inventory, p.gear, run)
   for (const { effect } of active) if (effect.kind === 'scout') reveal(run, false, effect.radius)
   if (!secretWasOpen && run.floor.secret?.opened) exploration(profile).secretRooms++
-  const extra = !sleeping && ((before.haste && run.turn % 2 === 0) || (flags.has('haste') && run.turn % 5 === 0))
+  const extra = !inactive && ((before.haste && run.turn % 2 === 0) || (flags.has('haste') && run.turn % 5 === 0))
     && !before.slow
   for (const enemy of [...run.floor.enemies]) {
     if (turn.pitfall) break
@@ -1205,19 +1239,19 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     if (!extra) {
       enemyTurn(run, enemy, action.type !== 'move', turn)
       if (enemy.hp > 0 && p.hp > 0 && !enemy.statuses.slow &&
-        (enemy.statuses.haste || (enemies[enemy.id].trait === 'fast' && run.turn % 3 === 0) ||
-          ((waterGuard(run, enemy) || enemies[enemy.id].trait === 'swim' && shallowAt(run.floor, enemy)) &&
+        (enemy.statuses.haste || (!enemy.statuses.seal && enemies[enemy.id].trait === 'fast' && run.turn % 3 === 0) ||
+          ((waterGuard(run, enemy) || !enemy.statuses.seal && enemies[enemy.id].trait === 'swim' && shallowAt(run.floor, enemy)) &&
             run.floorTurn % tideEnemyRules.weft.quickEvery === 0))) {
         enemyTurn(run, enemy, action.type !== 'move', turn)
       }
-      if (!sleeping && before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move', turn)
+      if (!inactive && before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move', turn)
     }
     if (enemy.hp > 0) tickStatus(run, enemy, previous, turn)
     if (enemy.hp <= 0) kill(run, enemy, turn)
   }
   if (turn.pitfall && p.hp > 0) return fallToNextFloor()
   if (p.hp > 0) tickStatus(run, p, before, turn)
-  if (!sleeping && run.trapFeedback?.turn !== turn.number) delete run.trapFeedback
+  if (!inactive && run.trapFeedback?.turn !== turn.number) delete run.trapFeedback
   if (p.hp > 0) checkTheft()
   sight(run.floor, p)
   catalogueFloor(profile, run)
@@ -1238,7 +1272,7 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
       }
     }
     else {
-      if (action.type === 'wait' && !sleeping) for (const { effect } of active) {
+      if (action.type === 'wait' && !inactive) for (const { effect } of active) {
         if (effect.kind === 'rest') heal(run, effect.hp)
       }
       if (!run.dungeon.noNaturalRecovery && recovery.hpEvery > 0 && run.turn % recovery.hpEvery === 0) {
@@ -1253,6 +1287,16 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
   }
   const stayWarning = floorStayWarning(run.floorTurn)
   if (stayWarning) say(run, stayWarning)
+  if ((typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) && profile.debug && run.collapseAt !== undefined && run.floorTurn >= run.collapseAt) {
+    if (inactive || inactiveTurns(p) || p.statuses.fear || shopBlocksReturn(run)) {
+      run.collapseAt = run.floorTurn + floorStay.grace
+      say(run, '退避が難しいため、検証用の強制退出を延期した。')
+    } else {
+      run.fall = 'collapse'
+      finish(profile, run, 'death')
+      return true
+    }
+  }
   if (p.guard > 0) p.guard--
   if (!run.floor.boss && spawn.respawnEvery > 0 && run.floorTurn % spawn.respawnEvery === 0) {
     const foes = enemyPool(run, spawn.weights)

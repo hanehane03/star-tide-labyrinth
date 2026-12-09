@@ -12,10 +12,11 @@ import { finalSupplies, type FinalToolAtlas } from './final-tools.ts'
 import { collectionRecipes, collectionRelics } from './collection-fusions.ts'
 import type { RelicTactic } from './relic-tactics.ts'
 
-export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
-export const statusNames: Record<Status, string> = {
+export const statusNames = {
   poison: '毒', sleep: '睡眠', confuse: '混乱', slow: '鈍足', haste: '倍速', regen: '再生',
-}
+  paralysis: '麻痺', seal: '封印', darkness: '暗闇', fear: '恐怖', weakness: '衰弱', delirium: '幻惑',
+} as const
+export type Status = keyof typeof statusNames
 
 export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect' | 'antidote'
   | 'lucid' | 'hurl' | 'mender' | 'haste' | 'loot' | 'focus' | 'trapward' | 'first' | 'sever' | 'deflect' | 'wade'
@@ -47,6 +48,7 @@ export type Relic = Loot & {
     | 'relicHunt' | 'relicWard' | 'relicTrail' | 'bossRewards' | 'collectionForge' | FinalRelicAtlas
   tactic?: RelicTactic
   strikeStars?: number
+  resists?: readonly Status[]
 }
 export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' | 'lunarArt' | 'expeditionTools' | FinalToolAtlas;
   onThrow?: { status: Status; turns: number; damage: number } }

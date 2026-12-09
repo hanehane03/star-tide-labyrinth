@@ -108,6 +108,7 @@ function mio(profile: Profile) {
     <h3>状態異常</h3><p>${Object.entries(player.statuses).map(([key, turns]) =>
       `${statusNames[key as keyof typeof statusNames]} ${turns}T`).join(' · ') || '現在の状態異常はありません。'}</p>
     ${form('status', '状態に反映', `<div class="debug-grid">${select('状態', 'id', options(Object.entries(statusNames)))}
+      ${select('状態の対象', 'target', options([['', 'ミオ'], ...profile.run!.floor.enemies.map(enemy => [String(enemy.uid), `${enemies[enemy.id].name} #${enemy.uid}`] as const)]))}
       ${number('残りターン（0で解除）', 'turns', 3, 0, debugLimit.status)}</div>`)}
     ${form('clear-status', '状態異常をすべて解除')}`
 }
@@ -130,6 +131,8 @@ function world(profile: Profile) {
     ${form('boss-fight', 'ボス戦へ移動', select('ボス', 'id', options(Object.keys(bosses).map(id => [id, enemies[id].name] as const))))}
     ${run ? `<h3>出現・設置</h3><p class="muted">座標を空欄にするとミオの隣に配置します。ミオは X ${run.player.x} / Y ${run.player.y}。</p>
     ${form('stay-warning', '長時間滞在の警告を準備', '<small>次のターンで最初の警告を表示します。</small>')}
+    ${form('test-collapse', run.collapseAt === undefined ? '強制退出の検証を開始' : '強制退出の検証を解除',
+      `<small>検証枠内で5ターンの退避時間を付与します。期限切れは手荷物・星貨を失います。</small><input type="hidden" name="enabled" value="${run.collapseAt === undefined}">`)}
     ${form('dungeon-shop-kit', '迷宮の道具屋を試す準備', '<small>売り場の商品前へ移動し、星貨を100以上にします。</small>')}
     ${form('spawn', '敵を出現させる', '<label>敵を検索<input name="query" type="search" autocomplete="off"></label>' +
       select('敵', 'id', options(definitions(enemies))) + coordinates)}
@@ -195,7 +198,8 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'invincible': return { type, enabled: text('enabled') === 'true' }
     case 'heal':
     case 'clear-status': return { type }
-    case 'status': return { type, id: id as keyof typeof statusNames, turns: num('turns') }
+    case 'status': return { type, id: id as keyof typeof statusNames, turns: num('turns'), target: optional('target') }
+    case 'test-collapse': return { type, enabled: text('enabled') === 'true' }
     case 'boss-fight': return { type, id, seed: crypto.getRandomValues(new Uint32Array(1))[0] }
     case 'floor': return { type, id, depth: num('depth'), seed: crypto.getRandomValues(new Uint32Array(1))[0],
       special: (text('special') || undefined) as SpecialFloorId | undefined, secret: values.has('secret'), shallows: values.has('shallows') }

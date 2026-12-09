@@ -1,4 +1,5 @@
-import type { Floor, Point, Room } from '../core/model.ts'
+import type { Actor, Floor, Point, Room } from '../core/model.ts'
+import { conditionRules } from '../content/conditions.ts'
 
 type Grid = Pick<Floor, 'width' | 'height' | 'tiles'>
 
@@ -114,14 +115,16 @@ function lineVisible(f: Floor, from: Point, to: Point) {
   return true
 }
 
-export function sight(f: Floor, player: Point): void {
-  const room = f.rooms.find(value => inRoom(value, player))
+export function sight(f: Floor, player: Point & Partial<Pick<Actor, 'statuses'>>): void {
+  const darkness = player.statuses?.darkness
+  const room = !darkness && f.rooms.find(value => inRoom(value, player))
+  const reach = darkness ? conditionRules.darknessRadius : 2
   f.visible.fill(0)
   for (let y = 0; y < f.height; y++) {
     for (let x = 0; x < f.width; x++) {
       const p = { x, y }
       if ((room && inRoom({ x: room.x - 1, y: room.y - 1, w: room.w + 2, h: room.h + 2 }, p))
-        || (distance(p, player) <= 2 && lineVisible(f, player, p))) {
+        || (distance(p, player) <= reach && lineVisible(f, player, p))) {
         f.visible[index(f, p)] = 1
         f.known[index(f, p)] = 1
       }

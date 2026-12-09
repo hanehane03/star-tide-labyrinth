@@ -5,7 +5,7 @@ import { specialFloors } from '../content/special-floors.ts'
 import type { Home, Outcome, Profile, Report, Run } from './model.ts'
 import { hasDungeonClear } from './profile.ts'
 
-export type FallCause = 'hunger' | 'poison' | `enemy:${string}`
+export type FallCause = 'hunger' | 'poison' | 'collapse' | `enemy:${string}`
 export interface AdventureEntry extends Report { dungeon: string; milliseconds: number; cause?: FallCause }
 export interface DungeonStats { attempts: number; depth: number; bestTurns?: number; clears?: number; returns?: number }
 export interface Journal {
@@ -173,5 +173,6 @@ export function currentTitle(home: Home) {
 export function fallLabel(cause: FallCause | undefined) {
   if (cause === 'hunger') return '星力切れ'
   if (cause === 'poison') return '毒'
+  if (cause === 'collapse') return '長時間滞在の強制退出（検証）'
   return cause ? enemies[cause.slice('enemy:'.length)]?.name ?? '不明' : '不明'
 }

@@ -17,7 +17,7 @@ export interface Item {
 export const slots = ['attack', 'defense', 'ability', 'bag'] as const
 export type Slot = typeof slots[number]
 export const slotNames: Record<Slot, string> = { attack: '攻撃', defense: '防御', ability: '能力', bag: '収納' }
-export interface Actor extends Point { hp: number; statuses: Partial<Record<Status, number>> }
+export interface Actor extends Point { hp: number; statuses: Partial<Record<Status, number>>; fearOf?: number }
 export interface Player extends Actor {
   level: number; xp: number; maxHp: number; stars: number; maxStars: number; gold: number
   inventory: Item[]; gear: Partial<Record<Slot, number>>; guard: number; facing: number
@@ -59,6 +59,7 @@ export interface Run {
   fall?: FallCause
   trapHistory?: TrapEvent[]
   trapFeedback?: TrapEvent
+  collapseAt?: number
 }
 export type Outcome = 'death' | 'return' | 'clear'
 export interface Report { outcome: Outcome; depth: number; turn: number; items: number; gold: number; shards: number }

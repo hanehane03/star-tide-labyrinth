@@ -10,7 +10,7 @@ import { placeDungeonShop, unpaidPrice } from '../core/dungeon-shop.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { resolveFloorBalance } from '../content/dungeon-balance.ts'
 import { exploration, recordSpecialFloor, type FloorPreview } from '../world/special.ts'
-import { catalogueFusion, catalogueItem, codex } from '../core/codex.ts'
+import { catalogueCondition, catalogueFusion, catalogueItem, codex } from '../core/codex.ts'
 import { achievements, journal, journalRules, noteJourney, recordAchievements } from '../core/adventure.ts'
 import { trainingRules, type TrainingStat } from '../core/training.ts'
 import { shallowAt, shallowWater } from '../world/flood.ts'
@@ -39,14 +39,15 @@ export type DebugAction =
   | { type: 'training-kit' }
   | { type: 'storage-kit' }
   | { type: 'stay-warning' }
+  | { type: 'test-collapse'; enabled: boolean }
   | { type: 'training-rank'; stat: TrainingStat; rank: number }
   | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
       erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
   | { type: 'mio'; stats: MiaStats }
   | { type: 'invincible'; enabled: boolean }
   | { type: 'heal' }
-  | { type: 'status'; id: Status; turns: number }
-  | { type: 'clear-status' }
+  | { type: 'status'; id: Status; turns: number; target?: number }
+  | { type: 'clear-status'; statusTarget?: number }
   | ({ type: 'floor'; id: string; depth: number; seed: number; shallows?: boolean } & FloorPreview)
   | { type: 'boss-fight'; id: string; seed: number }
   | { type: 'spawn'; id: string; point?: Point }
@@ -122,6 +123,14 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
     case 'stay-warning':
       if (!run) return needsRun
       run.floorTurn = floorStay.warning - 1
+      return
+    case 'test-collapse':
+      if (!run) return needsRun
+      if (!action.enabled) { delete run.collapseAt; return }
+      if (run.floor.boss && !run.floor.boss.defeated) return 'ボス戦以外の階で検証してください。'
+      run.collapseAt = Math.max(floorStay.collapse, run.floorTurn + floorStay.grace)
+      run.floorTurn = run.collapseAt - floorStay.grace
+      run.log = [...run.log.slice(-11), '検証用の強制退出を準備しました。階段か帰還で回避できます。']
       return
     case 'harbor-shop-kit': {
       if (run) return '港に戻ってから道具屋の試遊を準備してください。'
@@ -252,16 +261,29 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       player.hp = player.maxHp
       player.stars = player.maxStars
       return
-    case 'status':
-      if (!player) return needsRun
+    case 'status': {
+      if (!run || !player) return needsRun
+      const target = action.target === undefined ? player : run.floor.enemies.find(enemy => enemy.uid === action.target)
+      if (!target) return '対象の敵がいません。'
       if (!Object.hasOwn(statusNames, action.id) || !within(action.turns, 0, debugLimit.status)) return '状態と残りターンを確認してください。'
-      if (action.turns) player.statuses[action.id] = action.turns
-      else delete player.statuses[action.id]
+      if (action.turns) {
+        target.statuses[action.id] = action.turns
+        catalogueCondition(profile.home, action.id)
+      }
+      else delete target.statuses[action.id]
+      if (action.id === 'fear') delete target.fearOf
+      sight(run.floor, player)
       return
-    case 'clear-status':
-      if (!player) return needsRun
-      player.statuses = {}
+    }
+    case 'clear-status': {
+      if (!run || !player) return needsRun
+      const target = action.statusTarget === undefined ? player : run.floor.enemies.find(enemy => enemy.uid === action.statusTarget)
+      if (!target) return '対象の敵がいません。'
+      target.statuses = {}
+      delete target.fearOf
+      sight(run.floor, player)
       return
+    }
     case 'boss-fight': {
       const dungeon = dungeons.find(entry => entry.bossId === action.id)
       if (!dungeon) return 'ボスを選んでください。'

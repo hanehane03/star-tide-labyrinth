@@ -192,7 +192,10 @@ footer span:last-child { text-align: right; }
 .dungeon-name { color: #d7cce8; font-family: "Yu Mincho", "Hiragino Mincho ProN", serif; font-weight: 800; letter-spacing: .13em; padding-left: 4px; }
 .run-tools { gap: 5px; }
 .stats-bar { display: grid; grid-template-columns: .72fr 1fr 1fr; gap: 6px; margin: 5px 0 8px; }
-.conditions:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+.conditions:not([hidden]) { display: flex; gap: 4px; margin: 0 0 6px; overflow-x: auto; scrollbar-width: none; }
+.conditions > .condition { flex: 0 0 auto; }
+.condition:is([data-status="paralysis"], [data-status="seal"], [data-status="fear"]) { border-color: #ce9a83; color: #ffe0bc; }
+.condition:is([data-status="darkness"], [data-status="delirium"], [data-status="weakness"]) { border-color: #9b85c4; color: #e7d7ff; }
 .condition { padding: 2px 6px; border: 1px solid #72648f; border-radius: 5px; background: #2b2444; color: #f1defa; font-size: .7rem; }
 .condition[data-status="poison"] { border-color: #658b72; color: #d1f1c6; }
 .condition[data-status="confuse"] { border-color: #b47b95; color: #ffd8e5; }

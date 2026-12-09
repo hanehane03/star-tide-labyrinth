@@ -124,8 +124,15 @@ export function explorationReactions(before: Profile, after: Profile, action?: A
   if (gained.length) {
     const beneficial = gained.every(key => key === 'haste' || key === 'regen')
     const label = gained.map(key => `${statusNames[key]} ${run.player.statuses[key]}T`).join('・')
-    add('status', label, gained.includes('sleep') ? 'まぶたが……重い……。'
-      : beneficial ? '体が少し、軽くなった。' : 'うう……慎重に進もう。', undefined, gained.includes('sleep') ? 6 : beneficial ? 1 : 4)
+    const wording = gained.includes('sleep') ? 'まぶたが……重い……。'
+      : gained.includes('paralysis') ? '体がしびれて、動かない……。'
+      : gained.includes('darkness') ? '急に暗くなった。足元を確かめよう。'
+      : gained.includes('seal') ? '遺物の光が消えた。道具でしのごう。'
+      : gained.includes('fear') ? 'あの影には近づけない。少し離れよう。'
+      : gained.includes('delirium') ? '影の形が揺れてる……どれが本物？'
+      : gained.includes('weakness') ? '力が入らない。いったん距離を取ろう。'
+      : beneficial ? '体が少し、軽くなった。' : 'うう……慎重に進もう。'
+    add('status', label, wording, undefined, gained.includes('sleep') ? 6 : beneficial ? 1 : 4)
   }
   if (lost.length) {
     const beneficial = lost.every(key => key === 'haste' || key === 'regen')

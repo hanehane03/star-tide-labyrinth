@@ -25,7 +25,7 @@ export class CombatScene {
     fighters: Map<FighterKey, Sprite>, private locate: Locate, private width: number, private height: number,
     private mioAttack: string, private visible: (point: Point) => boolean,
     private swing?: { at: Point; facing: number; direction: Point }, private sample = false,
-    departures: ReadonlyMap<number, Point> = new Map()) {
+    departures: ReadonlyMap<number, Point> = new Map(), private delirium = false) {
     const scene = layer.scene
     const remember = (identity: FighterKey, sprite: Sprite) => {
       const from = identity === 'mio' ? undefined : departures.get(identity)
@@ -41,7 +41,8 @@ export class CombatScene {
       const { x, y } = locate(target.at)
       const def = enemies[target.id]
       const pose = enemyPose(target.id, this.sample)
-      const ghost = pose ? scene.add.image(x, y, ...pose) : scene.add.image(x, y, def.atlas ?? 'foes', def.art)
+      const ghost = this.delirium ? scene.add.image(x, y, 'foes', 1).setTint(0xd8adf1) :
+        pose ? scene.add.image(x, y, ...pose) : scene.add.image(x, y, def.atlas ?? 'foes', def.art)
       layer.add(ghost)
       remember(target.uid, ghost)
     }
@@ -89,7 +90,7 @@ export class CombatScene {
       if (attacker && this.visible(attacker.at)) {
         const facing = attacker.kind === 'mio' ? strikeFacing(attacker.at, event.target.at) : -1
         if (attacker.kind === 'enemy' && source && age >= 0 && age < swingDuration) {
-          const pose = enemyPose(attacker.id, this.sample, 'strike')
+          const pose = !this.delirium && enemyPose(attacker.id, this.sample, 'strike')
           if (pose) source.sprite.setFrame(pose[1])
           if (direction.x && (pose || (event.melee && hasEnemyProfileSprite(attacker.id)))) {
             source.sprite.setFlipX(direction.x > 0)
@@ -102,7 +103,7 @@ export class CombatScene {
       if (target) {
         if (event.defeated) target.sprite.setAlpha(this.reduced ? 0 : 1 - clamp(hitAge / 135, 1))
         if (event.target.kind === 'enemy' && event.damage > 0 && (event.defeated || hitAge < 82)) {
-          const pose = enemyPose(event.target.id, this.sample, event.defeated ? 'defeat' : 'hurt')
+          const pose = !this.delirium && enemyPose(event.target.id, this.sample, event.defeated ? 'defeat' : 'hurt')
           if (pose) target.sprite.setFrame(pose[1])
         }
       }

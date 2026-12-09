@@ -48,6 +48,8 @@ function validCodex(value: unknown) {
       entry.highest <= forgeRules.maxUpgrade && [entry.used, entry.returned].every(flag => flag === undefined || flag === true)) &&
     Object.entries(value.enemies).every(([id, count]) => Object.hasOwn(enemies, id) && nonnegative(count)) &&
     validEnemyPlaces(value.enemyPlaces, value.enemies) &&
+    (value.conditions === undefined || (textList(value.conditions) && new Set(value.conditions).size === value.conditions.length &&
+      value.conditions.every(id => Object.hasOwn(statusNames, id)))) &&
     (value.fusions === undefined || (textList(value.fusions) && new Set(value.fusions).size === value.fusions.length &&
       value.fusions.every(id => forgeRecipes.some(recipe => recipe.result === id)))) &&
     textList(value.traps) && new Set(value.traps).size === value.traps.length && value.traps.every(id => Object.hasOwn(traps, id)) &&
@@ -65,7 +67,7 @@ const outcome = (x: unknown) => x === 'death' || x === 'clear' || x === 'return'
 const namedId = (x: unknown) => typeof x === 'string' && /^[a-z][a-z0-9-]*$/.test(x)
 const report = (x: unknown) => record(x) && outcome(x.outcome) &&
   [x.depth, x.turn, x.items, x.gold, x.shards].every(nonnegative)
-const validCause = (x: unknown) => x === undefined || x === 'poison' || x === 'hunger' ||
+const validCause = (x: unknown) => x === undefined || x === 'poison' || x === 'hunger' || x === 'collapse' ||
   (typeof x === 'string' && x.startsWith('enemy:') && Object.hasOwn(enemies, x.slice(6)))
 const dungeon = (x: unknown) => record(x) && namedId(x.id) && typeof x.name === 'string' &&
   nonnegative(x.floors) && x.floors > 0 && typeof x.carry === 'boolean' &&
@@ -102,6 +104,7 @@ function validIdentification(value: unknown) {
     new Set(value.known).size === value.known.length && value.known.every(id => marked.has(id))
 }
 const actor = (x: unknown) => record(x) && point(x) && nonnegative(x.hp) && record(x.statuses) &&
+  (x.fearOf === undefined || nonnegative(x.fearOf) && x.fearOf > 0 && Number(x.statuses.fear) > 0) &&
   Object.entries(x.statuses).every(([key, v]) => Object.hasOwn(statusNames, key) && nonnegative(v))
 
 function equipment(raw: unknown, inventory: Item[]) {
@@ -119,7 +122,7 @@ function validRun(raw: unknown, debug: boolean) {
     ![raw.rng, raw.turn, raw.floorTurn, raw.serial].every(nonnegative) || !textList(raw.log) ||
     (raw.identification !== undefined && !validIdentification(raw.identification)) ||
     (raw.elapsed !== undefined && !nonnegative(raw.elapsed)) || (raw.journey !== undefined && !namedId(raw.journey)) ||
-    !validCause(raw.fall)) return false
+    (raw.collapseAt !== undefined && (!debug || !nonnegative(raw.collapseAt))) || !validCause(raw.fall)) return false
   const p = raw.player
   const f = raw.floor
   if (!record(p) || !actor(p) || !list(p.inventory) || !equipment(p.gear, p.inventory) ||

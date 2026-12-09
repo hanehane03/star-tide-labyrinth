@@ -1,4 +1,5 @@
 import { items } from '../content/content.ts'
+import type { Status } from '../content/content.ts'
 import type { Home, Item, Profile, Run } from './model.ts'
 import { isUnknown } from './relic-state.ts'
 import { index, walkable } from '../world/grid.ts'
@@ -21,6 +22,7 @@ export interface Codex {
   traps: string[]
   terrain: TerrainId[]
   fusions?: string[]
+  conditions?: Status[]
 }
 
 const empty = (): Codex => ({ items: {}, enemies: {}, traps: [], terrain: [], fusions: [] })
@@ -62,6 +64,11 @@ export function catalogueFusion(home: Home, id: string) {
 export function catalogueTrap(home: Home, id: string) {
   const traps = codex(home).traps
   if (!traps.includes(id)) traps.push(id)
+}
+
+export function catalogueCondition(home: Home, status: Status) {
+  const conditions = codex(home).conditions ??= []
+  if (!conditions.includes(status)) conditions.push(status)
 }
 
 export function catalogueFloor(profile: Profile, run: Run) {
