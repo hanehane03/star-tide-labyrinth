@@ -230,7 +230,7 @@ export const trapList = [
 export const traps: Record<string, TrapDef> = Object.fromEntries(trapList.map(def => [def.id, def]))
 
 export type IdentificationMode = 'all' | 'partial' | 'none'
-export const dungeonMusic = ['drowned', 'spire', 'abyss', 'endless', 'silent'] as const
+export const dungeonMusic = ['drowned', 'spire', 'abyss', 'endless', 'silent', 'blue-ruins', 'moon-maze', 'astral-sanctum'] as const
 export type DungeonMusic = typeof dungeonMusic[number]
 export interface Dungeon {
   id: string; name: string; floors: number; carry: boolean; identified: boolean; boss: boolean
@@ -249,17 +249,17 @@ export const corridor: Dungeon = {
 }
 export const blueRuins: Dungeon = {
   id: 'blue-ruins', name: '蒼潮の遺跡', floors: 30, carry: true, identified: false, identification: 'partial', boss: false,
-  unlockAfter: corridor.id,
+  unlockAfter: corridor.id, music: 'blue-ruins',
   specialFloors: ['treasure', 'spring', 'lair', 'forge', 'phantom', 'veil', 'mimics'],
 }
 export const moonMaze: Dungeon = {
   id: 'moon-maze', name: '月影の迷宮', floors: 30, carry: false, identified: false, identification: 'none', boss: false,
-  unlockAfter: blueRuins.id,
+  unlockAfter: blueRuins.id, music: 'moon-maze',
   specialFloors: ['treasure', 'rest', 'lair', 'forge', 'phantom', 'veil', 'erosion', 'mimics'],
 }
 export const astralSanctum: Dungeon = {
   id: 'astral-sanctum', name: '星環の祭殿', floors: 1, carry: true, identified: true, identification: 'all', boss: true,
-  bossId: 'astral-warden', unlockAfter: corridor.id,
+  bossId: 'astral-warden', unlockAfter: corridor.id, music: 'astral-sanctum',
 }
 export const dungeons: readonly Dungeon[] = [corridor, blueRuins, moonMaze, astralSanctum, drownedSanctum,
   primordialSpire, voidAbyss, endlessCorridor, silentSanctum, lunarAltar]

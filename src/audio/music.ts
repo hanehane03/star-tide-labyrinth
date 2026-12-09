@@ -1,5 +1,6 @@
 import type { DungeonMusic, TrapDef } from '../content/content.ts'
 import type { TrapEvent } from '../core/model.ts'
+import { frequency, newTracks, type NewTrack } from './arrangements.ts'
 
 // 星潮航路の航海BGMをタイトルに残し、港には別の小さなアルペジオを置く。
 const title = [[110, 164.81, 261.63, 329.63], [98, 146.83, 220, 293.66],
@@ -38,7 +39,7 @@ const silent = [[65.41, 98, 130.81, 220], [58.27, 87.31, 146.83, 196],
 const lunar = [[82.41, 123.47, 220, 311.13, 415.3], [87.31, 130.81, 261.63, 349.23, 440],
   [73.42, 110, 196, 293.66, 392], [69.3, 103.83, 207.65, 277.18, 369.99],
   [82.41, 123.47, 196, 329.63, 440], [73.42, 110, 220, 293.66, 392]]
-export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss' | 'lunar-boss' | DungeonMusic
+export type MusicScene = 'title' | 'harbor' | 'dungeon' | 'boss' | 'lunar-boss' | DungeonMusic | NewTrack
 export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   title: { name: '星潮航路', scene: 'タイトル' },
   harbor: { name: '星灯の港', scene: '拠点' },
@@ -50,13 +51,16 @@ export const tracks: Record<MusicScene, { name: string; scene: string }> = {
   endless: { name: '遠ざかる足音', scene: '無限回廊' },
   silent: { name: '静星の祈り', scene: '静星の禁域' },
   'lunar-boss': { name: '月鏡の神託', scene: '月映の神託者' },
+  ...newTracks,
 }
 const scores = { title, harbor, dungeon, boss, drowned, spire, abyss, endless, silent, 'lunar-boss': lunar }
+const arrangement = (scene: MusicScene) => Object.hasOwn(newTracks, scene) ? newTracks[scene as NewTrack] : undefined
 type TrapCue = `trap-${TrapDef['effect'] | 'missed' | 'blocked'}`
-type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | 'boss-warning' | 'low-hp' | TrapCue
+type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | 'boss-warning' | 'low-hp' | 'rare' | 'relic' | 'status-gain' | TrapCue
 const cues: Record<Cue, number[]> = {
   move: [294], attack: [384, 256], hit: [171, 119], dodge: [494, 370], critical: [622, 830, 1109],
   item: [659, 880], level: [523, 659, 784, 1047],
+  rare: [554.37, 739.99, 987.77, 1318.51], relic: [440, 587.33, 783.99], 'status-gain': [311.13, 233.08],
   appraise: [988, 1319], cleanse: [784, 1047, 1568],
   resonance: [698.46, 1046.5, 1396.91, 1760],
   'boss-warning': [196, 293.66, 440],
@@ -130,8 +134,9 @@ export class Soundtrack {
     this.music.gain.setTargetAtTime(volume, time + (transition ? 0.4 : 0), 0.18)
     if (volume && this.timer === undefined) {
       this.phrase(transition ? 0.5 : 0)
-      this.timer = setInterval(() => this.phrase(), scene === 'drowned' || scene === 'abyss' || scene === 'silent' ? 4200 :
-        scene === 'harbor' ? 3600 : scene === 'boss' ? 2450 : 3100)
+      const interval = arrangement(scene)?.seconds ??
+        (scene === 'drowned' || scene === 'abyss' || scene === 'silent' ? 4.2 : scene === 'harbor' ? 3.6 : scene === 'boss' ? 2.45 : 3.1)
+      this.timer = setInterval(() => this.phrase(), interval * 1000)
     }
   }
 
@@ -170,7 +175,16 @@ export class Soundtrack {
 
   private phrase(delay = 0) {
     if (!this.context || !this.music || document.hidden) return
-    const score = scores[this.scene]
+    const composed = arrangement(this.scene)
+    if (composed) {
+      const [bass, ...melody] = composed.bars[this.bar++ % composed.bars.length]
+      const beatLength = composed.strikes.length > 1 ? .66 : composed.seconds * .91
+      for (const beat of composed.strikes) this.note(this.music, frequency(bass), delay + beat, beatLength, .026, composed.bass, .08)
+      melody.forEach((note, index) => this.note(this.music!, frequency(note), delay + composed.pulses[index],
+        1.12, index === 0 ? .025 : .027, 'sine', .085))
+      return
+    }
+    const score = scores[this.scene as keyof typeof scores]
     const notes = score[this.bar++ % score.length]
     if (this.scene === 'lunar-boss') {
       this.note(this.music, notes[0], delay, 2.9, 0.034, 'triangle', 0.11)

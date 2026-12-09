@@ -8,9 +8,12 @@ import { specialFloors, type SpecialFloorId } from '../content/special-floors.ts
 import { trainingBonus, trainingRules, trainingStats, type TrainingStat } from '../core/training.ts'
 import { bosses } from '../content/bosses.ts'
 import { achievements } from '../core/adventure.ts'
+import { tracks } from '../audio/music.ts'
 
-export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', resonance: '共鳴', records: '記録', save: 'セーブ' } as const
+export const panels = { wallet: '通貨', items: '道具', mio: 'ミオ', world: '場所', resonance: '共鳴', records: '記録', audio: '音響', save: 'セーブ' } as const
 export type Panel = keyof typeof panels
+export const samples = { attack: '攻撃', hit: '被弾', dodge: '回避', critical: '会心', rare: '希少遺物', relic: '遺物発動',
+  'status-gain': '状態異常', resonance: '共鳴発見', 'boss-warning': 'ボスの予告', return: '帰還', death: '死亡' } as const
 const kindNames: Record<ItemDef['kind'], string> = { relic: '遺物', supply: '消耗品', bag: '収納装備' }
 
 const esc = (value: string) => value.replace(/[&<>"']/g, char =>
@@ -151,6 +154,8 @@ export function debugView(profile: Profile, panel: Panel, message = '', selected
         form('achievement-sample', '実績と冒険記録の見本を作る', '<small>途中帰還・死亡の履歴と称号を確認できます。</small>') +
         form('achievement-unlock', '選んだ実績を記録', '<label>実績を検索<input name="query" type="search" autocomplete="off"></label>' +
           select('実績', 'id', options(achievements.map(entry => [entry.id, entry.title] as const)))) :
+      panel === 'audio' ? `<h3>効果音</h3><div class="button-row">${Object.entries(samples).map(([id, name]) => button(name, `debug-sound:${id}`)).join('')}</div>
+        <h3>BGM</h3>${button('鑑賞を終える', 'debug-song:stop')}${Object.entries(tracks).map(([id, track]) => button(track.name, `debug-song:${id}`)).join('')}` :
       `<p>この枠はデバッグ専用です。</p><div class="debug-stack">${button('通常プレイに戻る', 'debug-exit', 'primary')}
       ${button('デバッグセーブを初期化', 'debug-reset', 'danger')}</div>`
   return `<nav class="debug-tabs" aria-label="デバッグ項目">${Object.entries(panels).map(([id, label]) =>

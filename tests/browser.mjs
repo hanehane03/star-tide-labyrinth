@@ -2321,6 +2321,47 @@ try {
     await context.close()
     console.log('320×568 特殊合成16種の専用アイコン、工房での合成と保存再開、未発見の組み合わせと幻を秘匿')
   }
+  {
+    const out = '.qa/v097'
+    mkdirSync(out, { recursive: true })
+    const { page, context } = await open(320, 568)
+    await enterHarbor(page)
+    await layout(page, 320, 568)
+    const sparkle = page.locator('.harbor-map .field-light.glimmer').first()
+    assert.notEqual(await sparkle.evaluate(node => getComputedStyle(node).animationName), 'none')
+    assert.equal(await sparkle.evaluate(node => getComputedStyle(node).pointerEvents), 'none')
+    await page.screenshot({ path: `${out}/harbor-320.png` })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    assert.equal(await sparkle.evaluate(node => getComputedStyle(node).animationName), 'none')
+    const room = await enterFacility(page, 'ミオの部屋')
+    await room.getByRole('button', { name: 'ミオの机', exact: true }).tap()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'BGM鑑賞' }).tap()
+    assert.equal(await dialog.locator('[data-cmd^="audition:"]').count(), 15)
+    for (const [song, rootNote] of [['波文の小径', 43], ['薄月と迷い路', 38], ['石の天球儀', 40], ['逆潮の門衛', 36], ['闇を量る刻', 33]]) {
+      await page.evaluate(() => { window.qaNotes.length = 0 })
+      await dialog.getByRole('button', { name: new RegExp(song) }).tap()
+      await page.waitForFunction(note => window.qaNotes.some(value => Math.abs(value - 440 * (2 ** ((note - 69) / 12))) < 0.01), rootNote)
+    }
+    await page.screenshot({ path: `${out}/music-320.png` })
+    await dialog.getByRole('button', { name: '鑑賞を終える', exact: true }).tap()
+    assert.equal(await dialog.locator('[data-cmd^="audition:"][aria-pressed="true"]').count(), 0)
+    await dialog.getByRole('button', { name: '×', exact: true }).tap()
+    await leaveFacility(page, 'mio-room')
+    const normal = await read(page)
+    await page.getByRole('button', { name: '設定', exact: true }).tap()
+    await dialog.getByRole('button', { name: 'デバッグモード', exact: true }).tap()
+    await dialog.getByRole('button', { name: 'デバッグ用セーブを開く', exact: true }).tap()
+    await dialog.getByRole('button', { name: '音響', exact: true }).tap()
+    await page.evaluate(() => { window.qaNotes.length = 0 })
+    await dialog.getByRole('button', { name: '希少遺物', exact: true }).tap()
+    await page.waitForFunction(() => window.qaNotes.some(value => Math.abs(value - 1318.51) < .01))
+    assert.deepEqual(await read(page), normal)
+    assert.deepEqual(errors, [])
+    await context.close()
+    console.log('320×568 港の環境アニメーション・動き軽減・全15曲のBGM鑑賞と新曲5曲の発音')
+  }
+
   if (process.env.LABYRINTH_TEST_RELEASE) {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]
     assert.ok(entry)

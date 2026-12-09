@@ -19,6 +19,8 @@ const lines = {
   boss: 'やった……奥へ進める！',
   clear: 'この迷宮、踏破できた！',
   return: 'ふう、港に帰ってこられた。',
+  death: '星灯の港で、もう一度支度しよう。',
+  relic: '手のひらに、星の光が集まってくる。',
   stay: 'そろそろ、この階を離れたほうがよさそう。',
 } as const
 
@@ -27,12 +29,12 @@ export interface MioReaction { kind: Kind; label: string; line: string; face: nu
 
 const faces: Record<Kind, number> = {
   level: 1, pickup: 1, rare: 2, activated: 3, missed: 5, blocked: 5,
-  status: 4, recovered: 5, resonance: 2, fusion: 2, boss: 7, clear: 1, return: 5, stay: 4,
+  status: 4, recovered: 5, resonance: 2, fusion: 2, boss: 7, clear: 1, return: 5, stay: 4, death: 4, relic: 2,
 }
 
 export const reactionPriority: Record<Kind, number> = {
   clear: 6, return: 6, boss: 5, activated: 4, missed: 4, blocked: 4,
-  fusion: 3, resonance: 3, rare: 3, level: 2, status: 2, recovered: 2, pickup: 1, stay: 4,
+  fusion: 3, resonance: 3, rare: 3, level: 2, status: 2, recovered: 2, pickup: 1, stay: 4, death: 6, relic: 1,
 }
 
 export function combatDetail(events: readonly CombatEvent[]) {
@@ -62,6 +64,7 @@ export function explorationReactions(before: Profile, after: Profile, action?: A
     const outcome = after.home.last?.outcome
     if (outcome === 'clear') add('clear', `${old.dungeon.name} 踏破`)
     if (outcome === 'return') add('return', '星灯の港へ帰還')
+    if (outcome === 'death') add('death', `${old.dungeon.name} ${old.depth}Fで探索終了`)
     return result
   }
   if (action === 'forge') {
@@ -103,6 +106,16 @@ export function explorationReactions(before: Profile, after: Profile, action?: A
     if (chest && rareRelic(run, chest.item)) {
       const name = items[chest.item.id].name
       add('rare', `希少遺物 · ${name}`, `宝箱に${name}が入ってた！`)
+    }
+  }
+  if (action === 'use') {
+    const changed = old.player.inventory.find(value => items[value.id].kind === 'relic' &&
+      !isUnknown(old, value) && (run.player.inventory.find(entry => entry.uid === value.uid)?.upgrade ?? -10) < value.upgrade)
+    if (changed) {
+      const name = items[changed.id].name
+      const at = run.log.lastIndexOf(`${name}を発動した。`)
+      const detail = at > 0 && /^(階段|踏破門)は/.test(run.log[at - 1]) ? run.log[at - 1] : undefined
+      add('relic', `${name}を発動した`, lines.relic, detail)
     }
   }
   const statuses = Object.keys(statusNames) as Status[]

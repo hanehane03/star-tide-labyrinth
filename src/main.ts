@@ -100,8 +100,11 @@ const shopSlots = slots.filter(slot => slot !== 'bag')
 const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'harbor' : 'title'
 const syncMusic = () => {
   const run = profile.run
-  const bossMusic = run?.floor.boss?.id === 'lunar-oracle' ? 'lunar-boss' : 'boss'
-  sound.sync(previewMusic ?? (run && sealClosed(run) ? bossMusic : run?.dungeon.music ?? screen()), profile.settings, !!previewMusic)
+  const boss = run?.floor.boss?.id
+  const bossMusic = boss === 'lunar-oracle' ? 'lunar-boss' : boss === 'coral-sentry' ? 'coral-boss'
+    : boss && boss !== 'astral-warden' ? 'vault-boss' : 'boss'
+  const exploring = run?.dungeon.music ?? dungeons.find(entry => entry.id === run?.dungeon.id)?.music ?? screen()
+  sound.sync(previewMusic ?? (run && sealClosed(run) ? bossMusic : exploring), profile.settings, !!previewMusic)
 }
 function endAudition() {
   if (!previewMusic) return
@@ -313,7 +316,9 @@ async function commit(
     }
     else if (old && next.run && old.depth !== next.run.depth) sound.play('floor')
     else if (old && next.run && old.player.level < next.run.player.level) sound.play('level')
-    else if (cue && (!playback || cue === 'appraise' || cue === 'cleanse')) sound.play(cue, playback ? 0.14 : 0)
+    else if (reactions.some(entry => entry.kind === 'rare')) sound.play('rare', playback ? 0.14 : 0)
+    else if (cue && (!playback || cue === 'appraise' || cue === 'cleanse' || cue === 'relic')) sound.play(cue, playback ? 0.14 : 0)
+    if (!trapEvents.some(event => event.player) && reactions.some(entry => entry.kind === 'status')) sound.play('status-gain', .16)
     if (next.run?.floor.boss?.attack && !old?.floor.boss?.attack) sound.play('boss-warning')
     if (old && next.run && old.player.hp * 3 > old.player.maxHp && next.run.player.hp * 3 <= next.run.player.maxHp) {
       sound.play('low-hp', playback ? Math.max(0, playback.end - performance.now()) / 1000 : 0)
@@ -357,7 +362,8 @@ function perform(action: Action, quiet = false) {
   const subject = action.type === 'equip' || action.type === 'use' ? inventory().find(value => value.uid === action.uid) : undefined
   const ritual = action.type === 'cleanse' ? 'cleanse' : action.type === 'appraise' ||
     (subject && isUnknown(profile.run, subject)) ? 'appraise' : undefined
-  const cue = ritual ?? (action.type === 'move' ? 'move' : action.type === 'attack' || action.type === 'shot' || action.type === 'throw'
+  const cue = ritual ?? (action.type === 'use' && subject && items[subject.id].kind === 'relic' ? 'relic'
+    : action.type === 'move' ? 'move' : action.type === 'attack' || action.type === 'shot' || action.type === 'throw'
     ? 'attack' : action.type === 'wait' ? undefined : 'item')
   return commit(next => applyAction(next, action, combat, trapEvents), cue, ritual ?? action.type, combat, trapEvents).then(ok => {
     if (!ok && !quiet && !notice && !busy) toast('その操作はできません。')
@@ -1304,7 +1310,14 @@ async function command(raw: string) {
     switch (cmd) {
       case 'debug-open': showDebug(); return
       case 'debug-panel':
-        if (debugMode && Object.hasOwn(debug.panels, arg)) { debugPanel = arg as Panel; showDebug() }
+        if (debugMode && Object.hasOwn(debug.panels, arg)) { endAudition(); debugPanel = arg as Panel; showDebug() }
+        return
+      case 'debug-sound':
+        if (debugMode && Object.hasOwn(debug.samples, arg)) sound.play(arg as keyof typeof debug.samples)
+        return
+      case 'debug-song':
+        if (debugMode && arg === 'stop') endAudition()
+        else if (debugMode && Object.hasOwn(tracks, arg)) { previewMusic = arg as MusicScene; syncMusic() }
         return
       case 'debug-enter':
         if (!debugMode && sheetKind === 'debug-entry') await switchPlayMode(true)

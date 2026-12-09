@@ -43,6 +43,22 @@ test('未識別の希少遺物は拾得と仮名称だけを表示し、識別�
   assert.equal(preview(profile, { type: 'pick' }).reactions[0].label, '希少遺物 · 白波鏡')
 })
 
+test('遺物発動は階段の方角と距離を会話欄に残し、死亡後は港に戻ったことを伝える', () => {
+  const { profile, run, player } = scenario()
+  const guide = item(++run.serial, 'forked-dowser', 2)
+  player.inventory.push(guide)
+  const activated = preview(profile, { type: 'use', uid: guide.uid })
+  assert.equal(activated.reactions[0].kind, 'relic')
+  assert.match(activated.reactions[0].detail ?? '', /^階段は.+マス先。$/)
+  assert.match(activated.candidate.run?.log.at(-1) ?? '', /雫追いの探り棒を発動した/)
+  player.hp = 1
+  player.stars = 0
+  const fallen = preview(profile, { type: 'wait' })
+  assert.equal(fallen.reactions[0].kind, 'death')
+  assert.equal(fallen.candidate.home.last?.outcome, 'death')
+  assert.equal(fallen.candidate.run, undefined)
+})
+
 test('罠は発動・不発・遺物による無効化を区別し、睡眠解除の通常ログも引き継ぐ', () => {
   const { profile, run, player } = scenario()
   const to = directions.map(dir => ({ x: player.x + dir.x, y: player.y + dir.y }))

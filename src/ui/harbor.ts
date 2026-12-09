@@ -22,6 +22,22 @@ function fieldArt(src: string, width: number, height: number) {
     <i class="field-mio" aria-hidden="true"></i>`
 }
 
+const light = (style: 'lamp' | 'water' | 'gate' | 'forge' | 'glimmer' | 'breeze', x: number, y: number, size: number, phase = 0) =>
+  `<i class="field-light ${style}" aria-hidden="true" style="--left:${x}%;--top:${y}%;--size:${size}%;--phase:${phase}s"></i>`
+
+const plazaLights = light('gate', 49, 15, 13, -1) + light('forge', 24, 34, 11, -.5) + light('lamp', 75, 49, 12, -1.6)
+  + light('water', 50, 92, 37, -.8) + light('water', 92, 20, 12, -3)
+  + light('glimmer', 28, 6, 5, -2) + light('glimmer', 77, 12, 5, -3)
+  + light('lamp', 40, 85, 7, -1) + light('lamp', 59, 85, 7, -2)
+  + light('breeze', 17, 83, 7, -3) + light('breeze', 85, 66, 7, -2)
+
+function roomLights(id: Facility['id']) {
+  if (id === 'star-gate') return light('gate', 50, 28, 32, -1.5) + light('glimmer', 58, 23, 8, -3)
+  if (id === 'forge') return light('forge', 50, 29, 22, -.6) + light('lamp', 65, 47, 10, -1)
+  if (id === 'mio-room') return light('lamp', 62, 36, 17, -1) + light('breeze', 33, 23, 8, -3)
+  return light('lamp', 38, 42, 14, -1.5) + light('lamp', 66, 38, 13, -2.4)
+}
+
 function receipt(report: Home['last']) {
   if (!report) return ''
   const [headline, detail] = {
@@ -49,6 +65,7 @@ export function harborView(home: Home, slot: number, allowed: (site: Facility) =
     <section class="harbor-map" aria-label="拠点の施設">
       <div class="field-stage" style="--mio:url('${art[walkAtlas(home.costume)]}')">
         ${fieldArt(art.harborPlaza, 768, 1024)}
+        ${plazaLights}
         ${facilities.map(facility => `<button type="button" class="harbor-building ${facility.id}" data-cmd="facility:${facility.id}" ${allowed(facility) ? '' : 'disabled'}
           style="--left:${facility.x}%;--top:${facility.y}%;z-index:${rooms[facility.id].door.y + 1}">
           ${icon('harborFacilities', facility.art)}<span>${facility.name}</span>
@@ -86,6 +103,7 @@ export function facilityView(facility: Facility, arrival: boolean, costume?: Cos
     <section class="room-picture" aria-label="${facility.name}の室内">
       <div class="field-stage" style="--mio:url('${art[walkAtlas(costume)]}')">
         ${fieldArt(facility.interior, 576, 768)}
+        ${roomLights(facility.id)}
         <button type="button" class="field-prompt" data-cmd="station" style="${position(room.fixture)}"><span>${room.label}</span></button>
         <button type="button" class="field-prompt field-exit" data-cmd="harbor-map" style="${position(roomExit)}" aria-label="出口から広場へ"><span>出口</span></button>
       </div>
