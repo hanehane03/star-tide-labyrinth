@@ -390,3 +390,43 @@ Produce a commercial pixel-art inventory atlas for the original Star Tide Labyri
 ```text
 Produce a commercial pixel-art inventory atlas for the original Star Tide Labyrinth game. EXACTLY a 4 columns x 3 rows sheet of TWELVE (12) objects on genuinely transparent background, all independently centered in their equal cells, strong silhouette, generous safe margins, no spill, no text, no labels, no enclosing frame, no dropped shadows. The existing approved item image is a reference only for fidelity, compact full-color pixel clusters, dark outline, density, top-down 3/4 direction and warm top-left light. Artwork intended to be cropped to 28px each. All different shapes, on a clean alpha, realistic use-wear and blue turquoise violet with amber accents. Rows from left to right, top to bottom: 1 forked golden dowsing wand with a teal droplet at the hinge; 2 dark glass star-map sextant with a hinged brass foot and three dots; 3 miniature carved pale stone boot with a blue coil; 4 octagonal sea-opal ink stamp with ripples; 5 tiny green marble step ladder with brass top; 6 violet double-sided chalk and hanging gold ring; 7 a resting silver cicada shell on pale blue leaves; 8 silver eyedropper vial with a dangling purple star; 9 orange pebbled strainer scoop with charcoal handle; 10 small teal woven starry pouch drawn shut with golden cord; 11 gilded bronze sun dial on narrow stand with off-center amber crystal; 12 transparent violet hourglass with turquoise sand and silver caps.
 ```
+
+## v0.9.4 敵とボス
+
+組み込みImageGenで制作。敵とボスは `corridor-enemies.png`、ボス報酬は `corridor-items.png` を視点とピクセル密度の基準にした。
+
+### foes-tide.png
+
+```text
+A Star Tide Labyrinth in-game production spritesheet of original fantasy creatures for a commercial top-down 2D pixel RPG. Every row is one species. EXACTLY 5 columns, equal cell size and centered, transparent full canvas no text or ground. Columns in order: idle, lateral locomotion, actively attacking down-left, hit recoil, defeated slump. Match the supplied enemy reference for saturated limited clusters and blue-violet midtones with warm highlights, foot baseline and viewpoint top slightly down. Maintain proportions and identities across poses; clear outline even on dim flooring at a native 32px cell. Draw left-facing for action and movement, frames can be horizontally mirrored. No afterimage, projectiles, game UI, typography or drop shadow. Species from top row to bottom: ONE: copper seam mite with segmented rust-red shell and small toothed pincers, hunched and quick. TWO: mirror crablet, a jade crab with flat silvery mirrored back, two small claws, low centered stance. THREE: cold lantern, ghost-pale cyan blue hovering flame inside a broken bone lantern with little dark eyes, folds into its own lampshell defeated.
+```
+
+### foes-weft.png
+
+```text
+A Star Tide Labyrinth in-game production spritesheet of original fantasy creatures for a commercial top-down 2D pixel RPG. Every row is one species. EXACTLY 5 columns, equal cell size and centered, transparent full canvas no text or ground. Columns in order: idle, lateral locomotion, actively attacking down-left, hit recoil, defeated slump. Match the supplied enemy reference for saturated limited clusters and blue-violet midtones with warm highlights, foot baseline and viewpoint top slightly down. Maintain proportions and identities across poses; clear outline even on dim flooring at a native 32px cell. Draw left-facing for action and movement, frames can be horizontally mirrored. No afterimage, projectiles, game UI, typography or drop shadow. Species from top row to bottom: ONE: thread moth, violet and teal evening moth with deep navy velvety wings and glowing gold antennae, lashes with a little golden silk. TWO: fractured clay shade, soft chubby beige pottery golem with one split violet glowing seam and simple hands, crumbles into clay fragments. THREE: shore goby, small teal fish with a mustard dorsal fin and broad paddle limbs, wet glossy stones palette and snaps with its mouth.
+```
+
+### foes-veil.png
+
+```text
+A Star Tide Labyrinth in-game production spritesheet of original fantasy creatures for a commercial top-down 2D pixel RPG. Every row is one species. EXACTLY 5 columns, equal cell size and centered, transparent full canvas no text or ground. Columns in order: idle, lateral locomotion, actively attacking down-left, hit recoil, defeated slump. Match the supplied enemy reference for saturated limited clusters and blue-violet midtones with warm highlights, foot baseline and viewpoint top slightly down. Maintain proportions and identities across poses; clear outline even on dim flooring at a native 32px cell. Draw left-facing for action and movement, frames can be horizontally mirrored. No afterimage, projectiles, game UI, typography or drop shadow. Species from top row to bottom: ONE: sand mask thief, narrow amber and purple wooden masked sprite with tiny boots and rope-like limbs, crouched like a pickpocket, never a human. TWO: reef adept, low floating coral coral-pink creature folding its fronds to cast a spell, rich vermilion accent and pale stalk. THREE: star silt, small triangular ochre star clay creature with two rounded stub feet and small round amethyst eye, distinct from the shades.
+```
+
+### boss-tide.png
+
+```text
+A Star Tide Labyrinth in-game production spritesheet of original fantasy creatures for a commercial top-down 2D pixel RPG. EXACTLY 2 rows, each row is one different boss. Every row is one species. EXACTLY 5 columns, equal cell size and centered, transparent full canvas no text or ground. Columns in order: idle, lateral locomotion, actively attacking down-left, hit recoil, defeated slump. Match the supplied enemy reference for saturated limited clusters and blue-violet midtones with warm highlights, foot baseline and viewpoint top slightly down. Maintain proportions and identities across poses; clear outline even on dim flooring at a native 48px cell. Draw left-facing for action and movement, frames can be horizontally mirrored. No afterimage, projectiles, game UI, typography or drop shadow. Species from top row to bottom: ONE: abyssal coral sentry, glowing ammonite giant in turquoise armor adorned with coral branches, red-orange and ivory accents, uncoils tentacles to strike; broad anchored silhouette. TWO: silent vesper, a grey lavender floating reliquary with a veiled alabaster owl-like mask and rib-shaped wax wings, extends wings to cast, becomes an extinguished wax sculpture when defeated.
+```
+
+### boss-stars.png
+
+```text
+A Star Tide Labyrinth in-game production spritesheet of original fantasy creatures for a commercial top-down 2D pixel RPG. EXACTLY 2 rows, each row is one different boss. Every row is one species. EXACTLY 5 columns, equal cell size and centered, transparent full canvas no text or ground. Columns in order: idle, lateral locomotion, actively attacking down-left, hit recoil, defeated slump. Match the supplied enemy reference for saturated limited clusters and blue-violet midtones with warm highlights, foot baseline and viewpoint top slightly down. Maintain proportions and identities across poses; clear outline even on dim flooring at a native 48px cell. Draw left-facing for action and movement, frames can be horizontally mirrored. No afterimage, projectiles, game UI, typography or drop shadow. Species from top row to bottom: ONE: bronze orrery serpent, brass articulated celestial mechanism arranged like a curled snake, star in the head, emerald light between joints, becomes a coil of dead gold rings. TWO: void nightglass keeper, obsidian hovering knight-lantern with crescent axe arms of dark transparent quartz and violet void within, extends both blade arms, collapses in on itself.
+```
+
+### boss-rewards.png
+
+```text
+Exactly 4 single isolated transparent native pixel item icons in a 4 column by 1 row production sheet, Star Tide Labyrinth, same pixel density as supplied reference, separate frames with safe margins, no text. From left: a rose-coral ammonite clasp set in ivory; a grey lavender wax-feather reliquary vial with silver cap; a three-jointed miniature brass orrery serpent with turquoise star; and a deep purple solid crescent shaped like a chipped glass axe on a black enamel handle. Beautiful strong silhouettes at 28 pixels, generous margin, front 3/4 view and light from top left.
+```

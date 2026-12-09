@@ -4,13 +4,21 @@ import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
 import { index, inside } from '../world/grid.ts'
 import { shallowWater } from '../world/flood.ts'
 import type { DungeonTheme } from './dungeon-themes.ts'
+import { enemies } from '../content/content.ts'
+import type { Atlas } from './art.ts'
 
 const enemyRows = ['slime', 'crab', 'bat']
 const poses = ['idle', 'move', 'strike', 'hurt', 'defeat'] as const
 
-export function corridorEnemyFrame(id: string, pose: typeof poses[number] = 'idle') {
-  const row = enemyRows.indexOf(id)
-  return row < 0 ? undefined : row * poses.length + poses.indexOf(pose)
+export function enemyPose(id: string, corridor: boolean, pose: typeof poses[number] = 'idle'): [Atlas, number] | undefined {
+  const def = enemies[id]
+  const atlas = def.atlas
+  const frame = poses.indexOf(pose)
+  if (atlas === 'foesTide' || atlas === 'foesWeft' || atlas === 'foesVeil' || atlas === 'bossTide' || atlas === 'bossStars') {
+    return [atlas, def.art + frame]
+  }
+  const row = corridor ? enemyRows.indexOf(id) : -1
+  if (row >= 0) return ['corridorFoes', row * poses.length + frame]
 }
 
 type Light = Point & { warm: boolean; phase: number }

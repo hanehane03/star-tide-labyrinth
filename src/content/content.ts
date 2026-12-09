@@ -4,6 +4,7 @@ import { drownedSanctum, undertowSigil } from './sanctum.ts'
 import { endlessCorridor, lunarAltar, primordialSpire, silentSanctum, voidAbyss } from './endgame.ts'
 import { storageRules } from './storage.ts'
 import { expandedRelics } from './expanded-relics.ts'
+import { bossRewards, expandedBosses, expandedEnemies } from './expanded-foes.ts'
 import type { RelicTactic } from './relic-tactics.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
@@ -33,7 +34,7 @@ type Loot = { id: string; name: string; art: number; min: number; weight: number
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
   sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt' | 'craftArt' | 'trialLoot' | 'lunarArt'
-    | 'relicHunt' | 'relicWard' | 'relicTrail'
+    | 'relicHunt' | 'relicWard' | 'relicTrail' | 'bossRewards'
   tactic?: RelicTactic
 }
 export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' | 'lunarArt' }
@@ -87,6 +88,7 @@ export const relics = [
   { ...relic('night-silk', '夜渡りの耳飾り', 5, 1, 3, [2, 0], 'hurl', '羽根と航針を編んだ耳飾り。夜でも足取りが軽くなる。',
     { type: 'status', status: 'haste', power: 4, target: 'self' }, 0, 3), atlas: 'lunarArt' },
   ...expandedRelics,
+  ...bossRewards,
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -150,11 +152,17 @@ export const relicRules = {
 } as const
 
 type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock' | 'support' | 'ranged' | 'weft' | 'mirror-shell'
-export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string; atlas?: 'shopFoes' | 'bossArt' | 'tideFoes' | 'depthsArt' | 'lunarArt' }
+  | 'ranged-slow' | 'weaver' | 'split' | 'swim' | 'steal-item' | 'reef'
+export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string;
+  atlas?: 'shopFoes' | 'bossArt' | 'tideFoes' | 'depthsArt' | 'lunarArt' | 'foesTide' | 'foesWeft' | 'foesVeil' | 'bossTide' | 'bossStars' }
 export const tideEnemyRules = {
   support: { every: 3, reach: 3, heal: 5, weakness: 4 },
   ranged: { every: 2, reach: 4, ward: 4 },
   weft: { protectionDivisor: 2, quickEvery: 3 },
+  reef: { every: 2, heal: 4 },
+  weaver: { every: 3, reach: 2, haste: 3 },
+  split: { limit: 2, floorLimit: 10 },
+  thief: { itemChance: 15 },
 } as const
 export const enemyList = [
   { id: 'slime', name: '潮しずく', art: 0, min: 1, weight: 18, hp: 9, attack: 3, defense: 0, xp: 5, drop: 'fruit', hint: '遅い。星果を落とすことがある。' },
@@ -176,6 +184,7 @@ export const enemyList = [
     atlas: 'depthsArt', onlyIn: drownedSanctum.id },
   { id: 'glint-guard', name: '月縁の衛士', art: 2, min: 2, weight: 19, hp: 16, attack: 5, defense: 2, xp: 13, trait: 'mirror-shell',
     drop: 'dawn-tonic', hint: '月鏡の盾で星弾を逸らす。近接、睡眠、投擲で隙を作ろう。', atlas: 'lunarArt', onlyIn: lunarAltar.id },
+  ...expandedEnemies,
 ] satisfies EnemyDef[]
 const shopEnemies: EnemyDef[] = [
   { id: 'shopkeeper', name: '灯商い', art: 0, min: 3, weight: 0, hp: 32, attack: 10, defense: 4, xp: 35, drop: 'purification',
@@ -189,7 +198,7 @@ const bossEnemies: EnemyDef[] = [
   { id: 'lunar-oracle', name: '月映の神託者', art: 0, min: 6, weight: 0, hp: 42, attack: 7, defense: 2, xp: 25,
     drop: 'lunar-lens', hint: '近づくと退き、十字光を放つ。HP半分以下では自分の周囲2マスに輪を作る。鈍足で退避を抑えられる。', atlas: 'lunarArt' },
 ]
-export const enemies: Record<string, EnemyDef> = Object.fromEntries([...enemyList, ...shopEnemies, ...bossEnemies].map(def => [def.id, def]))
+export const enemies: Record<string, EnemyDef> = Object.fromEntries([...enemyList, ...shopEnemies, ...bossEnemies, ...expandedBosses].map(def => [def.id, def]))
 
 export type TrapDef = Loot & {
   effect: 'damage' | 'sleep' | 'poison' | 'warp' | 'drain' | 'rust' | 'confuse' | 'summon' | 'scatter'

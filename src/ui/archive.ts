@@ -36,6 +36,12 @@ const enemyAbilities: Record<NonNullable<EnemyDef['trait']>, string> = {
   ranged: '一直線に飛び針を放つ',
   weft: '浅瀬で被ダメージを抑え、ときどき2回行動する',
   'mirror-shell': '眠りや混乱中を除き、星弾のダメージを半減する',
+  'ranged-slow': '直線上の対象へ冷気を放ち、鈍足にする',
+  weaver: '近くの仲間を倍速にする',
+  split: '倒されると星砂の子が現れる',
+  swim: '浅瀬へ移動し、水上でときどき2回行動する',
+  'steal-item': '手荷物を1個盗んで逃げる。倒せば奪われた個体を取り戻せる',
+  reef: '浅瀬にいる傷ついた仲間を回復する',
 }
 
 function floorRanges(floors: number[]) {

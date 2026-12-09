@@ -1042,7 +1042,7 @@ try {
     await panel.getByLabel('名前で検索').fill('珊瑚')
     await panel.getByLabel('種類で絞り込み').selectOption('relic')
     const itemPicker = panel.getByLabel('道具', { exact: true })
-    assert.deepEqual(await itemPicker.locator('option').allTextContents(), ['珊瑚灯', '夢潮の珊瑚灯'])
+    assert.deepEqual(await itemPicker.locator('option').allTextContents(), ['珊瑚灯', '夢潮の珊瑚灯', '珊瑚潮の留め殻'])
     await panel.getByLabel('種類で絞り込み').selectOption('supply')
     assert.equal(await panel.getByRole('button', { name: '道具を入手' }).isDisabled(), true)
     await panel.getByLabel('種類で絞り込み').selectOption('relic')

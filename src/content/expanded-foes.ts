@@ -1,0 +1,57 @@
+import type { EnemyDef, Relic } from './content.ts'
+
+export const expandedEnemies: readonly EnemyDef[] = [
+  { id: 'seam-mite', name: '継目の錆虫', atlas: 'foesTide', art: 0, min: 8, onlyIn: 'blue-ruins',
+    hp: 13, attack: 4, defense: 1, xp: 10, weight: 7, trait: 'degrade', drop: 'upgrade',
+    hint: '石壁の継目から現れ、装備の強化値を下げる。星弾で距離を取れば安全。' },
+  { id: 'mirror-crablet', name: '鏡甲の小蟹', atlas: 'foesTide', art: 5, min: 4, onlyIn: 'moon-maze',
+    hp: 12, attack: 4, defense: 2, xp: 11, weight: 7, trait: 'mirror-shell', drop: 'moonfang',
+    hint: '背中の鏡が星弾を逸らす。投擲や近接、睡眠で対策できる。' },
+  { id: 'cold-lantern', name: '冷灯の精', atlas: 'foesTide', art: 10, min: 4, onlyIn: 'silent-sanctum',
+    hp: 17, attack: 6, defense: 0, xp: 14, weight: 7, trait: 'ranged-slow', drop: 'frost',
+    hint: '2ターンごとに直線上へ鈍足の光を放つ。射線を外れるか壁を間に置く。' },
+  { id: 'string-moth', name: '糸結びの夜蛾', atlas: 'foesWeft', art: 0, min: 16, onlyIn: 'primordial-spire',
+    hp: 17, attack: 5, defense: 0, xp: 18, weight: 6, trait: 'weaver', drop: 'wind-wheel',
+    hint: '近くの敵に倍速を与える。目覚めた仲間と離すか、先に眠らせる。' },
+  { id: 'clay-shade', name: 'ひび壺の影', atlas: 'foesWeft', art: 5, min: 18, onlyIn: 'void-abyss',
+    hp: 24, attack: 7, defense: 2, xp: 16, weight: 6, trait: 'split', drop: 'two-tone-chalk',
+    hint: '倒すと周囲の空きマスに星砂の子を出す。通路へ誘うと数を抑えやすい。' },
+  { id: 'shore-goby', name: '渚跳ねの小魚', atlas: 'foesWeft', art: 10, min: 2, onlyIn: 'drowned-sanctum',
+    hp: 14, attack: 5, defense: 0, xp: 11, weight: 7, trait: 'swim', drop: 'marsh-pike',
+    hint: '浅瀬へ向かい、水の上では時々2回動く。陸へ誘い出すか鈍足で追撃を抑えよう。' },
+  { id: 'sand-mask', name: '砂面の手癖', atlas: 'foesVeil', art: 0, min: 12, onlyIn: 'blue-ruins',
+    hp: 18, attack: 5, defense: 0, xp: 16, weight: 3, trait: 'steal-item', drop: 'light-hook',
+    hint: '装備中や保護中の品を避け、手荷物から1個奪って逃げる。倒すと奪われた品が戻る。' },
+  { id: 'reef-adept', name: '珊瑚の繕い手', atlas: 'foesVeil', art: 5, min: 10, onlyIn: 'drowned-sanctum',
+    hp: 17, attack: 4, defense: 1, xp: 14, weight: 6, trait: 'reef', drop: 'ripple-stamp',
+    hint: '浅瀬にいる仲間の傷だけを早く癒やす。浅瀬を乾かすか、陸へ誘うと回復が止まる。' },
+  { id: 'starlit-silt', name: '星砂の子', atlas: 'foesVeil', art: 10, min: 2, onlyIn: 'void-abyss',
+    hp: 6, attack: 3, defense: 0, xp: 3, weight: 4, drop: 'fruit',
+    hint: 'ひび壺の影から生まれることもある。単独なら弱いが、囲まれないよう足場を選ぼう。' },
+]
+
+export const expandedBosses: readonly EnemyDef[] = [
+  { id: 'coral-sentry', name: '珊瑚礁の潮衛', atlas: 'bossTide', art: 0, min: 50, hp: 71, attack: 10, defense: 3,
+    xp: 42, weight: 0, drop: 'heart-of-coral', hint: '逆流で縦の通路を塞ぎ、後半は周囲に波を広げる。縦の軸を外すか、近くへ踏み込もう。' },
+  { id: 'silent-vesper', name: '灰翼の夜祷者', atlas: 'bossTide', art: 5, min: 15, hp: 52, attack: 9, defense: 2,
+    xp: 32, weight: 0, drop: 'vesper-feather', hint: '距離を取り、斜めへ光を放つ。封蝋には混乱が伴う。自然回復がないので薬を用意しよう。' },
+  { id: 'orrery-serpent', name: '真鍮天球蛇', atlas: 'bossStars', art: 0, min: 99, hp: 100, attack: 14, defense: 5,
+    xp: 57, weight: 0, drop: 'serpent-orrery', hint: '移動しながら縦3列を脅かし、後半は1・3マス先に歯車を展開。2マスの隙間から攻める。' },
+  { id: 'nightglass-keeper', name: '夜硝子の番人', atlas: 'bossStars', art: 5, min: 99, hp: 88, attack: 13, defense: 4,
+    xp: 52, weight: 0, drop: 'void-crescent', hint: '斜めを裂く攻撃と星力を吸う市松模様。予告後は隣の色のマスに動いて避けられる。' },
+]
+
+export const bossRewards: readonly Relic[] = [
+  { id: 'heart-of-coral', name: '珊瑚潮の留め殻', kind: 'relic', atlas: 'bossRewards', art: 0, min: 50,
+    onlyIn: 'drowned-sanctum', weight: 0, rarity: 4, attack: 1, defense: 4, sockets: 2, passive: 'wade',
+    effect: { type: 'dry', power: 5 }, tactic: { kind: 'guard', when: 'water', amount: 5 }, lore: '潮衛の鎧に残った、潮を静める珊瑚。' },
+  { id: 'vesper-feather', name: '灰羽の聖瓶', kind: 'relic', atlas: 'bossRewards', art: 1, min: 15,
+    onlyIn: 'silent-sanctum', weight: 0, rarity: 4, attack: 0, defense: 2, sockets: 3, passive: 'lucid',
+    effect: { type: 'dawn-heal', power: 14 }, tactic: { kind: 'guard', when: 'afflicted', amount: 5 }, lore: '最後の祈りの羽を封じ、体を蝕む夜を遠ざける。' },
+  { id: 'serpent-orrery', name: '天球蛇の指標', kind: 'relic', atlas: 'bossRewards', art: 2, min: 99,
+    onlyIn: 'primordial-spire', weight: 0, rarity: 5, attack: 2, defense: 2, sockets: 2, passive: 'focus',
+    effect: { type: 'trace' }, tactic: { kind: 'shot', when: 'distant', amount: 6 }, lore: '天球蛇の関節をつなぐ計測器。遠くの光まで正確に導く。' },
+  { id: 'void-crescent', name: '夜硝子の月斧', kind: 'relic', atlas: 'bossRewards', art: 3, min: 99,
+    onlyIn: 'void-abyss', weight: 0, rarity: 5, attack: 5, defense: 0, sockets: 1, passive: 'leech',
+    effect: { type: 'sweep', power: 22 }, tactic: { kind: 'melee', when: 'low-stars', amount: 6 }, lore: '光を宿す代わりに、光が尽きた瞬間だけ重みを増す。' },
+]

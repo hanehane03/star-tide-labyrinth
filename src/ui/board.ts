@@ -11,8 +11,9 @@ import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import type { Costume } from '../core/wardrobe.ts'
 import { inBossDanger, sealClosed } from '../core/boss.ts'
+import { bossMoves } from '../content/bosses.ts'
 import { shallowWater } from '../world/flood.ts'
-import { DungeonTerrain, corridorEnemyFrame } from './dungeon-art.ts'
+import { DungeonTerrain, enemyPose } from './dungeon-art.ts'
 import { dungeonThemes } from './dungeon-themes.ts'
 
 const TILE = 32
@@ -48,11 +49,14 @@ class DungeonScene extends Phaser.Scene {
       'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'trialLoot', 'lunarArt',
       'special', 'loot', 'supplies', 'forge', 'ritual', 'tiles',
       'corridorTerrain', 'corridorProps', 'corridorFoes', 'corridorItems', 'terrainTide', 'terrainDepth', 'terrainFar', 'terrainBeacons',
-      'relicHunt', 'relicWard', 'relicTrail'] as const) {
+      'relicHunt', 'relicWard', 'relicTrail', 'foesTide', 'foesWeft', 'foesVeil', 'bossRewards'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
     for (const key of ['mioAttack', 'moonAttack'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: 40, frameHeight: 40 })
+    }
+    for (const key of ['bossTide', 'bossStars'] as const) {
+      this.load.spritesheet(key, art[key], { frameWidth: 48, frameHeight: 48 })
     }
   }
 
@@ -102,7 +106,7 @@ class DungeonScene extends Phaser.Scene {
       for (const enemy of run.floor.enemies) {
         const from = before.get(enemy.uid)
         if (from?.id !== enemy.id) continue
-        const samplePose = sample && corridorEnemyFrame(enemy.id) !== undefined
+        const samplePose = enemyPose(enemy.id, sample) !== undefined
         if (samplePose && previous.floor.visible[index(previous.floor, from)] && distance(from, enemy) === 1) {
           this.enemyDepartures.set(enemy.uid, from)
         }
@@ -112,7 +116,7 @@ class DungeonScene extends Phaser.Scene {
       for (const { event } of combat?.beats ?? []) {
         const { attacker, target } = event
         if (!event.melee || attacker?.kind !== 'enemy' || attacker.at.x === target.at.x) continue
-        if (!hasEnemyProfileSprite(attacker.id) && !(sample && corridorEnemyFrame(attacker.id) !== undefined)) continue
+        if (!hasEnemyProfileSprite(attacker.id) && !enemyPose(attacker.id, sample)) continue
         if (target.at.x > attacker.at.x) right.add(attacker.uid)
         else right.delete(attacker.uid)
       }
@@ -190,7 +194,7 @@ class DungeonScene extends Phaser.Scene {
         }
         const warning = floor.boss?.attack
         if (bright && floor.tiles[k] && warning && inBossDanger(p, warning)) {
-          const color = warning.move === 'beam' ? 0xffb15a : 0xff7b9d
+          const color = bossMoves[warning.move].tint
           overlay.fillStyle(color, 0.28).fillRect(x * TILE, y * TILE, TILE, TILE)
           overlay.lineStyle(1.4, color, 0.95).strokeRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2)
         }
@@ -231,10 +235,10 @@ class DungeonScene extends Phaser.Scene {
     for (const enemy of floor.enemies) {
       if (!visible(enemy)) continue
       const def = enemies[enemy.id]
-      const idle = sample ? corridorEnemyFrame(enemy.id) : undefined
+      const idle = enemyPose(enemy.id, sample)
       if (!enemy.awake) chestAt(enemy)
       else {
-        const sprite = idle === undefined ? paint(enemy, def.atlas ?? 'foes', def.art) : paint(enemy, 'corridorFoes', idle)
+        const sprite = idle ? paint(enemy, ...idle) : paint(enemy, def.atlas ?? 'foes', def.art)
         fighters.set(enemy.uid, sprite.setFlipX(this.rightFacingEnemies.has(enemy.uid)).setAlpha(enemy.statuses.sleep ? 0.8 : 1))
       }
       if (enemy.uid === selected) {
@@ -296,7 +300,7 @@ class DungeonScene extends Phaser.Scene {
           direction, reduced, facing: player.facing, atlas: attacks, walk }
       } else this.motion = this.time.delayedCall(155 / speed, () => this.playerSprite?.setTexture(walk, frame))
     }
-    if (sample && !combat) {
+    if (!combat) {
       for (const [uid, from] of this.enemyDepartures) {
         const sprite = fighters.get(uid)
         if (!sprite) continue

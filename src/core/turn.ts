@@ -128,6 +128,10 @@ function kill(run: Run, enemy: Enemy, turn: TurnEffects): void {
   if (enemy.stolen || roll(run, 100) < gold.enemyChance) {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, gold: enemy.stolen + gold.enemyBase + roll(run, gold.enemyRandom) })
   }
+  if (enemy.stolenItem) {
+    run.floor.ground.push({ x: enemy.x, y: enemy.y, item: enemy.stolenItem })
+    say(run, `${relicName(run, enemy.stolenItem)}を取り返せる。`)
+  }
   const encounter = run.floor.boss
   if (encounter?.uid === enemy.uid) {
     encounter.defeated = true
@@ -136,6 +140,15 @@ function kill(run: Run, enemy: Enemy, turn: TurnEffects): void {
     say(run, '固有遺物が落ち、奥の星門が開いた。')
   } else if (!Object.hasOwn(bosses, def.id) && roll(run, 100) < enemyDropChance(def, turn.tuning, passives.has('loot'))) {
     run.floor.ground.push({ x: enemy.x, y: enemy.y, item: markFoundRelic(run, item(++run.serial, def.drop)) })
+  }
+  if (def.trait === 'split') {
+    const { limit, floorLimit } = tideEnemyRules.split
+    const floor = run.floor
+    const spaces = directions.map(dir => add(enemy, dir)).filter(at =>
+      !same(at, p) && canStep(floor, enemy, at) && vacant(floor, at) && !floor.traps.some(trap => same(trap, at)))
+      .slice(0, Math.max(0, Math.min(limit, floorLimit - floor.enemies.length)))
+    for (const at of spaces) floor.enemies.push(spawnEnemy(run, at, 'starlit-silt'))
+    if (spaces.length) say(run, `壺のかけらから星砂の子が${spaces.length}体現れた。`)
   }
 }
 
@@ -500,7 +513,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     if (roll(run, 100) < balance.accuracy) {
       const critical = roll(run, 100) < balance.critical + (passives.has('keen') ? 15 : 0)
       if (critical) say(run, '会心の一撃！')
-      const weakness = def.trait === 'support' && passives.has('sever') ? tideEnemyRules.support.weakness : 0
+      const weakness = (def.trait === 'support' || def.trait === 'reef') && passives.has('sever') ? tideEnemyRules.support.weakness : 0
       const power = Math.max(1, attack - def.defense + roll(run, 3) - 1 + weakness + tacticBonus(run, enemy, 'melee')) * (critical ? 2 : 1)
       hurtEnemy(run, enemy, power, turn, { attacker: fighter(p), melee: true, critical })
       for (const { effect, name } of equippedResonances(p.inventory, p.gear, run)) {
@@ -717,6 +730,10 @@ function bossTurn(run: Run, enemy: Enemy, close: boolean, turn: TurnEffects): bo
       turn.combat.push({ attacker: fighter(enemy), target: fighter(p), damage })
       say(run, `${spec.name}で ${damage} ダメージ。`)
       if (p.hp <= 0) run.fall = `enemy:${enemy.id}`
+      else {
+        if ('status' in spec) grant(run, p, spec.status, 3, turn)
+        if ('drain' in spec) { p.stars = Math.max(0, p.stars - spec.drain); say(run, '光の裂け目に星力を吸われた。') }
+      }
     } else {
       turn.combat.push({ attacker: fighter(enemy), target: fighter(p), damage: 0 })
       say(run, hit ? '無敵モードで攻撃を防いだ。' : `${spec.name}を回避した。`)
@@ -726,7 +743,7 @@ function bossTurn(run: Run, enemy: Enemy, close: boolean, turn: TurnEffects): bo
   if (run.floorTurn >= encounter.ready) {
     const move = rule.pattern[enemy.hp > def.hp * rule.hpThreshold ? 0 : 1]
     const spec = bossMoves[move]
-    const center = move === 'ring' ? enemy : p
+    const center = 'fromBoss' in spec && spec.fromBoss ? enemy : p
     encounter.attack = { move, center: { x: center.x, y: center.y }, due: run.floorTurn + spec.warningTurns }
     say(run, `${def.name}が${spec.name}を溜めている。光る床から離れよう。`)
     return true
@@ -738,6 +755,14 @@ function bossTurn(run: Run, enemy: Enemy, close: boolean, turn: TurnEffects): bo
       Object.assign(enemy, away[0])
       trigger(run, enemy, turn)
       return true
+    }
+  }
+  if (!close && 'advance' in rule && rule.advance && !enemy.statuses.slow) {
+    const floor = run.floor
+    const next = route(floor, enemy, p, to => same(to, p) || vacant(floor, to))[0]
+    if (next && !same(next, p)) {
+      Object.assign(enemy, next)
+      trigger(run, enemy, turn)
     }
   }
   return !close
@@ -772,7 +797,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     return
   }
   if (bossTurn(run, enemy, close, turn)) return
-  if (def.trait === 'weft' && !shallowAt(floor, enemy) && !enemy.statuses.slow && seen(run, enemy)) {
+  if ((def.trait === 'weft' || def.trait === 'swim') && !shallowAt(floor, enemy) && !enemy.statuses.slow && seen(run, enemy)) {
     const water = directions.map(dir => add(enemy, dir)).find(to => !same(p, to) &&
       canStep(floor, enemy, to) && vacant(floor, to) && shallowAt(floor, to))
     if (water) {
@@ -780,31 +805,42 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
       return
     }
   }
-  if (seen(run, enemy) && def.trait === 'support' && run.floorTurn % tideEnemyRules.support.every === 0) {
+  if (def.trait === 'weaver' && seen(run, enemy) && run.floorTurn % tideEnemyRules.weaver.every === 0) {
+    const ally = floor.enemies.find(ally => ally !== enemy && ally.awake && !ally.statuses.haste && !ally.statuses.sleep &&
+      distance(ally, enemy) <= tideEnemyRules.weaver.reach && !isNeutralKeeper(run, ally) && !Object.hasOwn(bosses, ally.id))
+    if (ally) {
+      grant(run, ally, 'haste', tideEnemyRules.weaver.haste, turn)
+      say(run, `${def.name}が${enemies[ally.id].name}に速さの糸を渡した。`)
+      return
+    }
+  }
+  const healing = def.trait === 'support' ? tideEnemyRules.support : def.trait === 'reef' ? tideEnemyRules.reef : undefined
+  if (healing && seen(run, enemy) && run.floorTurn % healing.every === 0) {
     const room = floor.rooms.find(value => inRoom(value, enemy))
     const ally = room && floor.enemies.find(value => value !== enemy && value.hp > 0 && inRoom(room, value) &&
       distance(enemy, value) <= tideEnemyRules.support.reach && !isNeutralKeeper(run, value) &&
-      value.uid !== floor.boss?.uid && value.hp < enemies[value.id].hp)
+      value.uid !== floor.boss?.uid && value.hp < enemies[value.id].hp && (def.trait !== 'reef' || shallowAt(floor, value)))
     if (ally) {
-      const recovered = Math.min(tideEnemyRules.support.heal, enemies[ally.id].hp - ally.hp)
+      const recovered = Math.min(healing.heal, enemies[ally.id].hp - ally.hp)
       ally.hp += recovered
       say(run, `${def.name}が${enemies[ally.id].name}のHPを ${recovered} 回復した。`)
       return
     }
   }
-  if (!close && def.trait === 'ranged' && run.floorTurn % tideEnemyRules.ranged.every === 0 && seen(run, enemy) &&
+  if (!close && (def.trait === 'ranged' || def.trait === 'ranged-slow') && run.floorTurn % tideEnemyRules.ranged.every === 0 && seen(run, enemy) &&
     ray(run, offset(p, enemy), tideEnemyRules.ranged.reach).enemy === enemy) {
     const { defense, passives } = stats(p)
     const power = Math.max(1, def.attack - defense - (passives.has('deflect') ? tideEnemyRules.ranged.ward : 0) - tacticBonus(run, enemy, 'guard'))
     if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
       p.hp -= power
       combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power })
-      say(run, `${def.name}の飛び針で ${power} ダメージ。`)
+      say(run, `${def.name}の${def.trait === 'ranged-slow' ? '冷気' : '飛び針'}で ${power} ダメージ。`)
       if (p.hp <= 0) run.fall = `enemy:${enemy.id}`
+      else if (def.trait === 'ranged-slow') grant(run, p, 'slow', 3, turn)
     }
     return
   }
-  if (enemy.stolen > 0) {
+  if (enemy.stolen > 0 || enemy.stolenItem) {
     const retreat = directions.map(dir => add(enemy, dir)).filter(to => canStep(floor, enemy, to) &&
       vacant(floor, to) && !same(to, p)).sort((a, b) => distance(b, p) - distance(a, p))[0]
     if (retreat) {
@@ -823,7 +859,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     }
     if (p.hp <= 0) { run.fall = `enemy:${enemy.id}`; return }
     if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)), turn, { attacker: fighter(p) })
-    if (enemy.hp <= 0 || roll(run, 100) >= 25) return
+    if (enemy.hp <= 0 || roll(run, 100) >= (def.trait === 'steal-item' ? tideEnemyRules.thief.itemChance : 25)) return
     switch (def.trait) {
       case 'sleep': grant(run, p, 'sleep', 3, turn); break
       case 'drain': p.stars = Math.max(0, p.stars - turn.tuning.hunger.enemyDrain); say(run, '星力を吸われた。'); break
@@ -841,6 +877,16 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
         p.gold -= enemy.stolen
         if (enemy.stolen) say(run, '影拾いが星貨を盗んだ。')
         break
+      case 'steal-item': {
+        const valuables = p.inventory.filter(value => !value.locked && !value.favorite &&
+          !Object.values(p.gear).includes(value.uid) && unpaidPrice(run, value.uid) === undefined)
+        if (!valuables.length) break
+        const stolen = choose(run, valuables)
+        enemy.stolenItem = stolen
+        takeAway(run, stolen.uid)
+        say(run, `${def.name}に${relicName(run, stolen)}を奪われた。倒すと取り返せる。`)
+        break
+      }
       case 'knock': {
         const to = add(p, offset(enemy, p))
         if (canStep(floor, p, to) && !occupied(floor, to) && !closedChest(floor, to)) {
@@ -927,7 +973,8 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
       enemyTurn(run, enemy, action.type !== 'move', turn)
       if (enemy.hp > 0 && p.hp > 0 && !enemy.statuses.slow &&
         (enemy.statuses.haste || (enemies[enemy.id].trait === 'fast' && run.turn % 3 === 0) ||
-          (waterGuard(run, enemy) && run.floorTurn % tideEnemyRules.weft.quickEvery === 0))) {
+          ((waterGuard(run, enemy) || enemies[enemy.id].trait === 'swim' && shallowAt(run.floor, enemy)) &&
+            run.floorTurn % tideEnemyRules.weft.quickEvery === 0))) {
         enemyTurn(run, enemy, action.type !== 'move', turn)
       }
       if (!sleeping && before.slow && run.turn % 2 === 0 && enemy.hp > 0 && p.hp > 0) enemyTurn(run, enemy, action.type !== 'move', turn)

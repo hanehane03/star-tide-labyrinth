@@ -5,7 +5,7 @@ import type { Point } from '../core/model.ts'
 import { captionTime, impactTime, type CombatPlayback } from './combat-playback.ts'
 import { attackFrame, mioAttackDuration, strikeDirection, strikeFacing } from './attack-motion.ts'
 import { drawSlash, swingDuration } from './slash.ts'
-import { corridorEnemyFrame } from './dungeon-art.ts'
+import { enemyPose } from './dungeon-art.ts'
 
 type Sprite = Phaser.GameObjects.Image
 type FighterKey = number | 'mio'
@@ -40,8 +40,8 @@ export class CombatScene {
       if (!event.defeated || target.kind !== 'enemy' || this.actors.has(target.uid) || !visible(target.at)) continue
       const { x, y } = locate(target.at)
       const def = enemies[target.id]
-      const frame = this.sample ? corridorEnemyFrame(target.id) : undefined
-      const ghost = frame === undefined ? scene.add.image(x, y, def.atlas ?? 'foes', def.art) : scene.add.image(x, y, 'corridorFoes', frame)
+      const pose = enemyPose(target.id, this.sample)
+      const ghost = pose ? scene.add.image(x, y, ...pose) : scene.add.image(x, y, def.atlas ?? 'foes', def.art)
       layer.add(ghost)
       remember(target.uid, ghost)
     }
@@ -67,7 +67,7 @@ export class CombatScene {
       const fraction = from && !this.reduced ? clamp(elapsed / 105, 1) : 1
       sprite.setPosition(from ? Phaser.Math.Linear(from.x, origin.x, fraction) : origin.x,
         from ? Phaser.Math.Linear(from.y, origin.y, fraction) : origin.y).setAlpha(opacity).setFlipX(flipX)
-      const pose = from && elapsed < 105 && texture === 'corridorFoes' ? Number(frame) + 1 : frame
+      const pose = from && elapsed < 105 ? Number(frame) + 1 : frame
       if (sprite.texture.key !== texture || sprite.frame.name !== pose) sprite.setTexture(texture, pose)
     }
     const mio = this.actors.get('mio')
@@ -89,9 +89,9 @@ export class CombatScene {
       if (attacker && this.visible(attacker.at)) {
         const facing = attacker.kind === 'mio' ? strikeFacing(attacker.at, event.target.at) : -1
         if (attacker.kind === 'enemy' && source && age >= 0 && age < swingDuration) {
-          const pose = this.sample ? corridorEnemyFrame(attacker.id, 'strike') : undefined
-          if (pose !== undefined) source.sprite.setFrame(pose)
-          if (direction.x && (pose !== undefined || (event.melee && hasEnemyProfileSprite(attacker.id)))) {
+          const pose = enemyPose(attacker.id, this.sample, 'strike')
+          if (pose) source.sprite.setFrame(pose[1])
+          if (direction.x && (pose || (event.melee && hasEnemyProfileSprite(attacker.id)))) {
             source.sprite.setFlipX(direction.x > 0)
           }
         }
@@ -101,9 +101,9 @@ export class CombatScene {
       if (hitAge < 0) return
       if (target) {
         if (event.defeated) target.sprite.setAlpha(this.reduced ? 0 : 1 - clamp(hitAge / 135, 1))
-        if (event.target.kind === 'enemy' && this.sample && event.damage > 0 && (event.defeated || hitAge < 82)) {
-          const pose = corridorEnemyFrame(event.target.id, event.defeated ? 'defeat' : 'hurt')
-          if (pose !== undefined) target.sprite.setFrame(pose)
+        if (event.target.kind === 'enemy' && event.damage > 0 && (event.defeated || hitAge < 82)) {
+          const pose = enemyPose(event.target.id, this.sample, event.defeated ? 'defeat' : 'hurt')
+          if (pose) target.sprite.setFrame(pose[1])
         }
       }
       if (target && hitAge < 82 && !this.reduced) {

@@ -2,13 +2,13 @@ import type { Dungeon } from './content.ts'
 
 export const primordialSpire = {
   id: 'primordial-spire', name: '原初の星塔', floors: 99, carry: true, identified: false, identification: 'partial',
-  boss: false, unlockAfter: 'drowned-sanctum', music: 'spire',
+  boss: true, bossId: 'orrery-serpent', unlockAfter: 'drowned-sanctum', music: 'spire',
   specialFloors: ['treasure', 'lair', 'forge', 'phantom', 'mimics'],
 } as const satisfies Dungeon
 
 export const voidAbyss = {
   id: 'void-abyss', name: '虚空の深淵', floors: 99, carry: false, identified: false, identification: 'none',
-  boss: false, unlockAfter: 'drowned-sanctum', music: 'abyss',
+  boss: true, bossId: 'nightglass-keeper', unlockAfter: 'drowned-sanctum', music: 'abyss',
   specialFloors: ['treasure', 'rest', 'spring', 'veil', 'erosion'],
 } as const satisfies Dungeon
 
@@ -20,7 +20,7 @@ export const endlessCorridor = {
 
 export const silentSanctum = {
   id: 'silent-sanctum', name: '静星の禁域', floors: 15, carry: true, identified: false, identification: 'none',
-  noNaturalRecovery: true, boss: false, unlockAfter: 'drowned-sanctum', music: 'silent',
+  noNaturalRecovery: true, boss: true, bossId: 'silent-vesper', unlockAfter: 'drowned-sanctum', music: 'silent',
   specialFloors: ['treasure', 'spring', 'veil', 'erosion'],
 } as const satisfies Dungeon
 

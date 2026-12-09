@@ -26,12 +26,12 @@ function fits(run: Run, enemy: Enemy, condition: TacticCondition) {
     case 'boss': return Object.hasOwn(bosses, enemy.id)
     case 'slow': return !!enemy.statuses.slow
     case 'fresh': return enemy.hp === def.hp
-    case 'support': return def.trait === 'support'
+    case 'support': return def.trait === 'support' || def.trait === 'reef'
     case 'poisoned': return !!enemy.statuses.poison
     case 'bewildered': return !!(enemy.statuses.sleep || enemy.statuses.confuse)
     case 'afflicted': return !!(mio.statuses.poison || mio.statuses.confuse || mio.statuses.slow)
     case 'low-stars': return mio.stars <= 15
-    case 'thief': return def.trait === 'steal'
+    case 'thief': return def.trait === 'steal' || def.trait === 'steal-item'
     case 'low-hp': return 3 * mio.hp <= mio.maxHp
     case 'passage': return !floor.rooms.some(room => inRoom(room, mio))
     case 'regen': return !!mio.statuses.regen

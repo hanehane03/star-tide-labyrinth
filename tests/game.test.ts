@@ -126,12 +126,12 @@ test('階段で道具を拾っても同じ階に留まり、進む操作は別�
 })
 
 test('全定義の個数・IDと敵ドロップが一致', () => {
-  assert.deepEqual([relics.length, supplies.length, enemyList.length, trapList.length, bags.length], [69, 22, 14, 9, 5])
-  assert.equal(Object.keys(items).length, 96)
+  assert.deepEqual([relics.length, supplies.length, enemyList.length, trapList.length, bags.length], [73, 22, 23, 9, 5])
+  assert.equal(Object.keys(items).length, 100)
   const foes = Object.values(enemies)
-  assert.equal(foes.length, 18)
+  assert.equal(foes.length, 31)
   for (const enemy of foes) assert.ok(items[enemy.drop], enemy.id)
-  assert.equal(new Set([...relics, ...supplies, ...bags, ...foes, ...trapList].map(def => def.id)).size, 123)
+  assert.equal(new Set([...relics, ...supplies, ...bags, ...foes, ...trapList].map(def => def.id)).size, 140)
 })
 
 test('固定seed96通り・960階層で全最終出口へ到達できる', () => {

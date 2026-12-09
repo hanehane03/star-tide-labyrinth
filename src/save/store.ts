@@ -174,7 +174,8 @@ function validRun(raw: unknown, debug: boolean) {
       array.every(value => value === 0 || value === 1)) &&
     Array.isArray(f.rooms) && f.rooms.every(roomInside) &&
     Array.isArray(f.enemies) && f.enemies.every(e => record(e) && within(e) && actor(e) && nonnegative(e.uid) &&
-      typeof e.id === 'string' && Object.hasOwn(enemies, e.id) && nonnegative(e.stolen) && typeof e.awake === 'boolean') &&
+      typeof e.id === 'string' && Object.hasOwn(enemies, e.id) && nonnegative(e.stolen) && typeof e.awake === 'boolean' &&
+      (e.stolenItem === undefined || (enemies[e.id].trait === 'steal-item' && isItem(e.stolenItem)))) &&
     Array.isArray(f.ground) && f.ground.every(pile => record(pile) && within(pile) && (pile.item === undefined ? nonnegative(pile.gold) : isItem(pile.item))) &&
     Array.isArray(f.traps) && f.traps.every(t => record(t) && within(t) && typeof t.id === 'string' &&
       Object.hasOwn(traps, t.id) && typeof t.shown === 'boolean' && (t.debugChance === undefined ||
@@ -227,6 +228,7 @@ export function decode(value: unknown, debug = false): Profile {
   const owned = homeItems.map(entry => entry.uid)
   if (run) {
     const found = [...run.player.inventory, ...run.floor.chests.map(entry => entry.item),
+      ...run.floor.enemies.flatMap(enemy => enemy.stolenItem ? [enemy.stolenItem] : []),
       ...run.floor.ground.flatMap(entry => entry.item ? [entry.item] : [])]
     if (found.some(entry => entry.unidentified && !run.identification?.aliases.includes(entry.id))) {
       throw new Error('未識別の遺物の対応情報が無効です。')

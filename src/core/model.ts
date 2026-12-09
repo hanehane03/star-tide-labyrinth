@@ -24,7 +24,7 @@ export interface Player extends Actor {
   debug?: { attack?: number; defense?: number }
   training?: TrainingRanks
 }
-export interface Enemy extends Actor { uid: number; id: string; stolen: number; awake: boolean }
+export interface Enemy extends Actor { uid: number; id: string; stolen: number; awake: boolean; stolenItem?: Item }
 export interface Ground extends Point { item?: Item; gold?: number }
 export interface Trap extends Point { id: string; shown: boolean; debugChance?: number }
 export interface TrapEvent {

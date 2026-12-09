@@ -16,6 +16,13 @@ test('深星の聖域は月影の迷宮で解放し、50階の固定シード生
   assert.ok(start(profile, 17, drownedSanctum, 50))
   const { run } = profile
   Object.assign(run!.player, run!.floor.exit)
+  assert.equal(applyAction(profile, { type: 'descend' }), false)
+  const sentry = run!.floor.enemies[0]
+  Object.assign(run!.player, { x: sentry.x, y: sentry.y + 1 })
+  sentry.hp = 1
+  run!.rng = 17
+  assert.ok(applyAction(profile, { type: 'attack', target: sentry.uid }))
+  Object.assign(run!.player, run!.floor.exit)
   assert.ok(applyAction(profile, { type: 'descend' }))
   assert.equal(profile.home.last?.shards, 26)
   for (const seed of [2, 7, 17, 31, 55]) {

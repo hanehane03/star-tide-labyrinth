@@ -81,6 +81,52 @@ def expanded_relic_sheets():
         sheet(name, frames, 4)
 
 
+def keep_subject(tile):
+    # Remove disconnected remnants from the generated transparent reward strip.
+    tile = tile.resize((128, 128), Image.Resampling.NEAREST)
+    alpha = tile.getchannel("A")
+    remaining = {(x, y) for y in range(128) for x in range(128) if alpha.getpixel((x, y)) >= 190}
+    largest = []
+    while remaining:
+        component = [remaining.pop()]
+        for x, y in component:
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)):
+                neighbor = (x + dx, y + dy)
+                if neighbor in remaining:
+                    remaining.remove(neighbor)
+                    component.append(neighbor)
+        if len(component) > len(largest):
+            largest = component
+    mask = Image.new("L", tile.size)
+    for point in largest:
+        mask.putpixel(point, 255)
+    tile.putalpha(mask)
+    return tile
+
+
+def expanded_foe_sheets():
+    for name in ("foes-tide", "foes-weft", "foes-veil", "boss-tide", "boss-stars"):
+        boss = name.startswith("boss")
+        size, count, standing, anchor = (48, 2, 39, 42) if boss else (32, 3, 25, 29)
+        frames = []
+        for row in split(load(name), 1, count):
+            poses = []
+            for tile in split(row, 5, 1):
+                alpha = tile.getchannel("A").point(lambda value: 255 if value >= 180 else 0)
+                tile.putalpha(alpha)
+                poses.append(tile.crop(alpha.getbbox()))
+            scale = min(standing / poses[0].height, (size - 1) / max(pose.width for pose in poses),
+                        anchor / max(pose.height for pose in poses))
+            for pose in poses:
+                pose = pose.resize((round(pose.width * scale), round(pose.height * scale)), Image.Resampling.NEAREST)
+                frame = Image.new("RGBA", (size, size))
+                frame.paste(pose, ((size - pose.width) // 2, anchor - pose.height))
+                frames.append(frame)
+        sheet(name, frames, 5)
+    rewards = [sprite(keep_subject(tile), 28, 28) for tile in split(load("boss-rewards"), 4, 1)]
+    sheet("boss-rewards", rewards, 4)
+
+
 def walk_sheet(costume, original):
     frames = [sprite(tile, 30, 31) for tile in split(load(original), 4, 4)]
     # The original SE idle and step are both drawn facing screen-left. Keep SW intact.
@@ -177,3 +223,4 @@ for room in sorted((ORIGINALS / "rooms").glob("*.png")):
 corridor_sheets()
 dungeon_terrain_sheets()
 expanded_relic_sheets()
+expanded_foe_sheets()

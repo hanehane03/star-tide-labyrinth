@@ -49,6 +49,13 @@ test('持ち込み可と禁止のルール、90Fでの帰還枠、99Fの初回�
   assert.deepEqual(resumed.home.carry.map(value => value.uid), [sword.uid])
   assert.ok(start(resumed, 17, primordialSpire, 99))
   Object.assign(resumed.run!.player, resumed.run!.floor.exit)
+  assert.equal(applyAction(resumed, { type: 'descend' }), false)
+  const serpent = resumed.run!.floor.enemies[0]
+  Object.assign(resumed.run!.player, { x: serpent.x, y: serpent.y + 1 })
+  serpent.hp = 1
+  resumed.run!.rng = 17
+  assert.ok(applyAction(resumed, { type: 'attack', target: serpent.uid }))
+  Object.assign(resumed.run!.player, resumed.run!.floor.exit)
   assert.ok(applyAction(resumed, { type: 'descend' }))
   assert.equal(resumed.home.last?.shards, 40)
   assert.ok(start(profile, 17, voidAbyss, 99))
@@ -60,6 +67,13 @@ test('持ち込み可と禁止のルール、90Fでの帰還枠、99Fの初回�
   assert.deepEqual(p.inventory, [])
   assert.deepEqual(p.gear, {})
   assert.equal(p.gold, 0)
+  Object.assign(p, profile.run!.floor.exit)
+  assert.equal(applyAction(profile, { type: 'descend' }), false)
+  const keeper = profile.run!.floor.enemies[0]
+  Object.assign(p, { x: keeper.x, y: keeper.y + 1 })
+  keeper.hp = 1
+  profile.run!.rng = 17
+  assert.ok(applyAction(profile, { type: 'attack', target: keeper.uid }))
   Object.assign(p, profile.run!.floor.exit)
   assert.ok(applyAction(profile, { type: 'descend' }))
   assert.equal(profile.home.last?.shards, 48)
