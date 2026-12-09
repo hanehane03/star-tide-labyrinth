@@ -1,4 +1,5 @@
 import { abilityNames, dungeons, enemies, forgeRecipes, items, rarities, relics, traps, type Bag, type EnemyDef, type Relic, type Supply } from '../content/content.ts'
+import { describeTactic } from '../content/relic-tactics.ts'
 import { bosses } from '../content/bosses.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { describeResonance, resonances } from '../content/resonances.ts'
@@ -79,7 +80,7 @@ export function archiveView(home: Home, tab: ArchiveTab) {
       const state = [found.used ? '使用' : '発見', ...(found.returned ? ['持ち帰り済み'] : [])].join(' · ')
       return entry(def.name, `<p>${def.lore}</p><p>${rarities[def.rarity]} · ${category(def)} · 攻撃 ${def.attack} / 防御 ${def.defense}</p>
         <p>累計入手 ${found.count} · 最高強化値 ${found.highest >= 0 ? '+' : ''}${found.highest}</p>
-        ${found.used ? `<p>固有能力　${abilityNames[def.passive]}</p><p>発動　${describeEffect(def.effect)}</p>`
+        ${found.used ? `<p>固有能力　${abilityNames[def.passive]}</p>${def.tactic ? `<p>追加効果　${describeTactic(def.tactic)}</p>` : ''}<p>発動　${describeEffect(def.effect)}</p>`
           : '<p>使用すると能力が記録されます。</p>'}`, itemIcon(def), state)
     }).join('')
   } else if (tab === 'enemy') {

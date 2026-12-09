@@ -74,6 +74,13 @@ def dungeon_terrain_sheets():
     sheet("terrain-beacons", beacons, 3)
 
 
+def expanded_relic_sheets():
+    for group in ("hunt", "ward", "trail"):
+        name = f"relic-{group}"
+        frames = [sprite(tile, 28, 28, 150) for tile in split(load(name), 4, 3)]
+        sheet(name, frames, 4)
+
+
 def walk_sheet(costume, original):
     frames = [sprite(tile, 30, 31) for tile in split(load(original), 4, 4)]
     # The original SE idle and step are both drawn facing screen-left. Keep SW intact.
@@ -169,3 +176,4 @@ for room in sorted((ORIGINALS / "rooms").glob("*.png")):
 
 corridor_sheets()
 dungeon_terrain_sheets()
+expanded_relic_sheets()

@@ -47,7 +47,8 @@ class DungeonScene extends Phaser.Scene {
     for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'bossArt', 'tideFoes', 'tideLoot',
       'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'trialLoot', 'lunarArt',
       'special', 'loot', 'supplies', 'forge', 'ritual', 'tiles',
-      'corridorTerrain', 'corridorProps', 'corridorFoes', 'corridorItems', 'terrainTide', 'terrainDepth', 'terrainFar', 'terrainBeacons'] as const) {
+      'corridorTerrain', 'corridorProps', 'corridorFoes', 'corridorItems', 'terrainTide', 'terrainDepth', 'terrainFar', 'terrainBeacons',
+      'relicHunt', 'relicWard', 'relicTrail'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
     for (const key of ['mioAttack', 'moonAttack'] as const) {

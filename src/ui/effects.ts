@@ -12,6 +12,7 @@ export function describeEffect(effect: Effect): string {
     case 'dawn-heal': return `HPを${effect.power}回復。毒・混乱・鈍足中は${effect.power * 2}回復し、毒を解除。`
     case 'warp': return '離れた部屋へ転移する。'
     case 'reveal': return 'この階の地形と罠を発見する。'
+    case 'trace': return '階段または踏破門への方角と距離が分かる。'
     case 'cure': return '状態異常を解除する。'
     case 'status': return `${{ self: 'ミオ', enemy: '隣接する敵', area: '周囲の敵' }[effect.target]}に${effect.power}ターンの${statusNames[effect.status]}。`
     default: return ''

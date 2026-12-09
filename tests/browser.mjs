@@ -5,7 +5,8 @@ import { chromium } from 'playwright-core'
 import { preview } from 'vite'
 import { fieldHeight, fieldWidth, rooms } from '../src/world/harbor.ts'
 import manifest from '../package.json' with { type: 'json' }
-import { newProfile } from '../src/core/profile.ts'
+import { newProfile, start } from '../src/core/profile.ts'
+import { expandedRelics } from '../src/content/expanded-relics.ts'
 import { item } from '../src/world/generate.ts'
 import { items } from '../src/content/content.ts'
 import { directions } from '../src/world/grid.ts'
@@ -2160,6 +2161,65 @@ try {
     assert.equal((await read(page)).current.settings.fastEffects, true)
     await context.close()
     console.log('320×568 倉庫拡張・一括移動・スタック・検索・系統／希少性絞り込み・比較・保護・環境音と演出速度の保存')
+  }
+  {
+    const out = '.qa/v093'
+    mkdirSync(out, { recursive: true })
+    const { page, context } = await open(320, 568)
+    const profile = newProfile()
+    assert.ok(start(profile, 17))
+    const run = profile.run
+    const { player, floor } = run
+    floor.enemies = []; floor.traps = []; floor.ground = []
+    player.gear = {}
+    const makeItem = (id, upgrade = 0) => item(++run.serial, id, upgrade)
+    for (const [atlas, file] of [['relicHunt','relic-hunt'], ['relicWard','relic-ward'], ['relicTrail','relic-trail']]) {
+      player.inventory = expandedRelics.filter(def => def.atlas === atlas).map(def => makeItem(def.id))
+      await replaceSave(page, { revision: 1, current: profile, backup: profile })
+      await layout(page, 320, 568)
+      await page.getByRole('button', { name: '道具', exact: true }).tap()
+      const dialog = page.getByRole('dialog')
+      const icons = await dialog.locator('.item-list .sprite-icon').evaluateAll(images => images.map(image => [image.style.backgroundImage, image.style.backgroundPosition]))
+      assert.equal(icons.length, 12)
+      assert.ok(icons.every(([url]) => url.includes(file)))
+      assert.equal(new Set(icons.map(([, pos]) => pos)).size, 12)
+      await page.screenshot({ path: out + '/' + file + '-320.png' })
+      await dialog.getByRole('button', { name: '×', exact: true }).tap()
+    }
+    const unknown = { ...makeItem('silver-hourglass', 3), unidentified: true }
+    const tool = makeItem('forked-dowser', 1)
+    player.inventory = [unknown, tool]
+    run.identification = { known: [], aliases: [unknown.id] }
+    floor.ground = [{ x: player.x, y: player.y, item: { ...makeItem('moonfang'), unidentified: true } }]
+    run.identification.aliases.push('moonfang')
+    await replaceSave(page, { revision: 1, current: profile, backup: profile })
+    await page.getByRole('button', { name: '道具', exact: true }).tap()
+    const dialog = page.getByRole('dialog')
+    const hidden = dialog.getByRole('button', { name: '未識別の遺物 01', exact: true })
+    const sprite = await hidden.locator('.sprite-icon').getAttribute('style')
+    assert.ok(sprite.includes(readFileSync('src/assets/ritual.webp').toString('base64')) || /ritual-[\w-]+/.test(sprite))
+    assert.ok(!sprite.includes('relic-trail') && !(await hidden.locator('.item-rarity').count()))
+    await hidden.tap()
+    await dialog.getByText('装備・発動・識星の星符で正体が分かります。').waitFor()
+    assert.equal(await dialog.getByText('白銀の砂漏').count(), 0)
+    await dialog.getByRole('button', { name: '一覧へ', exact: true }).tap()
+    await dialog.getByRole('button', { name: /雫追いの探り棒/ }).tap()
+    await dialog.getByText('階段または踏破門への方角と距離が分かる。').waitFor()
+    await dialog.getByRole('button', { name: '発動', exact: true }).tap()
+    await turn(page,1)
+    assert.ok((await read(page)).current.run.log.some(line => /階段は.*マス先/.test(line)))
+    const charm = makeItem('starlit-drawstring', 2)
+    player.inventory = [charm, tool]
+    player.gear = { ability: charm.uid }
+    floor.gate = { x: player.x, y: player.y }; floor.returnLimit = 1
+    floor.ground = []
+    await replaceSave(page, { revision: 1, current: profile, backup: profile })
+    await page.getByRole('button', { name: '帰還する', exact: true }).tap()
+    await dialog.getByText('最大 2 点を選べます。選ばない品は迷宮に残ります。').waitFor()
+    await page.screenshot({ path: out + '/return-slots-320.png' })
+    assert.deepEqual(errors, [])
+    console.log('320×568 新規遺物36点の全専用コマ、未識別表示、階段探知と帰還枠')
+    await context.close()
   }
   if (process.env.LABYRINTH_TEST_RELEASE) {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]

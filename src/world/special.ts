@@ -1,4 +1,4 @@
-import { corridor, finalFloor, forgeRules, items } from '../content/content.ts'
+import { appearsAt, corridor, finalFloor, forgeRules, items } from '../content/content.ts'
 import type { SpecialFloorId } from '../content/special-floors.ts'
 import { lootWeight, type FloorBalance } from '../content/dungeon-balance.ts'
 import type { Floor, Point, Profile, Room, Run } from '../core/model.ts'
@@ -20,8 +20,8 @@ function setSpecial(run: Generation, floor: Floor, id: SpecialFloorId, random: {
     (!floor.shop || !inRoom(floor.shop.room, point)))
   const treasure = (at: Point, id: string) => floor.chests.push({ ...at, item: markFoundRelic(run, item(++run.serial, id)) })
   if (id === 'treasure') {
-    const rare = Object.values(items).filter(def => def.kind === 'relic' && def.weight && def.rarity >= 2 && def.min <= run.depth &&
-      (!def.onlyIn || def.onlyIn === run.dungeon.id))
+    const rare = Object.values(items).filter(def => def.kind === 'relic' && def.weight && def.rarity >= 2 &&
+      appearsAt(def, run.dungeon.id, run.depth))
       .map(def => ({ id: def.id, weight: lootWeight({ ...def, weight: 1 }, tuning.loot) })).filter(def => def.weight > 0)
     for (const at of places.slice().sort((a, b) => distance(floor.start, b) - distance(floor.start, a)).slice(0, 2)) {
       if (rare.length) treasure(at, weighted(random, rare).id)

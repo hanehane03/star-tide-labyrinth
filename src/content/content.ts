@@ -3,6 +3,8 @@ import type { BossId } from './bosses.ts'
 import { drownedSanctum, undertowSigil } from './sanctum.ts'
 import { endlessCorridor, lunarAltar, primordialSpire, silentSanctum, voidAbyss } from './endgame.ts'
 import { storageRules } from './storage.ts'
+import { expandedRelics } from './expanded-relics.ts'
+import type { RelicTactic } from './relic-tactics.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
 export const statusNames: Record<Status, string> = {
@@ -14,7 +16,7 @@ export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect
 export type Effect =
   | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard' | 'dry' | 'dawn-heal'; power: number }
   | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
-  | { type: 'cure' | 'return' | 'upgrade' | 'reveal' | 'fuse' | 'expand' | 'appraise' | 'cleanse' }
+  | { type: 'cure' | 'return' | 'upgrade' | 'reveal' | 'fuse' | 'expand' | 'appraise' | 'cleanse' | 'trace' }
   | { type: 'shot'; power: number; status?: Status }
 
 export const abilityNames: Record<Ability, string> = {
@@ -27,10 +29,12 @@ export const abilityNames: Record<Ability, string> = {
   wade: '浅瀬を歩くときの星力消費を防ぐ',
 }
 
-type Loot = { id: string; name: string; art: number; min: number; weight: number; onlyIn?: string }
+type Loot = { id: string; name: string; art: number; min: number; weight: number; onlyIn?: string; max?: number }
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
   sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt' | 'craftArt' | 'trialLoot' | 'lunarArt'
+    | 'relicHunt' | 'relicWard' | 'relicTrail'
+  tactic?: RelicTactic
 }
 export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' | 'lunarArt' }
 export type Bag = Loot & { kind: 'bag'; capacity: number; floatLimit?: number; atlas?: 'depthsArt' | 'lunarArt' }
@@ -82,6 +86,7 @@ export const relics = [
     { type: 'status', status: 'confuse', power: 5, target: 'area' }, 0, 3), atlas: 'lunarArt', onlyIn: lunarAltar.id },
   { ...relic('night-silk', '夜渡りの耳飾り', 5, 1, 3, [2, 0], 'hurl', '羽根と航針を編んだ耳飾り。夜でも足取りが軽くなる。',
     { type: 'status', status: 'haste', power: 4, target: 'self' }, 0, 3), atlas: 'lunarArt' },
+  ...expandedRelics,
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -125,6 +130,8 @@ export const bags = [
   { id: 'star-net', name: '星網の鞄', art: 4, min: 4, weight: 3, capacity: 27, kind: 'bag', atlas: 'lunarArt', onlyIn: lunarAltar.id },
 ] satisfies Bag[]
 export const items: Record<string, ItemDef> = Object.fromEntries([...relics, ...supplies, ...bags].map(def => [def.id, def]))
+export const appearsAt = (def: ItemDef, dungeon: string, depth: number) =>
+  depth >= def.min && (def.max === undefined || depth <= def.max) && (!def.onlyIn || def.onlyIn === dungeon)
 
 export const forgeRules = {
   minUpgrade: -9, maxUpgrade: 99, upgradeBase: 1, upgradeStep: 5,

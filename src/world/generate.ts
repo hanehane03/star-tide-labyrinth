@@ -1,4 +1,4 @@
-import { balance, enemies, enemyList, finalFloor, items, trapList, type EnemyDef } from '../content/content.ts'
+import { appearsAt, balance, enemies, enemyList, finalFloor, items, trapList, type EnemyDef } from '../content/content.ts'
 import type { Enemy, Floor, Item, Point, Room, Run } from '../core/model.ts'
 import { choose, roll, weighted } from '../core/random.ts'
 import { markFoundRelic, startingIdentification } from '../core/relic-state.ts'
@@ -98,7 +98,7 @@ export function generateFloor(run: Pick<Run, 'depth' | 'serial' | 'rng' | 'dunge
     roomLoot.set(choice.room, (roomLoot.get(choice.room) ?? 0) + 1)
     return choice.at
   }
-  const available = Object.values(items).filter(def => def.min <= run.depth && (!def.onlyIn || def.onlyIn === run.dungeon.id))
+  const available = Object.values(items).filter(def => appearsAt(def, run.dungeon.id, run.depth))
     .map(def => ({ ...def, weight: lootWeight(def, tuning.loot) })).filter(def => def.weight > 0)
   const loot = available.filter(def => def.id !== 'aurora')
   const commonRelics = loot.filter(def => def.kind === 'relic')

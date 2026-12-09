@@ -20,6 +20,7 @@ import { inBossDanger, sealClosed } from './boss.ts'
 import { dryShallows, shallowAt } from '../world/flood.ts'
 import { storageCapacity, usedSlots } from './storage.ts'
 import { floorStayWarning } from '../content/floor-stay.ts'
+import { returnSlots, tacticBonus } from './relic-tactics.ts'
 
 interface TurnEffects {
   home: Home; tuning: FloorBalance; combat: CombatEvent[]; traps: TrapEvent[]; number: number
@@ -367,6 +368,13 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
     case 'warp': warp(run, p); return true
     case 'guard': p.guard = effect.power; return true
     case 'reveal': reveal(run, true); return true
+    case 'trace': {
+      const { x, y } = offset(p, run.floor.exit)
+      const direction = (y < 0 ? '北' : y > 0 ? '南' : '') + (x < 0 ? '西' : x > 0 ? '東' : '')
+      const target = finalFloor(run.dungeon, run.depth) ? '踏破門' : '階段'
+      say(run, direction ? `${target}は${direction}、${distance(p, run.floor.exit)}マス先。` : `${target}は足元にある。`)
+      return true
+    }
     case 'dry':
       if (!dryShallows(run.floor, p, effect.power)) return false
       say(run, '灯塩で周囲の浅瀬が乾いた。')
@@ -493,7 +501,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       const critical = roll(run, 100) < balance.critical + (passives.has('keen') ? 15 : 0)
       if (critical) say(run, '会心の一撃！')
       const weakness = def.trait === 'support' && passives.has('sever') ? tideEnemyRules.support.weakness : 0
-      const power = Math.max(1, attack - def.defense + roll(run, 3) - 1 + weakness) * (critical ? 2 : 1)
+      const power = Math.max(1, attack - def.defense + roll(run, 3) - 1 + weakness + tacticBonus(run, enemy, 'melee')) * (critical ? 2 : 1)
       hurtEnemy(run, enemy, power, turn, { attacker: fighter(p), melee: true, critical })
       for (const { effect, name } of equippedResonances(p.inventory, p.gear, run)) {
         if (enemy.hp <= 0) break
@@ -528,8 +536,9 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
     return true
   }
   if (action.type === 'gate') {
-    if (shopBlocksReturn(run) || !floor.gate || !same(p, floor.gate) || floor.returnLimit === undefined ||
-      action.chosen.length > floor.returnLimit || new Set(action.chosen).size !== action.chosen.length ||
+    const limit = returnSlots(run)
+    if (shopBlocksReturn(run) || !floor.gate || !same(p, floor.gate) || limit === undefined ||
+      action.chosen.length > limit || new Set(action.chosen).size !== action.chosen.length ||
       p.inventory.some(value => bound(p.gear, value) && !action.chosen.includes(value.uid)) ||
       action.chosen.some(uid => !p.inventory.some(value => value.uid === uid))) return false
     catalogueTerrain(profile.home, 'gate')
@@ -654,7 +663,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
         const modifiers = equippedResonances(p.inventory, p.gear, run)
         const bonus = modifiers.reduce((total, { effect }) =>
           total + (effect.kind === 'long-shot' && distance(p, enemy) >= effect.distance ? effect.damage : 0), 0)
-        const power = def.effect.power + (stats(p).passives.has('focus') ? 4 : 0) + bonus
+        const power = def.effect.power + (stats(p).passives.has('focus') ? 4 : 0) + bonus + tacticBonus(run, enemy, 'shot')
         const shielded = enemies[enemy.id].trait === 'mirror-shell' && !enemy.statuses.sleep && !enemy.statuses.confuse
         if (shielded) say(run, '月鏡の盾が星弾を逸らした。')
         hurtEnemy(run, enemy, shielded ? Math.max(1, Math.floor(power / 2)) : power, turn, { attacker: fighter(p) })
@@ -678,7 +687,7 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
         (!def.atlas && [7, 8, 9, 10, 11].includes(def.art)))) {
         say(run, '星符は光になって消えた。')
       } else {
-        hurtEnemy(run, enemy, (def.kind === 'relic' ? def.attack + 4 : 3) + (stats(p).passives.has('hurl') ? 6 : 0),
+        hurtEnemy(run, enemy, (def.kind === 'relic' ? def.attack + 4 : 3) + (stats(p).passives.has('hurl') ? 6 : 0) + tacticBonus(run, enemy, 'throw'),
           turn, { attacker: fighter(p) })
       }
     }
@@ -786,7 +795,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   if (!close && def.trait === 'ranged' && run.floorTurn % tideEnemyRules.ranged.every === 0 && seen(run, enemy) &&
     ray(run, offset(p, enemy), tideEnemyRules.ranged.reach).enemy === enemy) {
     const { defense, passives } = stats(p)
-    const power = Math.max(1, def.attack - defense - (passives.has('deflect') ? tideEnemyRules.ranged.ward : 0))
+    const power = Math.max(1, def.attack - defense - (passives.has('deflect') ? tideEnemyRules.ranged.ward : 0) - tacticBonus(run, enemy, 'guard'))
     if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
       p.hp -= power
       combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power })
@@ -806,7 +815,7 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
   }
   if (close) {
     const { defense, passives } = stats(p)
-    const power = Math.max(1, def.attack - defense - (still && passives.has('shell') ? 2 : 0) + roll(run, 3) - 1)
+    const power = Math.max(1, def.attack - defense - (still && passives.has('shell') ? 2 : 0) + roll(run, 3) - 1 - tacticBonus(run, enemy, 'guard'))
     if (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible) {
       p.hp -= power
       combat.push({ attacker: fighter(enemy), target: fighter(p), damage: power, melee: true })

@@ -38,6 +38,9 @@ import terrainTide from '../assets/terrain-tide.webp?url'
 import terrainDepth from '../assets/terrain-depth.webp?url'
 import terrainFar from '../assets/terrain-far.webp?url'
 import terrainBeacons from '../assets/terrain-beacons.webp?url'
+import relicHunt from '../assets/relic-hunt.webp?url'
+import relicWard from '../assets/relic-ward.webp?url'
+import relicTrail from '../assets/relic-trail.webp?url'
 import { items, type EnemyDef, type ItemDef } from '../content/content.ts'
 import type { Item, Run } from '../core/model.ts'
 import { isUnknown } from '../core/relic-state.ts'
@@ -45,7 +48,8 @@ import type { Costume } from '../core/wardrobe.ts'
 
 export const art = { walk, actions, moonWalk, moonActions, mioAttack, moonAttack, mioDialogue, moonDialogue, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, depthsArt,
   craftArt, trapArt, trialLoot, lunarArt, special, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities,
-  corridorTerrain, corridorProps, corridorFoes, corridorItems, terrainTide, terrainDepth, terrainFar, terrainBeacons }
+  corridorTerrain, corridorProps, corridorFoes, corridorItems, terrainTide, terrainDepth, terrainFar, terrainBeacons,
+  relicHunt, relicWard, relicTrail }
 export const atlasSizes = {
   walk: [4, 4], actions: [4, 2], moonWalk: [4, 4], moonActions: [4, 2], foes: [5, 2], shopFoes: [2, 1], bossArt: [2, 1],
   mioAttack: [8, 3], moonAttack: [8, 3], mioDialogue: [4, 2], moonDialogue: [4, 2],
@@ -55,6 +59,7 @@ export const atlasSizes = {
   forge: [3, 1], ritual: [3, 1], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
   corridorTerrain: [3, 2], corridorProps: [4, 2], corridorFoes: [5, 3], corridorItems: [4, 2],
   terrainTide: [5, 3], terrainDepth: [5, 3], terrainFar: [5, 3], terrainBeacons: [3, 3],
+  relicHunt: [4, 3], relicWard: [4, 3], relicTrail: [4, 3],
 } as const
 export type Atlas = keyof typeof atlasSizes
 export const walkAtlas = (costume?: Costume) => costume === 'moon' ? 'moonWalk' : 'walk'

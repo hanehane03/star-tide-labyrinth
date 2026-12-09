@@ -42,6 +42,8 @@ import { combatDetail, explorationReactions, type MioReaction } from './ui/react
 import { expandStorage, stackItems, storageCapacity, storageQuote, usedSlots } from './core/storage.ts'
 import { filterVault, storageFamily, vaultOptions, type VaultQuery } from './ui/storage-view.ts'
 import { item } from './world/generate.ts'
+import { describeTactic } from './content/relic-tactics.ts'
+import { returnSlots } from './core/relic-tactics.ts'
 
 const app = document.querySelector<HTMLElement>('#app')!
 document.body.style.setProperty('--nebula', `url('${art.nebula}')`)
@@ -756,6 +758,7 @@ function relicSkills(value: Item) {
   if (def.kind !== 'relic') return ''
   const inherited = value.inherited ?? []
   return `<dl class="relic-skills"><dt>固有能力</dt><dd>${abilityNames[def.passive]}</dd>
+    ${def.tactic ? `<dt>追加効果</dt><dd>${describeTactic(def.tactic)}</dd>` : ''}
     <dt>継承能力 ${inherited.length}/${sockets(value)}</dt>
     <dd>${inherited.map(flag => abilityNames[flag]).join('・') || 'なし'}</dd></dl>`
 }
@@ -1225,7 +1228,7 @@ function showGate() {
     modal('帰還星門', '<p>店の精算が済んでいないか、追跡中のため開けません。</p>')
     return
   }
-  modal('帰還星門', `<p>最大 ${run.floor.returnLimit} 点を選べます。選ばない品は迷宮に残ります。</p>
+  modal('帰還星門', `<p>最大 ${returnSlots(run)} 点を選べます。選ばない品は迷宮に残ります。</p>
     <div class="item-list">${inventory().map(value => {
       const fixed = bound(run.player.gear, value)
       return `<label class="item-row">${visibleItemIcon(run, value)}<span class="row-name">${itemName(value)}</span>
@@ -1653,7 +1656,7 @@ async function command(raw: string) {
     case 'gate': showGate(); return
     case 'return-gate': {
       const chosen = [...sheet.querySelectorAll<HTMLInputElement>('input:checked')].map(input => Number(input.value))
-      if (chosen.length > (profile.run?.floor.returnLimit ?? 0)) {
+      if (chosen.length > (profile.run ? returnSlots(profile.run) ?? 0 : 0)) {
         sheet.querySelector('p')!.textContent = '選択数が上限を超えています。'
         return
       }
