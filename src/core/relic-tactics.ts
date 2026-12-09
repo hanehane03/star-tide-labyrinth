@@ -37,6 +37,7 @@ function fits(run: Run, enemy: Enemy, condition: TacticCondition) {
     case 'passage': return !floor.rooms.some(room => inRoom(room, mio))
     case 'regen': return !!mio.statuses.regen
     case 'swift': return !!mio.statuses.haste
+    case 'quick-foe': return def.trait === 'fast' || !!enemy.statuses.haste
   }
 }
 

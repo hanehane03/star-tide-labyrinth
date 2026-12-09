@@ -14,7 +14,7 @@ export function enemyPose(id: string, corridor: boolean, pose: typeof poses[numb
   const def = enemies[id]
   const atlas = def.atlas
   const frame = poses.indexOf(pose)
-  if (atlas === 'foesTide' || atlas === 'foesWeft' || atlas === 'foesVeil' || atlas === 'bossTide' || atlas === 'bossStars') {
+  if (atlas?.startsWith('finalFoes') || atlas === 'foesTide' || atlas === 'foesWeft' || atlas === 'foesVeil' || atlas === 'bossTide' || atlas === 'bossStars') {
     return [atlas, def.art + frame]
   }
   const row = corridor ? enemyRows.indexOf(id) : -1

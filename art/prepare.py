@@ -81,11 +81,12 @@ def expanded_relic_sheets():
         sheet(name, frames, 4)
 
 
-def keep_subject(tile):
+def keep_subject(tile, preserve_aspect=False):
     # Remove disconnected remnants from the generated transparent reward strip.
-    tile = tile.resize((128, 128), Image.Resampling.NEAREST)
+    tile = (ImageOps.contain(tile, (160, 160), Image.Resampling.NEAREST) if preserve_aspect
+            else tile.resize((128, 128), Image.Resampling.NEAREST))
     alpha = tile.getchannel("A")
-    remaining = {(x, y) for y in range(128) for x in range(128) if alpha.getpixel((x, y)) >= 190}
+    remaining = {(x, y) for y in range(tile.height) for x in range(tile.width) if alpha.getpixel((x, y)) >= 190}
     largest = []
     while remaining:
         component = [remaining.pop()]
@@ -135,6 +136,31 @@ def expedition_sheets():
             raw = [keep_subject(tile) for tile in raw[:11]]
         frames = [sprite(tile, 28, 29, 150) for tile in raw]
         sheet(key, frames, cols)
+
+
+def final_collection_sheets():
+    for name in ("lantern", "ruins", "moon", "depth", "spire", "abyss", "endless", "silent", "altar", "deep", "wander"):
+        key = f"final-foes-{name}"
+        frames = []
+        for row in split(load(key), 1, 5):
+            poses = [keep_subject(tile, preserve_aspect=True) for tile in split(row, 5, 1)]
+            if any(not pose.getbbox() for pose in poses):
+                raise ValueError(f"{key} に空の敵姿勢があります")
+            poses = [pose.crop(pose.getbbox()) for pose in poses]
+            anchor = 25 if name in {"ruins", "depth"} and len(frames) in {0, 15} else 29
+            scale = min(25 / poses[0].height, 30 / max(pose.width for pose in poses), anchor / max(pose.height for pose in poses))
+            for pose in poses:
+                pose = pose.resize((round(pose.width * scale), round(pose.height * scale)), Image.Resampling.NEAREST)
+                frame = Image.new("RGBA", (32, 32))
+                frame.paste(pose, ((32 - pose.width) // 2, anchor - pose.height))
+                frames.append(frame)
+        sheet(key, frames, 5)
+    for name, count in (("relics-shore", 16), ("relics-current", 16), ("relics-gloam", 16), ("relics-night", 13),
+                        ("tools-field", 14), ("tools-depth", 12)):
+        key = f"final-{name}"
+        tiles = list(split(load(key), 4, 4))
+        frames = [sprite(keep_subject(tile, preserve_aspect=True), 28, 29) for tile in tiles[:count]]
+        sheet(key, frames + [Image.new("RGBA", (32, 32)) for _ in range(16 - count)], 4)
 
 
 def walk_sheet(costume, original):
@@ -236,3 +262,4 @@ expanded_relic_sheets()
 expanded_foe_sheets()
 expedition_sheets()
 sheet("collection-forge", [sprite(keep_subject(tile)) for tile in split(load("collection-forge"), 4, 4)], 4)
+final_collection_sheets()

@@ -7,6 +7,7 @@ import { applyAction, canShoveTarget, meleeTarget, pressure, stats } from './cor
 import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.ts'
 import { bound, isUnknown, knownErosion, relicName, revealRelic } from './core/relic-state.ts'
 import { activeResonances, recordResonances } from './core/resonance.ts'
+import { enemyVisible } from './core/perception.ts'
 import { harborPurchase, harborSale, harborStock, salePrice, shopSale } from './core/shop.ts'
 import { isNeutralKeeper, leavingWithDebt, shopBlocksReturn, shopDebt, shopOpen, shopWanted, unpaidPrice } from './core/dungeon-shop.ts'
 import { specialFloors } from './content/special-floors.ts'
@@ -453,7 +454,7 @@ function updateRun(run: Run) {
   hud.innerHTML = `<button class="metric floor" data-cmd="status"><strong>${run.depth}<small>F</small></strong><span>Lv.${p.level} ミオ</span></button>
   <div class="metric meter"><div><span>HP</span><strong>${health}<small> / ${p.maxHp}</small></strong></div><i><b class="${hp <= 33 ? 'low' : ''}" style="width:${hp}%"></b></i></div>
   <div class="metric meter star"><div><span>星力</span><strong>${p.stars}<small> / ${p.maxStars}</small></strong></div><i><b class="${stars <= 15 ? 'low' : ''}" style="width:${stars}%"></b></i></div>`
-  const target = floor.enemies.find(enemy => enemy.uid === selected && floor.visible[index(floor, enemy)])
+  const target = floor.enemies.find(enemy => enemy.uid === selected && enemyVisible(run, enemy))
   if (!target) selected = undefined
   const attack = meleeTarget(run, selected)
   const conditions = app.querySelector<HTMLElement>('#conditions')!
@@ -591,7 +592,7 @@ async function mapPoint(point: Point) {
     return
   }
   if (!inspectable(run, point) || !walkable(floor, point)) return
-  const enemy = floor.enemies.find(value => same(value, point) && floor.visible[index(floor, point)])
+  const enemy = floor.enemies.find(value => same(value, point) && enemyVisible(run, value))
   if (enemy) {
     selected = selected === enemy.uid ? undefined : enemy.uid
     render()
@@ -786,6 +787,7 @@ function relicSkills(value: Item) {
   const inherited = value.inherited ?? []
   return `<dl class="relic-skills"><dt>固有能力</dt><dd>${abilityNames[def.passive]}</dd>
     ${def.tactic ? `<dt>追加効果</dt><dd>${describeTactic(def.tactic)}</dd>` : ''}
+    ${def.strikeStars ? `<dt>攻撃枠での消費</dt><dd>近接攻撃の命中ごとに星力${def.strikeStars}。</dd>` : ''}
     <dt>継承能力 ${inherited.length}/${sockets(value)}</dt>
     <dd>${inherited.map(flag => abilityNames[flag]).join('・') || 'なし'}</dd></dl>`
 }

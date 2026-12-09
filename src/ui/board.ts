@@ -2,7 +2,8 @@ import Phaser from 'phaser'
 import { corridor, enemies, finalFloor, statusNames, traps, type Status } from '../content/content.ts'
 import type { Action, Point, Run } from '../core/model.ts'
 import { directions, distance, index, inside, same, walkable } from '../world/grid.ts'
-import { actionsAtlas, art, attackAtlas, itemFrame, walkAtlas, type Atlas } from './art.ts'
+import { actionsAtlas, art, attackAtlas, finalAtlases, itemFrame, walkAtlas, type Atlas } from './art.ts'
+import { enemyVisible } from '../core/perception.ts'
 import type { CombatPlayback } from './combat-playback.ts'
 import { CombatScene, hasEnemyProfileSprite } from './combat-scene.ts'
 import { attackFrame, mioAttackDuration, strikeDirection } from './attack-motion.ts'
@@ -50,7 +51,7 @@ class DungeonScene extends Phaser.Scene {
       'special', 'loot', 'supplies', 'forge', 'ritual', 'tiles',
       'corridorTerrain', 'corridorProps', 'corridorFoes', 'corridorItems', 'terrainTide', 'terrainDepth', 'terrainFar', 'terrainBeacons',
       'relicHunt', 'relicWard', 'relicTrail', 'foesTide', 'foesWeft', 'foesVeil', 'bossRewards', 'collectionForge',
-      'expeditionTools', 'expeditionBags', 'expeditionTraps'] as const) {
+      'expeditionTools', 'expeditionBags', 'expeditionTraps', ...finalAtlases] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
     for (const key of ['mioAttack', 'moonAttack'] as const) {
@@ -234,7 +235,7 @@ class DungeonScene extends Phaser.Scene {
     for (const point of route) overlay.fillStyle(0xaadfd6, 0.62).fillCircle(xAt(point), yAt(point), 1.7)
     const fighters = new Map<number | 'mio', Phaser.GameObjects.Image>()
     for (const enemy of floor.enemies) {
-      if (!visible(enemy)) continue
+      if (!visible(enemy) || !enemyVisible(run, enemy)) continue
       const def = enemies[enemy.id]
       const idle = enemyPose(enemy.id, sample)
       if (!enemy.awake) chestAt(enemy)

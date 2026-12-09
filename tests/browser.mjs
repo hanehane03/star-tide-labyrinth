@@ -13,6 +13,9 @@ import { directions, sight } from '../src/world/grid.ts'
 import { expandedBags, expandedSupplies, expandedTraps } from '../src/content/expanded-tools.ts'
 import { roll } from '../src/core/random.ts'
 import { collectionRelics } from '../src/content/collection-fusions.ts'
+import { finalEnemies, finalFoeAtlases } from '../src/content/final-foes.ts'
+import { finalRelics, finalRelicAtlases } from '../src/content/final-relics.ts'
+import { finalSupplies, finalToolAtlases } from '../src/content/final-tools.ts'
 
 const browsers = [
   process.env.LABYRINTH_BROWSER,
@@ -1045,7 +1048,7 @@ try {
     await panel.getByLabel('名前で検索').fill('珊瑚')
     await panel.getByLabel('種類で絞り込み').selectOption('relic')
     const itemPicker = panel.getByLabel('道具', { exact: true })
-    assert.deepEqual(await itemPicker.locator('option').allTextContents(), ['珊瑚灯', '夢潮の珊瑚灯', '珊瑚潮の留め殻'])
+    assert.deepEqual(await itemPicker.locator('option').allTextContents(), ['珊瑚灯', '夢潮の珊瑚灯', '珊瑚潮の留め殻', '珊瑚尖の針束'])
     await panel.getByLabel('種類で絞り込み').selectOption('supply')
     assert.equal(await panel.getByRole('button', { name: '道具を入手' }).isDisabled(), true)
     await panel.getByLabel('種類で絞り込み').selectOption('relic')
@@ -2385,6 +2388,49 @@ try {
     assert.deepEqual(errors, [])
     await context.close()
     console.log('320×568 描画エンジンを探索開始まで遅延し、読込失敗から同じセーブを再開')
+  }
+  {
+    const { page, context } = await open(320, 568)
+    const profile = newProfile()
+    const output = '.qa/v099'
+    mkdirSync(output, { recursive: true })
+    assert.ok(start(profile, 17))
+    const run = profile.run
+    run.floor.tiles.fill(1)
+    run.floor.rooms = [{ x: 5, y: 5, w: 12, h: 12 }]
+    run.floor.chests = []; run.floor.ground = []; run.floor.traps = []
+    Object.assign(run.player, { x: 10, y: 10, gear: {} })
+    sight(run.floor, run.player)
+    const seed = () => replaceSave(page, { revision: 1, current: profile, backup: profile })
+    const imageName = name => name.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())
+    for (const atlas of finalFoeAtlases) {
+      run.floor.enemies = finalEnemies.filter(def => def.atlas === atlas).map((def, i) => ({
+        uid: ++run.serial, id: def.id, x: 8 + i, y: 8, hp: def.hp - 1, statuses: {}, awake: true, stolen: 0,
+      }))
+      await seed()
+      await layout(page, 320, 568)
+      assert.ok(await page.evaluate(name => performance.getEntriesByType('resource').some(entry => entry.name.includes(name)), imageName(atlas)))
+      for (const foe of run.floor.enemies) {
+        await tapBoard(page, 4 + foe.x - run.player.x, 5 + foe.y - run.player.y)
+        await page.getByText(finalEnemies.find(def => def.id === foe.id).name, { exact: false }).first().waitFor()
+      }
+      await page.screenshot({ path: `${output}/${imageName(atlas)}.png` })
+    }
+    run.floor.enemies = []
+    const dialog = page.getByRole('dialog')
+    for (const atlas of [...finalRelicAtlases, ...finalToolAtlases]) {
+      run.player.inventory = [...finalRelics, ...finalSupplies].filter(def => def.atlas === atlas).map(def => item(++run.serial, def.id))
+      await seed()
+      await page.getByRole('button', { name: '道具', exact: true }).tap()
+      const icons = await dialog.locator('.item-list .sprite-icon').evaluateAll(icons => icons.map(icon => [icon.style.backgroundImage, icon.style.backgroundPosition]))
+      assert.equal(icons.length, run.player.inventory.length)
+      assert.ok(icons.every(([image]) => image.includes(imageName(atlas))))
+      assert.equal(new Set(icons.map(([, position]) => position)).size, icons.length)
+      await page.screenshot({ path: `${output}/${imageName(atlas)}.png` })
+    }
+    assert.deepEqual(errors, [])
+    await context.close()
+    console.log('320×568 追加55体の表示と選択、遺物61種・道具26種の固有コマと表示')
   }
   if (process.env.LABYRINTH_TEST_RELEASE) {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]

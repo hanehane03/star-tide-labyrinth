@@ -73,7 +73,7 @@ test('小部屋への密集を防ぎ、売り場がある階でも回復か星�
         const loot = floor.ground.filter(pile => pile.item && !(floor.shop && inRoom(floor.shop.room, pile)))
         assert.ok(loot.some(({ item }) => {
           const def = items[item!.id]
-          return def.kind === 'supply' && ['heal', 'food', 'feast'].includes(def.effect.type)
+          return def.kind === 'supply' && ['heal', 'dawn-heal', 'food', 'feast'].includes(def.effect.type)
         }))
         for (const room of floor.rooms.filter(room => !inRoom(room, floor.start))) {
           assert.ok(loot.filter(at => inRoom(room, at)).length <= (room.w * room.h <= 16 ? 2 : 3))

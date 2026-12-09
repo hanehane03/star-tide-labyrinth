@@ -13,6 +13,11 @@ export function describeEffect(effect: Effect): string {
     case 'warp': return '離れた部屋へ転移する。'
     case 'reveal': return 'この階の地形と罠を発見する。'
     case 'trace': return '階段または踏破門への方角と距離が分かる。'
+    case 'snuff': return '周囲の敵の倍速と再生を解く。'
+    case 'appraise-pack': return `手荷物の未識別遺物を最大${effect.power}点識別。`
+    case 'purge-worn': return '装備中の侵蝕遺物1点を解除。'
+    case 'restore-worn': return '装備中の遺物1点の負の強化値を＋0へ戻す。'
+    case 'blood-haste': return `HP4で${effect.power}ターン倍速。HP4以下では使用できない。`
     case 'reveal-local': return `周囲${effect.power}マスの罠を発見する。`
     case 'disarm': return `発見済みの近くの罠を最大${effect.power}つ消す。`
     case 'shove': return effect.pull ? '直線上の敵を引き寄せる。' : '隣の敵を吹き飛ばす。'

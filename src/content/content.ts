@@ -6,6 +6,9 @@ import { storageRules } from './storage.ts'
 import { expandedRelics } from './expanded-relics.ts'
 import { bossRewards, expandedBosses, expandedEnemies } from './expanded-foes.ts'
 import { expandedBags, expandedSupplies, expandedTraps } from './expanded-tools.ts'
+import { finalRelics, type FinalRelicAtlas } from './final-relics.ts'
+import { finalEnemies, type FinalFoeAtlas } from './final-foes.ts'
+import { finalSupplies, type FinalToolAtlas } from './final-tools.ts'
 import { collectionRecipes, collectionRelics } from './collection-fusions.ts'
 import type { RelicTactic } from './relic-tactics.ts'
 
@@ -19,6 +22,8 @@ export type Ability = 'keen' | 'shell' | 'scout' | 'leech' | 'ration' | 'reflect
 type SimpleEffect =
   | { type: 'heal' | 'food' | 'feast' | 'strike' | 'sweep' | 'warp' | 'drain' | 'guard' | 'dry' | 'dawn-heal'; power: number }
   | { type: 'reveal-local' | 'disarm'; power: number }
+  | { type: 'appraise-pack' | 'blood-haste'; power: number }
+  | { type: 'snuff' | 'purge-worn' | 'restore-worn' }
   | { type: 'shove'; power: number; pull?: true }
   | { type: 'status'; status: Status; power: number; target: 'self' | 'enemy' | 'area' }
   | { type: 'cure' | 'return' | 'upgrade' | 'reveal' | 'fuse' | 'expand' | 'appraise' | 'cleanse' | 'trace' }
@@ -39,10 +44,12 @@ type Loot = { id: string; name: string; art: number; min: number; weight: number
 export type Relic = Loot & {
   kind: 'relic'; rarity: number; attack: number; defense: number; passive: Ability; effect: Effect; lore: string
   sockets: number; atlas?: 'forge' | 'special' | 'bossArt' | 'tideLoot' | 'sanctumArt' | 'depthsArt' | 'craftArt' | 'trialLoot' | 'lunarArt'
-    | 'relicHunt' | 'relicWard' | 'relicTrail' | 'bossRewards' | 'collectionForge'
+    | 'relicHunt' | 'relicWard' | 'relicTrail' | 'bossRewards' | 'collectionForge' | FinalRelicAtlas
   tactic?: RelicTactic
+  strikeStars?: number
 }
-export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' | 'lunarArt' | 'expeditionTools' }
+export type Supply = Loot & { kind: 'supply'; label: string; effect: Effect; charges?: number; atlas?: 'forge' | 'ritual' | 'tideLoot' | 'depthsArt' | 'lunarArt' | 'expeditionTools' | FinalToolAtlas;
+  onThrow?: { status: Status; turns: number; damage: number } }
 export type Bag = Loot & { kind: 'bag'; capacity: number; floatLimit?: number; atlas?: 'depthsArt' | 'lunarArt' | 'expeditionBags';
   mealBonus?: number; salveBonus?: number; trapReduction?: number; anchor?: true; extraReturn?: true }
 export type ItemDef = Relic | Supply | Bag
@@ -96,6 +103,7 @@ export const relics = [
   ...expandedRelics,
   ...bossRewards,
   ...collectionRelics,
+  ...finalRelics,
 ] satisfies Relic[]
 
 function supply(id: string, name: string, art: number, min: number, weight: number,
@@ -129,6 +137,7 @@ export const supplies = [
   { ...supply('dawn-tonic', '夜明けの小瓶', 3, 2, 9, '通常HP8回復。毒・混乱・鈍足中はHP16回復し、毒を解除。', { type: 'dawn-heal', power: 8 }),
     atlas: 'lunarArt', onlyIn: lunarAltar.id },
   ...expandedSupplies,
+  ...finalSupplies,
 ] satisfies Supply[]
 
 export const bags = [
@@ -162,9 +171,10 @@ export const relicRules = {
 } as const
 
 type Trait = 'guard' | 'fast' | 'undead' | 'sleep' | 'degrade' | 'drain' | 'mimic' | 'steal' | 'knock' | 'support' | 'ranged' | 'weft' | 'mirror-shell'
-  | 'ranged-slow' | 'weaver' | 'split' | 'swim' | 'steal-item' | 'reef'
+  | 'ranged-slow' | 'weaver' | 'split' | 'swim' | 'steal-item' | 'reef' | 'riposte' | 'veil'
 export type EnemyDef = Loot & { hp: number; attack: number; defense: number; xp: number; trait?: Trait; drop: string; hint: string;
-  atlas?: 'shopFoes' | 'bossArt' | 'tideFoes' | 'depthsArt' | 'lunarArt' | 'foesTide' | 'foesWeft' | 'foesVeil' | 'bossTide' | 'bossStars' }
+  atlas?: 'shopFoes' | 'bossArt' | 'tideFoes' | 'depthsArt' | 'lunarArt' | 'foesTide' | 'foesWeft' | 'foesVeil' | 'bossTide' | 'bossStars' | FinalFoeAtlas;
+  habitats?: readonly string[]; contact?: { status: Status; turns: number; chance: number } }
 export const tideEnemyRules = {
   support: { every: 3, reach: 3, heal: 5, weakness: 4 },
   ranged: { every: 2, reach: 4, ward: 4 },
@@ -195,6 +205,7 @@ export const enemyList = [
   { id: 'glint-guard', name: '月縁の衛士', art: 2, min: 2, weight: 19, hp: 16, attack: 5, defense: 2, xp: 13, trait: 'mirror-shell',
     drop: 'dawn-tonic', hint: '月鏡の盾で星弾を逸らす。近接、睡眠、投擲で隙を作ろう。', atlas: 'lunarArt', onlyIn: lunarAltar.id },
   ...expandedEnemies,
+  ...finalEnemies,
 ] satisfies EnemyDef[]
 const shopEnemies: EnemyDef[] = [
   { id: 'shopkeeper', name: '灯商い', art: 0, min: 3, weight: 0, hp: 32, attack: 10, defense: 4, xp: 35, drop: 'purification',

@@ -20,6 +20,7 @@ import { inBossDanger, sealClosed } from './boss.ts'
 import { dryShallows, shallowAt, shallowWater } from '../world/flood.ts'
 import { storageCapacity, usedSlots } from './storage.ts'
 import { floorStayWarning } from '../content/floor-stay.ts'
+import { enemyVisible } from './perception.ts'
 import { returnSlots, tacticBonus } from './relic-tactics.ts'
 
 interface TurnEffects {
@@ -438,7 +439,7 @@ function face(run: Run, direction: Point) {
 
 const seen = (run: Run, p: Point) => run.floor.visible[index(run.floor, p)] === 1
 function targetEnemy(run: Run, uid: number | undefined) {
-  return run.floor.enemies.find(enemy => enemy.uid === uid && seen(run, enemy))
+  return run.floor.enemies.find(enemy => enemy.uid === uid && enemyVisible(run, enemy))
 }
 
 export function meleeTarget(run: Run, focus?: number): Enemy | undefined {
@@ -464,7 +465,7 @@ function ray(run: Run, dir: Point, reach: number) {
 }
 
 export function canShoveTarget(run: Run, enemy: Enemy, pull = false) {
-  return enemy.hp > 0 && !isNeutralKeeper(run, enemy) && seen(run, enemy) && (pull
+  return enemy.hp > 0 && !isNeutralKeeper(run, enemy) && enemyVisible(run, enemy) && (pull
     ? ray(run, offset(run.player, enemy), 4).enemy === enemy
     : canStep(run.floor, run.player, enemy))
 }
@@ -520,6 +521,42 @@ function special(run: Run, effect: Effect, turn: TurnEffects, uid?: number, upgr
       }
       return true
     case 'cure': p.statuses = {}; return true
+    case 'blood-haste':
+      if (p.hp <= 4) return false
+      p.hp -= 4
+      grant(run, p, 'haste', effect.power, turn)
+      say(run, '独楽がHPを4消費した。')
+      return true
+    case 'appraise-pack': {
+      const unknown = p.inventory.filter(value => isUnknown(run, value) && unpaidPrice(run, value.uid) === undefined).slice(0, effect.power)
+      for (const value of unknown) {
+        revealRelic(run, value)
+        say(run, `${items[value.id].name}と判明した。`)
+      }
+      return unknown.length > 0
+    }
+    case 'purge-worn':
+    case 'restore-worn': {
+      const purging = effect.type === 'purge-worn'
+      const gear = slots.map(slot => p.inventory.find(value => value.uid === p.gear[slot])).filter(value => value !== undefined)
+      const target = gear.find(value => items[value.id].kind === 'relic' && unpaidPrice(run, value.uid) === undefined &&
+        (purging ? knownErosion(value) : value.upgrade < 0))
+      if (!target) return false
+      if (purging) delete target.eroded
+      else target.upgrade = 0
+      say(run, `${relicName(run, target)}${purging ? 'の侵蝕が解けた。' : 'の強化値が＋0に戻った。'}`)
+      return true
+    }
+    case 'snuff': {
+      const affected = run.floor.enemies.filter(enemy => distance(p, enemy) <= 3 && seen(run, enemy) &&
+        (enemy.statuses.haste || enemy.statuses.regen))
+      for (const enemy of affected) {
+        delete enemy.statuses.haste
+        delete enemy.statuses.regen
+      }
+      if (affected.length) say(run, `敵${affected.length}体の倍速と再生を解いた。`)
+      return affected.length > 0
+    }
     case 'warp': warp(run, p); return true
     case 'guard': p.guard = effect.power; return true
     case 'reveal': reveal(run, true); return true
@@ -670,6 +707,21 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       const weakness = (def.trait === 'support' || def.trait === 'reef') && passives.has('sever') ? tideEnemyRules.support.weakness : 0
       const power = Math.max(1, attack - def.defense + roll(run, 3) - 1 + weakness + tacticBonus(run, enemy, 'melee')) * (critical ? 2 : 1)
       hurtEnemy(run, enemy, power, turn, { attacker: fighter(p), melee: true, critical })
+      const weapon = p.inventory.find(value => value.uid === p.gear.attack)
+      const heldDef = weapon && items[weapon.id]
+      if (heldDef?.kind === 'relic' && heldDef.strikeStars) {
+        p.stars = Math.max(0, p.stars - heldDef.strikeStars)
+        say(run, `${heldDef.name}が星力を使った。`)
+      }
+      if (def.trait === 'riposte' && enemy.hp > 0 && !enemy.statuses.sleep && !enemy.statuses.confuse && !enemy.statuses.slow &&
+        (!(typeof __DEBUG_TOOLS__ === 'undefined' || __DEBUG_TOOLS__) || !turn.invincible)) {
+        const damage = Math.min(2, p.hp - 1)
+        if (damage > 0) {
+          p.hp -= damage
+          combat.push({ attacker: fighter(enemy), target: fighter(p), damage, melee: true })
+          say(run, `${def.name}が打撃を返した。${damage}ダメージ。`)
+        }
+      }
       for (const { effect, name } of equippedResonances(p.inventory, p.gear, run)) {
         if (enemy.hp <= 0) break
         if ((effect.kind !== 'echo' && effect.kind !== 'slow') || (run.turn + 1) % effect.every !== 0) continue
@@ -850,6 +902,10 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
       if (!enemy || roll(run, 100) >= 92) {
         floor.ground.push({ ...point, item: held })
         say(run, relicName(run, held) + 'が床に落ちた。')
+      } else if (def.kind === 'supply' && def.onThrow) {
+        const { damage, status, turns } = def.onThrow
+        hurtEnemy(run, enemy, damage + tacticBonus(run, enemy, 'throw'), turn, { attacker: fighter(p) })
+        if (enemy.hp > 0) grant(run, enemy, status, turns, turn)
       } else if (heal && (heal.type === 'heal' || heal.type === 'dawn-heal')) {
         if (enemies[enemy.id].trait === 'undead') hurtEnemy(run, enemy, heal.power, turn, { attacker: fighter(p) })
         else {
@@ -1019,7 +1075,8 @@ function enemyTurn(run: Run, enemy: Enemy, still: boolean, turn: TurnEffects) {
     }
     if (p.hp <= 0) { run.fall = `enemy:${enemy.id}`; return }
     if (passives.has('reflect')) hurtEnemy(run, enemy, Math.max(1, Math.floor(power / 2)), turn, { attacker: fighter(p) })
-    if (enemy.hp <= 0 || roll(run, 100) >= (def.trait === 'steal-item' ? tideEnemyRules.thief.itemChance : 25)) return
+    if (enemy.hp <= 0 || roll(run, 100) >= (def.contact?.chance ?? (def.trait === 'steal-item' ? tideEnemyRules.thief.itemChance : 25))) return
+    if (def.contact) grant(run, p, def.contact.status, def.contact.turns, turn)
     switch (def.trait) {
       case 'sleep': grant(run, p, 'sleep', 3, turn); break
       case 'drain': p.stars = Math.max(0, p.stars - turn.tuning.hunger.enemyDrain); say(run, '星力を吸われた。'); break
@@ -1211,7 +1268,7 @@ export function pressure(run: Run): string[] {
   const { floor, player } = run
   return [
     ...(floor.boss?.attack ? [`boss-warning-${floor.boss.attack.due}`] : []),
-    ...floor.enemies.filter(e => seen(run, e) && !isNeutralKeeper(run, e)).map(e => `enemy-${e.uid}`),
+    ...floor.enemies.filter(e => enemyVisible(run, e) && !isNeutralKeeper(run, e)).map(e => `enemy-${e.uid}`),
     ...floor.ground.filter(p => seen(run, p)).map(p => `ground-${p.x}-${p.y}`),
     ...floor.traps.filter(p => p.shown && seen(run, p)).map(p => `trap-${p.x}-${p.y}`),
     ...floor.chests.filter(p => walkable(floor, p) && seen(run, p)).map(p => `chest-${p.x}-${p.y}`),

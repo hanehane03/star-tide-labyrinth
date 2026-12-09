@@ -1,4 +1,4 @@
-import { abilityNames, dungeons, enemies, forgeRecipes, items, rarities, relics, traps, type Bag, type EnemyDef, type Relic, type Supply } from '../content/content.ts'
+import { abilityNames, dungeons, enemies, forgeRecipes, items, rarities, relics, statusNames, traps, type Bag, type EnemyDef, type Relic, type Supply } from '../content/content.ts'
 import { describeTactic } from '../content/relic-tactics.ts'
 import { bosses } from '../content/bosses.ts'
 import { specialFloors } from '../content/special-floors.ts'
@@ -47,6 +47,8 @@ const enemyAbilities: Record<NonNullable<EnemyDef['trait']>, string> = {
   swim: '浅瀬へ移動し、水上でときどき2回行動する',
   'steal-item': '手荷物を1個盗んで逃げる。倒せば奪われた個体を取り戻せる',
   reef: '浅瀬にいる傷ついた仲間を回復する',
+  veil: '遠くでは姿を隠す。近距離・被弾・状態異常で姿を現す',
+  riposte: '隣接してからの打撃を返す。睡眠・混乱・鈍足では反撃できない',
 }
 
 function floorRanges(floors: number[]) {
@@ -60,7 +62,7 @@ function floorRanges(floors: number[]) {
 }
 
 function enemyEntry(def: EnemyDef, count: number, places: Record<string, number[]> | undefined) {
-  const ability = def.trait ? enemyAbilities[def.trait] :
+  const ability = def.contact ? `攻撃によって${statusNames[def.contact.status]}を与える` : def.trait ? enemyAbilities[def.trait] :
     Object.hasOwn(bosses, def.id) ? '体力に応じて予告付きの攻撃を使い分ける' :
     def.id === 'pursuer' ? '盗みを働いたミオを追跡する' :
     def.id === 'shopkeeper' ? '盗みや攻撃を受けると敵対する' : 'なし'
@@ -91,7 +93,8 @@ export function archiveView(home: Home, tab: ArchiveTab) {
       const state = [found.used ? '使用' : '発見', ...(found.returned ? ['持ち帰り済み'] : [])].join(' · ')
       return entry(def.name, `<p>${def.lore}</p><p>${rarities[def.rarity]} · ${category(def)} · 攻撃 ${def.attack} / 防御 ${def.defense}</p>
         <p>累計入手 ${found.count} · 最高強化値 ${found.highest >= 0 ? '+' : ''}${found.highest}</p>
-        ${found.used ? `<p>固有能力　${abilityNames[def.passive]}</p>${def.tactic ? `<p>追加効果　${describeTactic(def.tactic)}</p>` : ''}<p>発動　${describeEffect(def.effect)}</p>`
+        ${found.used ? `<p>固有能力　${abilityNames[def.passive]}</p>${def.tactic ? `<p>追加効果　${describeTactic(def.tactic)}</p>` : ''}
+          ${def.strikeStars ? `<p>攻撃枠で近接攻撃を当てるたび星力${def.strikeStars}。</p>` : ''}<p>発動　${describeEffect(def.effect)}</p>`
           : '<p>使用すると能力が記録されます。</p>'}`, itemIcon(def), state)
     }).join('')
   } else if (tab === 'enemy') {
@@ -111,7 +114,8 @@ export function archiveView(home: Home, tab: ArchiveTab) {
     }).join('')
   } else if (tab === 'item') {
     content = Object.values(items).filter((def): def is Bag | Supply => def.kind !== 'relic' && !!book.items[def.id]).map(def =>
-      entry(def.name, `<p>${def.kind === 'supply' ? def.label : describeBag(def)}</p>`, itemIcon(def), `入手 ${book.items[def.id].count}`)).join('')
+      entry(def.name, `<p>${def.kind === 'supply' ? def.label : describeBag(def)}</p>`, itemIcon(def),
+        `入手 ${book.items[def.id].count}${book.items[def.id].used ? ' ・ 使用済み' : ''}`)).join('')
   } else {
     content = book.traps.map(id => entry(traps[id].name, `<p>${trapHints[traps[id].effect]}</p>`, icon(traps[id].atlas ?? 'tiles', traps[id].art))).join('')
     content += book.terrain.map((id: TerrainId) => entry(terrain[id][0], `<p>${terrain[id][1]}</p>`)).join('')

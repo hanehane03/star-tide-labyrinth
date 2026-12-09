@@ -55,12 +55,25 @@ import { items, type EnemyDef, type ItemDef } from '../content/content.ts'
 import type { Item, Run } from '../core/model.ts'
 import { isUnknown } from '../core/relic-state.ts'
 import type { Costume } from '../core/wardrobe.ts'
+import { finalFoeAtlases } from '../content/final-foes.ts'
+import { finalRelicAtlases } from '../content/final-relics.ts'
+import { finalToolAtlases } from '../content/final-tools.ts'
+
+const finalTextureUrls = import.meta.glob<string>('../assets/final-*.webp', { import: 'default', eager: true, query: '?url' })
+export const finalAtlases = [...finalFoeAtlases, ...finalRelicAtlases, ...finalToolAtlases] as const
+type FinalAtlas = typeof finalAtlases[number]
+const finalArt = Object.fromEntries(finalAtlases.map(key => {
+  const name = key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())
+  return [key, finalTextureUrls[`../assets/${name}.webp`]]
+})) as Record<FinalAtlas, string>
+const finalSizes = Object.fromEntries(finalAtlases.map(key => [key, key.startsWith('finalFoes') ? [5, 5] as const : [4, 4] as const])) as
+  Record<FinalAtlas, readonly [number, number]>
 
 export const art = { walk, actions, moonWalk, moonActions, mioAttack, moonAttack, mioDialogue, moonDialogue, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, depthsArt,
   craftArt, trapArt, trialLoot, lunarArt, special, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities,
   corridorTerrain, corridorProps, corridorFoes, corridorItems, terrainTide, terrainDepth, terrainFar, terrainBeacons,
   relicHunt, relicWard, relicTrail, foesTide, foesWeft, foesVeil, bossTide, bossStars, bossRewards, collectionForge,
-  expeditionTools, expeditionBags, expeditionTraps }
+  expeditionTools, expeditionBags, expeditionTraps, ...finalArt }
 export const atlasSizes = {
   walk: [4, 4], actions: [4, 2], moonWalk: [4, 4], moonActions: [4, 2], foes: [5, 2], shopFoes: [2, 1], bossArt: [2, 1],
   mioAttack: [8, 3], moonAttack: [8, 3], mioDialogue: [4, 2], moonDialogue: [4, 2],
@@ -74,6 +87,7 @@ export const atlasSizes = {
   foesTide: [5, 3], foesWeft: [5, 3], foesVeil: [5, 3], bossTide: [5, 2], bossStars: [5, 2], bossRewards: [4, 1],
   collectionForge: [4, 4],
   expeditionTools: [4, 3], expeditionBags: [5, 1], expeditionTraps: [4, 3],
+  ...finalSizes,
 } as const
 export type Atlas = keyof typeof atlasSizes
 export const walkAtlas = (costume?: Costume) => costume === 'moon' ? 'moonWalk' : 'walk'

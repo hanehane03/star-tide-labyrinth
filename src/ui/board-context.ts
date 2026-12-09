@@ -1,6 +1,7 @@
 import type { Point, Run } from '../core/model.ts'
 import { distance, index, inside, same } from '../world/grid.ts'
 import { shallowWater } from '../world/flood.ts'
+import { enemyVisible } from '../core/perception.ts'
 
 export function miniMap(canvas: HTMLCanvasElement, run: Run) {
   const factor = canvas.width > 100 ? 8 : 3
@@ -19,7 +20,7 @@ export function miniMap(canvas: HTMLCanvasElement, run: Run) {
   const isVisible = (p: Point) => floor.visible[index(floor, p)] === 1
   for (const p of floor.ground) if (isVisible(p)) dot(p, '#e4bd70')
   for (const p of floor.traps) if (p.shown && floor.known[index(floor, p)]) dot(p, '#b98acd')
-  for (const p of floor.enemies) if (isVisible(p)) dot(p, p.awake ? '#ec7a91' : '#e4bd70')
+  for (const p of floor.enemies) if (enemyVisible(run, p)) dot(p, p.awake ? '#ec7a91' : '#e4bd70')
   if (floor.known[index(floor, floor.exit)]) dot(floor.exit, '#aff39f')
   if (floor.gate && floor.known[index(floor, floor.gate)]) dot(floor.gate, '#6cacff')
   dot(player, '#e8fcf7')

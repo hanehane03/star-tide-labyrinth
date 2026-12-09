@@ -20,7 +20,8 @@ export function item(uid: number, id: string, upgrade = 0): Item {
 const center = (r: Room): Point => ({ x: r.x + Math.floor(r.w / 2), y: r.y + Math.floor(r.h / 2) })
 
 export function enemyPool(run: Pick<Run, 'depth' | 'dungeon'>, weights: FloorBalance['enemies']['weights']) {
-  return (enemyList as readonly EnemyDef[]).filter(entry => entry.min <= run.depth && (!entry.onlyIn || entry.onlyIn === run.dungeon.id))
+  return (enemyList as readonly EnemyDef[]).filter(entry => appearsAt(entry, run.dungeon.id, run.depth) &&
+    (!entry.habitats || entry.habitats.includes(run.dungeon.id)))
     .map(entry => ({ ...entry, weight: weights[entry.id] ?? entry.weight })).filter(entry => entry.weight > 0)
 }
 

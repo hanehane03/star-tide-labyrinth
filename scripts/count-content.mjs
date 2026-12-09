@@ -6,7 +6,7 @@ import { achievements } from '../src/core/adventure.ts'
 import { tracks } from '../src/audio/music.ts'
 
 const totals = [
-  ['ダンジョン', dungeons.length, 8], ['遺物', relics.length, 150],
+  ['ダンジョン', dungeons.length, 10], ['遺物', relics.length, 150],
   ['敵', Object.keys(enemies).filter(id => !Object.hasOwn(bosses, id)).length, 80],
   ['消耗品・道具', supplies.length, 60], ['収納装備', bags.length, 10], ['罠', trapList.length, 20],
   ['ボス', Object.keys(bosses).length, 6], ['共鳴', resonances.length, 30], ['特殊合成', forgeRecipes.length, 20],

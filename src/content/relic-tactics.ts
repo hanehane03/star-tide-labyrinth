@@ -18,6 +18,7 @@ export const tacticConditions = {
   passage: 'ミオが部屋の外の通路にいる時',
   regen: 'ミオが再生中の時',
   swift: 'ミオが倍速の時',
+  'quick-foe': '相手が高速型か倍速の時',
 } as const
 
 export type TacticCondition = keyof typeof tacticConditions
