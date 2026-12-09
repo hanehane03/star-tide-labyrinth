@@ -214,6 +214,7 @@ footer span:last-child { text-align: right; }
 .map-frame { width: min(100%, max(232px, calc(81.82dvh - 271px - var(--condition-space, 0px)))); }
 .expedition:has(#conditions:not([hidden])) { --condition-space: 22px; }
 .board-host { width: 100%; aspect-ratio: 9 / 11; touch-action: none; }
+.board-status { min-height: 100%; padding: 12px; align-content: center; text-align: center; color: #c8deef; }
 .board-host canvas { display: block; width: 100% !important; height: 100% !important; image-rendering: pixelated; touch-action: none; }
 .mini {
   position: absolute; top: 6px; right: 6px; min-width: 44px; min-height: 44px; padding: 4px;

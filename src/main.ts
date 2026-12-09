@@ -20,7 +20,8 @@ import { Conflict, debugProfile, decode, load, openStore, save, slotCount, type 
 import { add, canStep, directions, distance, index, offset, safePath, same, walkable } from './world/grid.ts'
 import { plaza, plazaStart, roomExit, rooms, roomStart } from './world/harbor.ts'
 import { Soundtrack, tracks, type MusicScene } from './audio/music.ts'
-import { createBoard, inspectable, miniMap, standingOnLoot } from './ui/board.ts'
+import type { createBoard } from './ui/board.ts'
+import { inspectable, miniMap, standingOnLoot } from './ui/board-context.ts'
 import { combatPlayback, impactTime, type CombatPlayback } from './ui/combat-playback.ts'
 import { art, dialogueAtlas, enemyIcon, icon, itemIcon, visibleItemIcon } from './ui/art.ts'
 import { facilities, facilityView, harborName, harborView, type Facility } from './ui/harbor.ts'
@@ -76,6 +77,7 @@ let harborEntered = false
 let facility: Facility | undefined
 let lastFacility: Facility | undefined
 let updateBoard: ReturnType<typeof createBoard> | undefined
+let loadingBoard = false
 let travel: Point[] = []
 let timer: ReturnType<typeof setTimeout> | undefined
 let aim: { uid: number; type: 'throw' | 'shot' } | undefined
@@ -123,7 +125,7 @@ const sleepTurns = () => profile.run?.player.statuses.sleep ?? 0
 const hasStatus = (run: Run) => Object.values(run.player.statuses).some(turns => turns > 0)
 
 function canAdvanceSleep() {
-  return sleepTurns() > 0 && !sleepSaveFailed && !advancingSleep && !document.hidden && !sheet.open && !inputLocked()
+  return !!updateBoard && sleepTurns() > 0 && !sleepSaveFailed && !advancingSleep && !document.hidden && !sheet.open && !inputLocked()
 }
 
 function syncSleep() {
@@ -356,7 +358,7 @@ async function commit(
   }
 }
 function perform(action: Action, quiet = false) {
-  if (inputLocked() || (sleepTurns() > 0 && action.type !== 'wait')) return Promise.resolve(false)
+  if (!updateBoard || inputLocked() || (sleepTurns() > 0 && action.type !== 'wait')) return Promise.resolve(false)
   const combat: CombatEvent[] = []
   const trapEvents: TrapEvent[] = []
   const subject = action.type === 'equip' || action.type === 'use' ? inventory().find(value => value.uid === action.uid) : undefined
@@ -408,8 +410,24 @@ function mountRun() {
     <footer><span id="turn"></span><span data-save role="status"></span></footer>
   </section>`
   app.querySelector('.map-frame')!.append(boardHost)
-  if (!updateBoard) updateBoard = createBoard(boardHost, point => void mapPoint(point), () => { stop(); renderBoard() },
-    () => inputLocked() || sheet.open || sleepTurns() > 0)
+  if (!updateBoard && !loadingBoard) void loadBoard()
+}
+
+async function loadBoard() {
+  loadingBoard = true
+  boardHost.innerHTML = '<p class="board-status" role="status">探索マップを読み込み中</p>'
+  try {
+    const { createBoard } = await import('./ui/board.ts')
+    boardHost.replaceChildren()
+    updateBoard = createBoard(boardHost, point => void mapPoint(point), () => { stop(); renderBoard() },
+      () => inputLocked() || sheet.open || sleepTurns() > 0)
+    render()
+  } catch {
+    boardHost.innerHTML = `<div class="board-status" role="status"><p>探索マップを読み込めませんでした。</p>
+      ${button('セーブから再開', 'board-reload', 'primary')}</div>`
+  } finally {
+    loadingBoard = false
+  }
 }
 function renderBoard() {
   const run = profile.run ?? deathView
@@ -483,13 +501,14 @@ function updateRun(run: Run) {
   updateDialogue(run)
   app.querySelector('#turn')!.textContent = `${run.turn}ターン · 星貨 ${p.gold}${shopWanted(run) ? ' · 追跡中' : ''}`
   const pad = app.querySelector('#pad')!
-  pad.innerHTML = !sleeping && (aim || profile.settings.pad) ? `<div class="pad" aria-label="方向">${asciiPad.map(n => n === -1
+  const unavailable = sleeping || !updateBoard
+  pad.innerHTML = !unavailable && (aim || profile.settings.pad) ? `<div class="pad" aria-label="方向">${asciiPad.map(n => n === -1
     ? button('·', 'wait', '', !!aim)
     : `<button data-cmd="dir:${n}" aria-label="${labels[n]}">${arrows[n]}</button>`).join('')}</div>` : ''
   app.querySelector('#commands')!.innerHTML =
-    button(`${icon('loot', 20)}<span>道具</span>`, 'bag', '', sleeping) + button(`${icon('tiles', 0)}<span>足踏み</span>`, 'wait', '', sleeping) +
-    button(`${icon('supplies', 12)}<span>星弾</span>`, 'shots', '', sleeping) +
-    button(`${icon('loot', 0)}<span>${attack ? '攻撃' : '素振り'}</span>`, 'attack', 'attack', sleeping)
+    button(`${icon('loot', 20)}<span>道具</span>`, 'bag', '', unavailable) + button(`${icon('tiles', 0)}<span>足踏み</span>`, 'wait', '', unavailable) +
+    button(`${icon('supplies', 12)}<span>星弾</span>`, 'shots', '', unavailable) +
+    button(`${icon('loot', 0)}<span>${attack ? '攻撃' : '素振り'}</span>`, 'attack', 'attack', unavailable)
   renderBoard()
 }
 function render() {
@@ -1511,6 +1530,7 @@ async function command(raw: string) {
     case 'map': showMap(); return
     case 'status': showStatus(); return
     case 'settings': showSettings(); return
+    case 'board-reload': if (profile.run && !updateBoard) location.reload(); return
     case 'licenses': modal('ライセンス', `<pre class="notices">${esc(thirdParty)}</pre>`); return
     case 'item': showItem(uid); return
     case 'item-favorite':

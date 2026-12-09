@@ -19,10 +19,13 @@ import { route, walkable } from '../src/world/grid.ts'
 
 const asRange = values => values.reduce((range, value) => [Math.min(range[0], value), Math.max(range[1], value)], [Infinity, -Infinity])
 const ratio = (amount, total) => Math.round(1000 * amount / total) / 10
+const healing = new Set(['heal', 'dawn-heal'])
+const energy = new Set(['food', 'feast'])
 const floorsByDungeon = dungeons.map(dungeon => {
   const samples = dungeon.endless ? [...Array.from({ length: 120 }, (_, i) => i + 1), 250, 500, 1000, 5000]
     : Array.from({ length: dungeon.floors }, (_, i) => i + 1)
-  const counts = { floors: 0, items: 0, relics: 0, rare: 0, food: 0, hp: 0, deepHp: 0, deepFloors: 0, enemies: 0, traps: 0, gold: 0, special: 0, shops: 0 }
+  const counts = { floors: 0, items: 0, relics: 0, rare: 0, food: 0, hp: 0, deepHp: 0, deepFloors: 0, enemies: 0, traps: 0,
+    gold: 0, special: 0, shops: 0, regularFloors: 0, regularItems: 0, specialItems: 0, mostItems: 0, maxEnemyAttack: 0 }
   for (const depth of samples) {
     const tuning = resolveFloorBalance(dungeon, depth)
     for (const rate of [tuning.drops.normal, tuning.drops.scavenging, tuning.gold.enemyChance, tuning.special.chance]) {
@@ -37,28 +40,39 @@ const floorsByDungeon = dungeons.map(dungeon => {
       assert.equal(new Set(floor.ground.map(at => `${at.x},${at.y}`)).size, floor.ground.length, key)
       const stock = new Set(floor.shop?.stock.map(value => value.uid))
       const loot = floor.ground.flatMap(entry => entry.item && !stock.has(entry.item.uid) ? [items[entry.item.id]] : [])
-      const recovery = loot.filter(def => def.kind === 'supply').map(def => def.effect.type)
+      const recovery = loot.filter(def => def.kind === 'supply').flatMap(({ effect }) =>
+        (effect.type === 'mix' ? effect.effects : [effect]).map(part => part.type))
       counts.floors++
       counts.items += loot.length
       counts.relics += loot.filter(def => def.kind === 'relic').length
       counts.rare += loot.filter(def => def.kind === 'relic' && def.rarity >= 3).length
-      const hasHp = Number(recovery.some(kind => kind === 'heal' || kind === 'dawn-heal'))
+      const hasHp = Number(recovery.some(kind => healing.has(kind)))
       counts.hp += hasHp
       if (depth >= 40) {
         counts.deepHp += hasHp
         counts.deepFloors++
       }
-      counts.food += Number(recovery.some(kind => kind === 'food' || kind === 'feast'))
+      counts.food += Number(recovery.some(kind => energy.has(kind)))
       counts.enemies += floor.enemies.length
+      counts.maxEnemyAttack = Math.max(counts.maxEnemyAttack, ...floor.enemies.map(enemy => enemies[enemy.id].attack))
       counts.traps += floor.traps.length
       counts.gold += floor.ground.reduce((sum, entry) => sum + (entry.gold ?? 0), 0)
       counts.special += Number(!!floor.special)
+      if (floor.special) counts.specialItems += loot.length
+      else if (!floor.boss) {
+        counts.regularFloors++
+        counts.regularItems += loot.length
+      }
+      counts.mostItems = Math.max(counts.mostItems, loot.length)
       counts.shops += Number(!!floor.shop)
-      if (!floor.boss && tuning.loot.supportDraws > 0) assert.ok(recovery.some(kind => ['heal', 'dawn-heal', 'food', 'feast'].includes(kind)), key)
+      if (!floor.boss && tuning.loot.supportDraws > 0) assert.ok(recovery.some(kind => healing.has(kind) || energy.has(kind)), key)
     }
   }
   return { dungeon: dungeon.name, floors: counts.floors, items: counts.items / counts.floors,
+    regularItems: counts.regularFloors ? counts.regularItems / counts.regularFloors : undefined,
+    specialItems: counts.special ? counts.specialItems / counts.special : undefined, mostItems: counts.mostItems,
     enemies: counts.enemies / counts.floors, traps: counts.traps / counts.floors, gold: counts.gold / counts.floors,
+    maxEnemyAttack: counts.maxEnemyAttack,
     rareAmongRelics: counts.relics ? ratio(counts.rare, counts.relics) : 0,
     recoveryHp: ratio(counts.hp, counts.floors), recoveryStars: ratio(counts.food, counts.floors),
     deepRecoveryHp: counts.deepFloors ? ratio(counts.deepHp, counts.deepFloors) : undefined,

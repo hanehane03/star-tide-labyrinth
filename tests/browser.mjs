@@ -2362,6 +2362,30 @@ try {
     console.log('320×568 港の環境アニメーション・動き軽減・全15曲のBGM鑑賞と新曲5曲の発音')
   }
 
+  {
+    const { page, context } = await open(320, 568)
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').filter(entry => /\/board-[\w-]+\.js$/.test(entry.name)).length), 0)
+    const engine = /\/board-[\w-]+\.js$/
+    await page.route(engine, route => route.abort())
+    await depart(page)
+    const recover = page.getByRole('button', { name: 'セーブから再開' })
+    await recover.waitFor()
+    assert.equal(await page.getByRole('button', { name: '足踏み' }).isDisabled(), true)
+    const saved = (await read(page)).current.run
+    assert.equal(saved.turn, 0)
+    await page.unroute(engine)
+    await recover.tap()
+    await readyBoard(page)
+    assert.deepEqual((await read(page)).current.run, saved)
+    assert.ok(await page.evaluate(() => performance.getEntriesByType('resource').some(entry => /\/board-[\w-]+\.js$/.test(entry.name))))
+    await page.getByRole('button', { name: '足踏み', exact: true }).tap()
+    await turn(page, 1)
+    await layout(page, 320, 568)
+    await page.screenshot({ path: '.qa/v098-loading-recovered-320.png' })
+    assert.deepEqual(errors, [])
+    await context.close()
+    console.log('320×568 描画エンジンを探索開始まで遅延し、読込失敗から同じセーブを再開')
+  }
   if (process.env.LABYRINTH_TEST_RELEASE) {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]
     assert.ok(entry)
