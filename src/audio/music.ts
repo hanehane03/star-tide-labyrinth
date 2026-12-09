@@ -53,13 +53,14 @@ export const tracks: Record<MusicScene, { name: string; scene: string }> = {
 }
 const scores = { title, harbor, dungeon, boss, drowned, spire, abyss, endless, silent, 'lunar-boss': lunar }
 type TrapCue = `trap-${TrapDef['effect'] | 'missed' | 'blocked'}`
-type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | 'boss-warning' | TrapCue
+type Cue = 'move' | 'attack' | 'hit' | 'dodge' | 'critical' | 'item' | 'level' | 'floor' | 'return' | 'death' | 'clear' | 'appraise' | 'cleanse' | 'resonance' | 'boss-warning' | 'low-hp' | TrapCue
 const cues: Record<Cue, number[]> = {
   move: [294], attack: [384, 256], hit: [171, 119], dodge: [494, 370], critical: [622, 830, 1109],
   item: [659, 880], level: [523, 659, 784, 1047],
   appraise: [988, 1319], cleanse: [784, 1047, 1568],
   resonance: [698.46, 1046.5, 1396.91, 1760],
   'boss-warning': [196, 293.66, 440],
+  'low-hp': [329.63, 277.18],
   'trap-damage': [146.83, 98], 'trap-sleep': [523.25, 415.3, 311.13],
   'trap-poison': [277.18, 220, 196], 'trap-warp': [392, 659.25, 880], 'trap-drain': [440, 293.66, 185],
   'trap-rust': [164.81, 138.59], 'trap-confuse': [349.23, 466.16, 293.66],
@@ -72,6 +73,8 @@ export class Soundtrack {
   private context?: AudioContext
   private music?: GainNode
   private effects?: GainNode
+  private ambience?: GainNode
+  private atmosphere?: BiquadFilterNode
   private bar = 0
   private timer?: ReturnType<typeof setInterval>
   private scene: MusicScene = 'title'
@@ -93,18 +96,22 @@ export class Soundtrack {
         this.music = this.context.createGain()
         this.music.connect(this.context.destination)
         this.music.gain.value = 0
+        this.startAmbience(this.context)
       }
       if (!document.hidden) void this.context.resume().catch(() => {})
     } catch { /* Sound availability is independent of turns. */ }
   }
 
-  sync(scene: MusicScene, settings: { sound: boolean; music: number; effects: number }) {
+  sync(scene: MusicScene, settings: { sound: boolean; music: number; effects: number; ambience?: number }, listen = false) {
     if (!this.context || !this.music || !this.effects) return
     const transition = this.scene !== scene
     this.scene = scene
     const time = this.context.currentTime
     const volume = settings.sound ? settings.music / 100 : 0
     this.effects.gain.setTargetAtTime(settings.sound ? settings.effects / 100 : 0, time, 0.06)
+    const ambient = settings.sound && !listen && scene !== 'title' ? (settings.ambience ?? 30) / 100 : 0
+    this.ambience?.gain.setTargetAtTime(ambient * (scene === 'harbor' ? 0.085 : 0.055), time, 0.35)
+    this.atmosphere?.frequency.setTargetAtTime(scene === 'harbor' ? 520 : 210, time, 0.3)
     if (transition || !volume) {
       clearInterval(this.timer)
       this.timer = undefined
@@ -127,13 +134,33 @@ export class Soundtrack {
     if (!this.context || !this.effects || document.hidden) return
     const combat = cue === 'attack' || cue === 'hit' || cue === 'dodge' || cue === 'critical'
     const type = cue === 'attack' || cue === 'hit' ? 'triangle' : 'sine'
-    const volume = cue === 'move' ? 0.018 : combat ? 0.048 : 0.062
+    const volume = cue === 'move' || cue === 'low-hp' ? 0.018 : combat ? 0.048 : 0.062
     cues[cue].forEach((frequency, index) => this.note(this.effects!, frequency, delay + index * (combat ? 0.025 : 0.065),
       combat ? 0.10 : 0.19, volume, type, combat ? 0.009 : 0.022))
   }
 
   playTrap(effect: TrapDef['effect'], outcome: TrapEvent['outcome'], delay = 0) {
     this.play(`trap-${outcome === 'activated' ? effect : outcome}`, delay)
+  }
+
+  private startAmbience(context: AudioContext) {
+    const buffer = context.createBuffer(1, 3 * context.sampleRate, context.sampleRate)
+    const samples = buffer.getChannelData(0)
+    let rng = 0x6d2b79f5
+    for (let i = 0; i < samples.length; i++) {
+      rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
+      const wave = 0.72 + 0.22 * Math.sin(i / samples.length * Math.PI * 2)
+      samples[i] = wave * ((rng / 0x100000000) * 2 - 1)
+    }
+    const source = context.createBufferSource()
+    source.buffer = buffer
+    source.loop = true
+    this.atmosphere = context.createBiquadFilter()
+    this.atmosphere.type = 'lowpass'
+    this.ambience = context.createGain()
+    this.ambience.gain.value = 0
+    source.connect(this.atmosphere).connect(this.ambience).connect(context.destination)
+    source.start()
   }
 
   private phrase(delay = 0) {

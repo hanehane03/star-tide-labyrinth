@@ -9,6 +9,7 @@ import { recordSpecialFloor, type FloorPreview } from '../world/special.ts'
 import { specialFloors } from '../content/special-floors.ts'
 import { noteJourney } from './adventure.ts'
 import { trainingBonus } from './training.ts'
+import { storageCapacity, usedSlots } from './storage.ts'
 
 export function newProfile(): Profile {
   return {
@@ -44,32 +45,38 @@ export function changeGear(inventory: Item[], gear: Player['gear'], uid: number 
     if (!next[slot]) return undefined
     delete next[slot]
   }
-  return inventory.length <= capacity(inventory, next) ? next : undefined
+  return usedSlots(inventory) <= capacity(inventory, next) ? next : undefined
 }
 
 export function transfer(home: Home, uid: number, deposit: boolean): boolean {
+  return transferItems(home, [uid], deposit)
+}
+
+export function transferItems(home: Home, uids: readonly number[], deposit: boolean): boolean {
+  const ids = new Set(uids)
+  if (!ids.size || ids.size !== uids.length) return false
   const from = deposit ? home.carry : home.warehouse
   const to = deposit ? home.warehouse : home.carry
-  const selected = from.find(entry => entry.uid === uid)
-  if (!selected || to.length >= (deposit ? balance.warehouseCapacity : capacity(home.carry, home.gear))) return false
-  if (deposit && bound(home.gear, selected)) return false
-  const remaining = from.filter(entry => entry.uid !== uid)
+  const selected = from.filter(entry => ids.has(entry.uid))
+  if (selected.length !== ids.size || usedSlots([...to, ...selected]) > (deposit ? storageCapacity(home) : capacity(home.carry, home.gear))) return false
+  if (deposit && selected.some(value => bound(home.gear, value))) return false
+  const remaining = from.filter(entry => !ids.has(entry.uid))
   const gear = { ...home.gear }
   if (deposit) {
-    removeGear({ gear }, uid)
+    for (const uid of ids) removeGear({ gear }, uid)
     if (removalWorsensCapacity(from, home.gear, remaining, gear)) return false
     home.gear = gear
     home.carry = remaining
   } else {
     home.warehouse = remaining
   }
-  to.push(selected)
+  to.push(...selected)
   return true
 }
 
 export function removalWorsensCapacity(before: Item[], oldGear: Player['gear'], after: Item[], gear: Player['gear']) {
-  const overflow = after.length - capacity(after, gear)
-  return overflow > 0 && overflow >= before.length - capacity(before, oldGear)
+  const overflow = usedSlots(after) - capacity(after, gear)
+  return overflow > 0 && overflow >= usedSlots(before) - capacity(before, oldGear)
 }
 
 export function hasDungeonClear(home: Home, id: string) {
@@ -85,7 +92,7 @@ export function canAccess(profile: Profile, kind: 'dungeon' | 'facility', entry:
 export function start(profile: Profile, seed: number, dungeon: Dungeon = corridor, depth = 1, preview?: FloorPreview): boolean {
   if (profile.run || !Number.isSafeInteger(depth) || depth < 1 || depth > dungeonDepthLimit(dungeon)) return false
   const { home } = profile
-  if (home.carry.length > capacity(home.carry, home.gear) || (!profile.debug && !canAccess(profile, 'dungeon', dungeon))) return false
+  if (usedSlots(home.carry) > capacity(home.carry, home.gear) || (!profile.debug && !canAccess(profile, 'dungeon', dungeon))) return false
   const training = dungeon.carry ? home.training : undefined
   const hp = balance.baseHP + trainingBonus(training, 'hp')
   const stars = balance.initialStars + trainingBonus(training, 'stars')

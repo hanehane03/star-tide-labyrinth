@@ -49,7 +49,8 @@ function wallet(profile: Profile) {
     ${select('方法', 'operation', options([['add', '追加'], ['set', '設定']]))}</div>
     ${number('数量', 'amount', 10, 0, debugLimit.wallet)}`, 'primary')}
     ${profile.run ? '' : form('harbor-shop-kit', '港の道具屋を試す準備', '<small>星貨を100以上にし、小星薬を1個用意。</small>') +
-      form('training-kit', '永続強化を試す準備', '<small>星片を100以上にします。</small>')}`
+      form('training-kit', '永続強化を試す準備', '<small>星片を100以上にします。</small>') +
+      form('storage-kit', '倉庫拡張を試す準備', '<small>次の倉庫拡張に必要な星片を用意します。</small>')}`
 }
 
 function relicFields(value: Item | undefined) {
@@ -125,6 +126,7 @@ function world(profile: Profile) {
   return `${move}
     ${form('boss-fight', 'ボス戦へ移動', select('ボス', 'id', options(Object.keys(bosses).map(id => [id, enemies[id].name] as const))))}
     ${run ? `<h3>出現・設置</h3><p class="muted">座標を空欄にするとミオの隣に配置します。ミオは X ${run.player.x} / Y ${run.player.y}。</p>
+    ${form('stay-warning', '長時間滞在の警告を準備', '<small>次のターンで最初の警告を表示します。</small>')}
     ${form('dungeon-shop-kit', '迷宮の道具屋を試す準備', '<small>売り場の商品前へ移動し、星貨を100以上にします。</small>')}
     ${form('spawn', '敵を出現させる', '<label>敵を検索<input name="query" type="search" autocomplete="off"></label>' +
       select('敵', 'id', options(definitions(enemies))) + coordinates)}
@@ -175,6 +177,8 @@ function parse(form: HTMLFormElement): DebugAction | undefined {
     case 'achievement-sample':
     case 'wardrobe-kit':
     case 'training-kit':
+    case 'storage-kit':
+    case 'stay-warning':
     case 'dungeon-shop-kit': return { type }
     case 'relic': return { type, uid: num('uid'), upgrade: num('upgrade'), socketBonus: num('socketBonus'),
       inherited: values.getAll('inherit') as (keyof typeof abilityNames)[],

@@ -4,6 +4,7 @@ import { capacity, removalWorsensCapacity, removeGear } from './profile.ts'
 import { bound } from './relic-state.ts'
 import { item } from '../world/generate.ts'
 import { catalogueItem } from './codex.ts'
+import { usedSlots } from './storage.ts'
 
 export const harborStock = [
   { id: 'salve', price: 10 }, { id: 'fruit', price: 8 }, { id: 'antidote', price: 12 },
@@ -34,10 +35,10 @@ export function harborPurchase(home: Home, id: string): string | undefined {
   const listing = harborStock.find(entry => entry.id === id)
   if (!listing) return '商品が見つかりません。'
   if (listing.price > home.gold) return '星貨が足りません。'
-  if (home.carry.length >= capacity(home.carry, home.gear)) return '手荷物が満杯です。'
   const uid = Math.max(0, ...home.carry.map(entry => entry.uid), ...home.warehouse.map(entry => entry.uid)) + 1
   if (!Number.isSafeInteger(uid)) return '個体番号の上限に達しています。'
   const purchased = item(uid, id)
+  if (usedSlots([...home.carry, purchased]) > capacity(home.carry, home.gear)) return '手荷物が満杯です。'
   home.carry.push(purchased)
   catalogueItem(home, purchased)
   home.gold -= listing.price

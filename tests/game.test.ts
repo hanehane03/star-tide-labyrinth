@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { usedSlots } from '../src/core/storage.ts'
 import { test } from 'node:test'
 import { bags, balance, corridor, enemies, enemyList, items, relics, supplies, trapList } from '../src/content/content.ts'
 import type { Enemy, Point } from '../src/core/model.ts'
@@ -198,7 +199,7 @@ test('装備・発動・強化と容量を反映、0で発動した遺物は装�
   assert.equal(p.gear.ability, undefined)
   assert.ok(applyAction(profile, { type: 'equip', uid: bag.uid, slot: 'bag' }))
   assert.equal(capacity(p.inventory, p.gear), 23)
-  while (p.inventory.length < 22) p.inventory.push(item(++run.serial, 'salve'))
+  while (usedSlots(p.inventory) < 22) p.inventory.push(item(++run.serial, 'tonic'))
   assert.equal(changeGear(p.inventory, p.gear, undefined, 'bag'), undefined)
   assert.equal(applyAction(profile, { type: 'drop', uid: bag.uid }), false)
   assert.equal(changeGear(p.inventory, p.gear, flint.uid, 'bag'), undefined)
@@ -225,11 +226,11 @@ test('投げた薬が霊火を倒して経験値が入る。普通の敵に当�
 
 test('満杯時は取得を保留し、足元と交換できる', () => {
   const { profile, run, f, p } = fixture()
-  while (p.inventory.length < balance.bagCapacity) p.inventory.push(item(++run.serial, 'salve'))
+  while (usedSlots(p.inventory) < balance.bagCapacity) p.inventory.push(item(++run.serial, 'tonic'))
   const pickup = item(++run.serial, 'flint')
   f.ground = [{ x: p.x, y: p.y, item: pickup }]
   assert.equal(applyAction(profile, { type: 'pick' }), false)
-  const old = p.inventory[0]
+  const old = p.inventory.at(-1)!
   assert.ok(applyAction(profile, { type: 'swap', uid: old.uid }))
   assert.ok(p.inventory.includes(pickup))
   assert.equal(f.ground[0].item, old)

@@ -10,6 +10,8 @@ import { terrain } from '../core/codex.ts'
 import { achievements, journalRules } from '../core/adventure.ts'
 import { costumes } from '../core/wardrobe.ts'
 import { trainingRules, type TrainingStat } from '../core/training.ts'
+import { maxStorageRank, usedSlots } from '../core/storage.ts'
+import { storageRules } from '../content/storage.ts'
 
 const DB = 'star-tide-labyrinth'
 const DEBUG_DB = 'star-tide-labyrinth-debug'
@@ -28,7 +30,7 @@ function isItem(x: unknown): x is Item {
   if (!record(x) || !nonnegative(x.uid) || x.uid < 1 || typeof x.id !== 'string' || !Object.hasOwn(items, x.id) ||
     !integer(x.upgrade) || x.upgrade < forgeRules.minUpgrade || x.upgrade > forgeRules.maxUpgrade ||
     !nonnegative(x.charges) || x.charges < 1 || x.charges > 3 ||
-    (x.catalogued !== undefined && x.catalogued !== x.id)) return false
+    (x.catalogued !== undefined && x.catalogued !== x.id) || (x.favorite !== undefined && x.favorite !== true)) return false
   const def = items[x.id]
   const { inherited, socketBonus, locked, unidentified, eroded, erosionKnown } = x
   if (def.kind !== 'relic') return [inherited, socketBonus, locked, unidentified, eroded, erosionKnown].every(value => value === undefined)
@@ -58,7 +60,7 @@ function validEnemyPlaces(value: unknown, counts: Record<string, unknown>) {
       Array.isArray(floors) && new Set(floors).size === floors.length &&
       floors.every(floor => nonnegative(floor) && floor > 0))))
 }
-const list = (x: unknown): x is Item[] => Array.isArray(x) && x.length <= 2200 && x.every(isItem)
+const list = (x: unknown, limit = 2200): x is Item[] => Array.isArray(x) && x.length <= limit && x.every(isItem)
 const outcome = (x: unknown) => x === 'death' || x === 'clear' || x === 'return'
 const namedId = (x: unknown) => typeof x === 'string' && /^[a-z][a-z0-9-]*$/.test(x)
 const report = (x: unknown) => record(x) && outcome(x.outcome) &&
@@ -122,7 +124,7 @@ function validRun(raw: unknown, debug: boolean) {
   const f = raw.floor
   if (!record(p) || !actor(p) || !list(p.inventory) || !equipment(p.gear, p.inventory) ||
     ![p.level, p.maxHp, p.xp, p.stars, p.maxStars, p.gold, p.facing, p.guard].every(nonnegative) ||
-    p.inventory.length > capacity(p.inventory, p.gear as Profile['home']['gear']) ||
+    usedSlots(p.inventory) > capacity(p.inventory, p.gear as Profile['home']['gear']) ||
     Number(p.facing) > 7 || Number(p.level) < 1 || Number(p.hp) > Number(p.maxHp) ||
     Number(p.stars) > Number(p.maxStars) || Number(p.hp) < 1 || !record(f) || !nonnegative(f.width) ||
     !nonnegative(f.height) || f.width < 1 || f.height < 1 || f.width > 100 || f.height > 100) return false
@@ -195,7 +197,8 @@ export function decode(value: unknown, debug = false): Profile {
     throw new Error('セーブのプレイ区分が一致しません。')
   }
   const { home, settings } = value
-  if (!list(home.carry) || !list(home.warehouse) || !equipment(home.gear, home.carry) ||
+  if (!list(home.carry) || !list(home.warehouse, storageRules.maximum * storageRules.stackLimit) || !equipment(home.gear, home.carry) ||
+    (home.storageRank !== undefined && (!nonnegative(home.storageRank) || home.storageRank > maxStorageRank)) ||
     ![home.gold, home.bank, home.shards].every(nonnegative) || typeof home.cleared !== 'boolean' ||
     (home.resonances !== undefined && (!textList(home.resonances) || home.resonances.length > 4096 ||
       new Set(home.resonances).size !== home.resonances.length ||
@@ -211,6 +214,8 @@ export function decode(value: unknown, debug = false): Profile {
     (home.costume !== undefined && (typeof home.costume !== 'string' || !Object.hasOwn(costumes, home.costume))) ||
     (home.training !== undefined && !validRanks(home.training)) ||
     typeof settings.sound !== 'boolean' || typeof settings.pad !== 'boolean' ||
+    (settings.ambience !== undefined && (!nonnegative(settings.ambience) || settings.ambience > 100)) ||
+    (settings.fastEffects !== undefined && typeof settings.fastEffects !== 'boolean') ||
     ![settings.music, settings.effects].every(level => nonnegative(level) && level <= 100) ||
     (value.run !== undefined && !validRun(value.run, allowDebug))) {
     throw new Error('セーブの内容を読み取れません。')

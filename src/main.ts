@@ -2,7 +2,7 @@ import './ui/style.css'
 import { abilityNames, balance, corridor, dungeons, enemies, finalFloor, forgeRules, items, rarities, relicRules, statusNames, traps, type Ability } from './content/content.ts'
 import { slots, slotNames, type Action, type ForgeRequest, type Item, type Point, type Profile, type Run, type Slot, type TrapEvent } from './core/model.ts'
 import type { CombatEvent } from './core/combat.ts'
-import { canAccess, capacity, changeGear, newProfile, start, transfer } from './core/profile.ts'
+import { canAccess, capacity, changeGear, newProfile, start, transfer, transferItems } from './core/profile.ts'
 import { applyAction, meleeTarget, pressure, stats } from './core/turn.ts'
 import { applyForge, fusionOptions, previewForge, sockets } from './core/forge.ts'
 import { bound, isUnknown, knownErosion, relicName, revealRelic } from './core/relic-state.ts'
@@ -39,6 +39,9 @@ import thirdParty from './assets/third-party.txt?raw'
 import type { DebugAction } from './debug/actions.ts'
 import type { Panel } from './debug/panel.ts'
 import { combatDetail, explorationReactions, type MioReaction } from './ui/reactions.ts'
+import { expandStorage, stackItems, storageCapacity, storageQuote, usedSlots } from './core/storage.ts'
+import { filterVault, storageFamily, vaultOptions, type VaultQuery } from './ui/storage-view.ts'
+import { item } from './world/generate.ts'
 
 const app = document.querySelector<HTMLElement>('#app')!
 document.body.style.setProperty('--nebula', `url('${art.nebula}')`)
@@ -96,7 +99,7 @@ const screen = () => profile.run || deathView ? 'dungeon' : harborEntered ? 'har
 const syncMusic = () => {
   const run = profile.run
   const bossMusic = run?.floor.boss?.id === 'lunar-oracle' ? 'lunar-boss' : 'boss'
-  sound.sync(previewMusic ?? (run && sealClosed(run) ? bossMusic : run?.dungeon.music ?? screen()), profile.settings)
+  sound.sync(previewMusic ?? (run && sealClosed(run) ? bossMusic : run?.dungeon.music ?? screen()), profile.settings, !!previewMusic)
 }
 function endAudition() {
   if (!previewMusic) return
@@ -151,12 +154,12 @@ function present(events: CombatEvent[], trapEvents: TrapEvent[], old: Run | unde
   const shown = events.filter(({ target, attacker }) => target.kind === 'mio' || attacker?.kind === 'mio' ||
     visible(old, target.at) || visible(newest, target.at))
   if (!shown.length && !trapEvents.length) return
-  const sequence = combatPlayback(shown, trapEvents, performance.now())
+  const sequence = combatPlayback(shown, trapEvents, performance.now(), profile.settings.fastEffects ? 1.5 : 1)
   playback = sequence
   deathView = profile.run ? undefined : newest
   for (const { event, delay } of sequence.beats) {
     if (event.melee) sound.play('attack', delay / 1000)
-    if (!event.trap) sound.play(event.critical ? 'critical' : event.damage === 0 ? 'dodge' : 'hit', (delay + impactTime) / 1000)
+    if (!event.trap) sound.play(event.critical ? 'critical' : event.damage === 0 ? 'dodge' : 'hit', (delay + impactTime / sequence.speed) / 1000)
   }
   const trapSounds = trapEvents.some(event => event.player) ? trapEvents.filter(event => event.player) : trapEvents.slice(0, 1)
   trapSounds.slice(0, 2).forEach((event, i) => sound.playTrap(traps[event.id].effect, event.outcome, i * 0.09))
@@ -179,6 +182,8 @@ function closeSheet() {
   if (sheet.open) sheet.close()
   sheetKind = ''
   forgeDraft = undefined
+  vaultBatch = false
+  vaultSelection.clear()
   syncReaction()
 }
 function modal(name: string, content: string, kind = 'detail') {
@@ -237,6 +242,9 @@ async function loadWithResonance(db: IDBDatabase, slot: number) {
 
 function readSnapshot(snapshot: Snapshot, slot: number, remember = true) {
   clearReaction()
+  vaultSelection.clear()
+  vaultBatch = false
+  vaultPage = 0
   profile = snapshot.profile
   activeRunTime = profile.run && !document.hidden ? performance.now() : undefined
   revision = snapshot.revision
@@ -303,6 +311,9 @@ async function commit(
     else if (old && next.run && old.player.level < next.run.player.level) sound.play('level')
     else if (cue && (!playback || cue === 'appraise' || cue === 'cleanse')) sound.play(cue, playback ? 0.14 : 0)
     if (next.run?.floor.boss?.attack && !old?.floor.boss?.attack) sound.play('boss-warning')
+    if (old && next.run && old.player.hp * 3 > old.player.maxHp && next.run.player.hp * 3 <= next.run.player.maxHp) {
+      sound.play('low-hp', playback ? Math.max(0, playback.end - performance.now()) / 1000 : 0)
+    }
     if (first.length) showDiscovery(first, playback ? 0.3 : 0)
     if (Boolean(old) !== Boolean(next.run)) clearReaction()
     if (action) {
@@ -394,7 +405,8 @@ function renderBoard() {
   const run = profile.run ?? deathView
   if (!run || !updateBoard) return
   boardHost.setAttribute('aria-busy', String(!!playback))
-  updateBoard({ run, route: travel, selected, costume: profile.home.costume, action: flash, combat: playback })
+  updateBoard({ run, route: travel, selected, costume: profile.home.costume, action: flash, combat: playback,
+    speed: profile.settings.fastEffects ? 1.5 : 1 })
   flash = undefined
   const mini = app.querySelector<HTMLCanvasElement>('.mini canvas')
   if (mini) miniMap(mini, run)
@@ -443,7 +455,7 @@ function updateRun(run: Run) {
   } else if (aim) {
     context.innerHTML = `<span>${aim.type === 'shot' ? '星弾' : '投擲'}の方向を選ぶ</span>${button('取消', 'cancel-aim', 'context-button')}`
   } else if (loot || gold) {
-    const swap = !!loot && p.inventory.length >= capacity(p.inventory, p.gear) && !gold
+    const swap = !!loot && usedSlots([...p.inventory, loot]) > capacity(p.inventory, p.gear) && !gold
     context.innerHTML = `<span class="ground-label">${loot ? visibleItemIcon(run, loot) : icon('supplies', 15)}<span>${loot ? relicName(run, loot) : '星貨'}${price ? ` <small>星貨 ${price}</small>` : ''}</span></span>
       <div class="context-actions">${button(swap ? '交換' : '拾う', swap ? 'bag' : 'pick', 'context-button')}${passage}${shop}</div>`
   } else if (passage) {
@@ -722,7 +734,7 @@ function itemRow(value: Item, command: string, extra = '', disabled = false) {
     ? `<small class="item-rarity rarity-${def.rarity}" aria-hidden="true">${rarities[def.rarity]}</small>` : ''
   const corrosion = identified && knownErosion(value) ? '<small class="relic-erosion">侵蝕</small>' : ''
   const price = profile.run && unpaidPrice(profile.run, value.uid)
-  return button(`${visibleItemIcon(profile.run, value)}<span class="row-name">${itemName(value)}${rarity}</span>${corrosion}${lock}${price ? `<small>未払い ${price}</small>` : ''}${extra}`, command, 'item-row', disabled)
+  return button(`${visibleItemIcon(profile.run, value)}<span class="row-name">${itemName(value)}${rarity}</span>${value.favorite ? '<small class="favorite-mark" aria-hidden="true">★</small>' : ''}${corrosion}${lock}${price ? `<small>未払い ${price}</small>` : ''}${extra}`, command, 'item-row', disabled)
 }
 function showBag(shot = false) {
   const gear = currentGear()
@@ -731,11 +743,12 @@ function showBag(shot = false) {
     const def = items[value.id]
     return def.kind === 'supply' && def.effect.type === 'shot'
   }) : owned
-  modal(shot ? '星弾' : '道具', `<div class="sheet-summary"><span>${owned.length} / ${capacity(owned, gear)} 枠</span>
+  modal(shot ? '星弾' : '道具', `<div class="sheet-summary"><span>${usedSlots(owned)} / ${capacity(owned, gear)} 枠</span>
     ${shot ? button('道具一覧', 'bag', 'utility') : !profile.run ? button('ミオの状態', 'status', 'utility') : ''}</div>
-    <div class="item-list">${shown.map(value => {
+    <div class="item-list">${stackItems(shown, value => !!(value.favorite || profile.run && unpaidPrice(profile.run, value.uid))).map(([value, ...rest]) => {
       const slot = slots.find(key => gear[key] === value.uid)
-      return itemRow(value, shot ? `aim:shot:${value.uid}` : `item:${value.uid}`, slot ? `<small>${slotNames[slot]}</small>` : '')
+      const quantity = rest.length ? `<small aria-hidden="true">×${rest.length + 1}</small>` : ''
+      return itemRow(value, shot ? `aim:shot:${value.uid}` : `item:${value.uid}`, quantity + (slot ? `<small>${slotNames[slot]}</small>` : ''))
     }).join('') || `<p class="muted">${shot ? '星弾を持っていません。' : '道具はありません。'}</p>`}</div>`, profile.run ? 'detail' : 'bag')
 }
 function relicSkills(value: Item) {
@@ -791,7 +804,7 @@ function showItem(uid: number) {
     ${equip ? `<div class="button-row">${equip}</div>` : ''}
     <div class="button-row">${use}${carried && !value.locked && !fixed ? button('投げる', `throw-confirm:${uid}`) + button('置く', `drop-confirm:${uid}`) +
     (standingOnLoot(carried) && carried.floor.ground.some(value => value.item && same(value, carried.player)) ? button('足元と交換', `swap-confirm:${uid}`) : '') : ''}
-    ${button('一覧へ', 'bag')}</div>
+    ${button('一覧へ', 'bag')}${button(value.favorite ? 'お気に入り解除' : 'お気に入り登録', `item-favorite:${uid}`)}</div>
     ${def.kind === 'relic' ? `<div class="stat-row"><span>${value.locked ? '保護中' : '誤消費を防ぐ'}</span>
       ${button(value.locked ? '保護を解除' : '遺物を保護', `item-lock:${uid}`)}</div>` : ''}`)
 }
@@ -954,9 +967,9 @@ function showHarborShop(sell = false, message = '') {
     return itemRow(value, `shop-quote:sell:${value.uid}`, `<small>${label}</small>`, 'error' in sale)
   }).join('') : harborStock.map(({ id, price }) =>
     button(`${itemIcon(items[id])}<span class="row-name">${items[id].name}</span><small>${price} 星貨</small>`,
-      `shop-quote:buy:${id}`, 'item-row', price > home.gold || home.carry.length >= capacity(home.carry, home.gear))).join('')
+      `shop-quote:buy:${id}`, 'item-row', price > home.gold || usedSlots([...home.carry, item(0, id)]) > capacity(home.carry, home.gear))).join('')
   modal('道具屋', `<div class="sheet-summary"><span>手持ち ${home.gold} 星貨</span>
-    <span>手荷物 ${home.carry.length}/${capacity(home.carry, home.gear)}</span></div>
+    <span>手荷物 ${usedSlots(home.carry)}/${capacity(home.carry, home.gear)}</span></div>
     <div class="button-row tab-row">${button('購入', 'harbor-shop:buy', sell ? '' : 'primary')}
     ${button('売却', 'harbor-shop:sell', sell ? 'primary' : '')}</div>
     ${message ? `<p role="status">${esc(message)}</p>` : ''}
@@ -985,16 +998,73 @@ function quoteHarborShop(kind: 'buy' | 'sell', key: string) {
     ${button(`${verb}する`, `shop-execute:${kind}:${key}`, kind === 'sell' ? 'danger' : 'primary')}</div>`, 'harbor-shop-confirm')
 }
 
-function showWarehouse(deposit = true) {
-  if (facility?.id !== 'vault' || !atStation(facility)) return
+const vaultQuery: VaultQuery = { name: '', kind: '', family: '', rarity: '', order: 'new', upgrade: '', favorites: false }
+const vaultSelection = new Set<number>()
+const vaultPageSize = 24
+let vaultDeposit = true
+let vaultBatch = false
+let vaultPage = 0
+
+function showWarehouse(deposit = vaultDeposit) {
+  if (!atVault()) return
+  if (deposit !== vaultDeposit) {
+    vaultSelection.clear()
+    vaultBatch = false
+    vaultPage = 0
+  }
+  vaultDeposit = deposit
   const { home } = profile
-  const values = deposit ? home.carry : home.warehouse
-  modal('遺物倉庫', `<div class="sheet-summary"><span>保管 ${home.warehouse.length} / ${balance.warehouseCapacity}</span><span>預金 ${home.bank} 星貨</span></div>
+  modal('遺物倉庫', `<div class="sheet-summary"><span>保管 ${usedSlots(home.warehouse)} / ${storageCapacity(home)} 枠</span><span>預金 ${home.bank} 星貨</span></div>
     <div class="button-row tab-row">${button('預ける', 'warehouse', deposit ? 'primary' : '')}${button('取り出す', 'withdraw-list', deposit ? '' : 'primary')}
-    ${button('星貨', 'bank')}</div><div class="item-list">${values.map(value =>
-      itemRow(value, `transfer:${value.uid}:${deposit ? 1 : 0}`, `<small>${deposit ? '預ける' : '取り出す'}</small>`,
-        deposit && bound(home.gear, value))).join('') ||
-      '<p class="muted">品はありません。</p>'}</div>`, 'warehouse')
+    ${button('星貨', 'bank')}${button('拡張', 'vault-expand', '', !storageQuote(home))}</div>
+    <label class="vault-search">名前で検索 <input type="search" data-vault="name" value="${esc(vaultQuery.name)}" maxlength="100"></label>
+    ${vaultOptions(vaultQuery)}<div data-vault-list></div>`, 'warehouse')
+  updateVaultList()
+}
+
+function updateVaultList() {
+  const target = sheet.querySelector('[data-vault-list]')
+  if (!target) return
+  const { home } = profile
+  const groups = stackItems(filterVault(vaultDeposit ? home.carry : home.warehouse, vaultQuery), value => !!value.favorite)
+  const pages = Math.max(1, Math.ceil(groups.length / vaultPageSize))
+  vaultPage = Math.max(0, Math.min(vaultPage, pages - 1))
+  const operation = vaultDeposit ? '預ける' : '取り出す'
+  target.innerHTML = `<div class="sheet-summary"><span>${vaultBatch ? `${vaultSelection.size}個を選択` : `${groups.length}件`}</span>
+    ${vaultBatch ? button('選択を解除', 'vault-batch') + button(`まとめて${operation}`, 'vault-batch-confirm', 'primary', !vaultSelection.size)
+      : button('一括選択', 'vault-batch', 'utility', !groups.length)}</div>
+    <div class="item-list">${groups.slice(vaultPage * vaultPageSize, (vaultPage + 1) * vaultPageSize).map(group => {
+      const [value] = group
+      const chosen = vaultSelection.has(value.uid)
+      const count = group.length > 1 ? ` ×${group.length}` : ''
+      const command = vaultBatch ? `vault-toggle:${group.map(entry => entry.uid).join(',')}` : `transfer:${value.uid}:${vaultDeposit ? 1 : 0}`
+      return `<div class="vault-line${chosen ? ' vault-selected' : ''}">${itemRow(value, command,
+        `<small>${vaultBatch ? chosen ? '選択済' : '選択' : operation}${count}</small>`, vaultDeposit && bound(home.gear, value))}
+        ${button('詳細', `vault-item:${value.uid}`, 'utility')}</div>`
+    }).join('') || '<p class="muted">条件に合う品はありません。</p>'}</div>
+    ${pages > 1 ? `<div class="sheet-summary">${button('前のページ', 'vault-page:prev', '', vaultPage === 0)}
+      <span>${vaultPage + 1} / ${pages}</span>${button('次のページ', 'vault-page:next', '', vaultPage + 1 >= pages)}</div>` : ''}`
+}
+
+function showVaultItem(uid: number) {
+  if (!atVault()) return
+  const { carry, warehouse } = profile.home
+  const value = [...carry, ...warehouse].find(entry => entry.uid === uid)
+  if (!value) return
+  const def = items[value.id]
+  const peers = def.kind === 'relic' ? [...carry, ...warehouse].filter(entry => entry.id === value.id && entry.uid !== uid)
+    .sort((a, b) => b.upgrade - a.upgrade || a.uid - b.uid).slice(0, 24) : []
+  const stats = def.kind === 'relic' ? `<p>${storageFamily(value)} · ${rarities[def.rarity]} · 攻撃 ${def.attack + value.upgrade} · 防御 ${def.defense + value.upgrade}</p>${relicSkills(value)}`
+    : def.kind === 'supply' ? `<p>${esc(def.label)}</p>` : `<p>所持上限 ${def.capacity}枠</p>`
+  modal(itemName(value), `<div class="item-detail">${visibleItemIcon(undefined, value)}<div>${stats}</div></div>
+    <div class="button-row">${button(value.favorite ? 'お気に入り解除' : 'お気に入り登録', `vault-flag:favorite:${uid}`)}
+      ${def.kind === 'relic' ? button(value.locked ? '保護解除' : '保護する', `vault-flag:locked:${uid}`) : ''}
+      ${button('倉庫一覧へ', 'vault-back')}</div>
+    ${def.kind === 'relic' && peers.length ? `<h3>同じ遺物と比較</h3><ul class="vault-compare">${peers.map(other => {
+      const change = other.upgrade - value.upgrade
+      const delta = change > 0 ? `+${change}` : change
+      return `<li>${button(itemName(other), `vault-item:${other.uid}`, 'utility')}<span>${carry.includes(other) ? '手荷物' : '保管中'} · 攻撃 ${def.attack + other.upgrade} · 防御 ${def.defense + other.upgrade}（差 ${delta}）</span>${relicSkills(other)}</li>`
+    }).join('')}</ul>` : ''}`, 'vault-item')
 }
 const atVault = () => !profile.run && facility?.id === 'vault' && atStation(facility)
 function showBank(mode: BankMode, message = '') {
@@ -1010,7 +1080,7 @@ function currentBank() {
 function chooseDungeon() {
   const gate = facility
   if (gate?.id !== 'star-gate' || !atStation(gate)) return
-  const carried = profile.home.carry.length
+  const carried = usedSlots(profile.home.carry)
   const available = dungeons.find(dungeon => canAccess(profile, 'dungeon', dungeon))
   const full = carried > capacity(profile.home.carry, profile.home.gear)
   modal('星門', `<fieldset class="departure-list"><legend>ダンジョン</legend>
@@ -1040,9 +1110,11 @@ function showMap() {
 }
 function showSettings() {
   const { settings } = profile
-  modal('設定', `<div class="stat-row"><span>BGM・効果音</span>${button(settings.sound ? 'オン' : 'オフ', 'sound')}</div>
+  modal('設定', `<div class="stat-row"><span>音声</span>${button(settings.sound ? 'オン' : 'オフ', 'sound')}</div>
     <label class="stat-row">BGM音量 <input type="range" min="0" max="100" value="${settings.music}" data-volume="music"></label>
     <label class="stat-row">効果音量 <input type="range" min="0" max="100" value="${settings.effects}" data-volume="effects"></label>
+    <label class="stat-row">環境音量 <input type="range" min="0" max="100" value="${settings.ambience ?? 30}" data-volume="ambience"></label>
+    <div class="stat-row"><span>演出速度</span>${button(settings.fastEffects ? '速い' : '標準', 'effects-speed')}</div>
     <div class="stat-row"><span>移動操作</span>${button(settings.pad ? 'テンキー表示' : 'タップ移動', 'toggle-pad')}</div>
     <p class="muted">攻撃は隣の敵を狙います。敵をタップして狙いを指定し、もう一度タップして解除できます。</p>
     ${profile.run || debugMode ? '' : `<div class="button-row">${Array.from({ length: slotCount }, (_, i) => button(`セーブ ${i + 1}`, `slot:${i + 1}`, i + 1 === currentSlot ? 'primary' : '', !db)).join('')}</div>`}
@@ -1417,6 +1489,15 @@ async function command(raw: string) {
     case 'settings': showSettings(); return
     case 'licenses': modal('ライセンス', `<pre class="notices">${esc(thirdParty)}</pre>`); return
     case 'item': showItem(uid); return
+    case 'item-favorite':
+      if (await commit(next => {
+        const value = (next.run?.player.inventory ?? next.home.carry).find(entry => entry.uid === uid)
+        if (!value || (next.run && unpaidPrice(next.run, uid))) return false
+        if (value.favorite) delete value.favorite
+        else value.favorite = true
+        return true
+      })) showItem(uid)
+      return
     case 'item-lock':
       if (await commit(next => {
         const value = (next.run?.player.inventory ?? next.home.carry).find(entry => entry.uid === uid)
@@ -1426,8 +1507,65 @@ async function command(raw: string) {
         return true
       })) showItem(uid)
       return
-    case 'warehouse': showWarehouse(); return
+    case 'warehouse': showWarehouse(true); return
     case 'withdraw-list': showWarehouse(false); return
+    case 'vault-back': showWarehouse(); return
+    case 'vault-page':
+      if (sheetKind === 'warehouse') { vaultPage += arg === 'prev' ? -1 : 1; updateVaultList() }
+      return
+    case 'vault-item': showVaultItem(uid); return
+    case 'vault-flag': {
+      if (!atVault() || sheetKind !== 'vault-item' || (arg !== 'favorite' && arg !== 'locked')) return
+      const id = Number(extra)
+      const ok = await commit(next => {
+        const value = [...next.home.carry, ...next.home.warehouse].find(entry => entry.uid === id)
+        if (!value || next.run || (arg === 'locked' && items[value.id].kind !== 'relic')) return false
+        if (value[arg]) delete value[arg]
+        else value[arg] = true
+        return true
+      })
+      if (ok && sheet.open) showVaultItem(id)
+      return
+    }
+    case 'vault-batch':
+      if (atVault() && sheetKind === 'warehouse') { vaultBatch = !vaultBatch; vaultSelection.clear(); updateVaultList() }
+      return
+    case 'vault-toggle': {
+      if (!atVault() || sheetKind !== 'warehouse' || !vaultBatch) return
+      const ids = arg.split(',').map(Number)
+      if (vaultSelection.has(ids[0])) ids.forEach(id => vaultSelection.delete(id))
+      else ids.forEach(id => vaultSelection.add(id))
+      updateVaultList()
+      return
+    }
+    case 'vault-batch-confirm':
+      if (atVault() && sheetKind === 'warehouse' && vaultBatch && vaultSelection.size) {
+        const operation = vaultDeposit ? '預ける' : '取り出す'
+        modal('道具をまとめて移動', `<p>${vaultSelection.size}個の道具を${operation}。</p>
+          <div class="button-row">${button('戻る', 'vault-back')}${button(operation, 'vault-batch-apply', 'primary')}</div>`, 'vault-batch-confirm')
+      }
+      return
+    case 'vault-batch-apply': {
+      if (!atVault() || sheetKind !== 'vault-batch-confirm') return
+      const ok = await commit(next => !next.run && transferItems(next.home, [...vaultSelection], vaultDeposit))
+      if (ok) vaultSelection.clear()
+      else toast('空き枠と装備中の道具を確認してください。')
+      if (sheet.open) showWarehouse()
+      return
+    }
+    case 'vault-expand': {
+      const quote = atVault() && storageQuote(profile.home)
+      if (sheetKind !== 'warehouse' || !quote) return
+      modal('倉庫を拡張', `<p>${quote.current}枠 → ${quote.next}枠</p><p>必要な星片 ${quote.cost} ／ 所持 ${profile.home.shards}</p>
+        <div class="button-row">${button('戻る', 'vault-back')}${button('拡張する', 'vault-expand-apply', 'primary', profile.home.shards < quote.cost)}</div>`, 'vault-expand')
+      return
+    }
+    case 'vault-expand-apply':
+      if (atVault() && sheetKind === 'vault-expand') {
+        await commit(next => !next.run && expandStorage(next.home))
+        if (sheet.open) showWarehouse()
+      }
+      return
     case 'bank': showBank(arg === 'withdraw' ? 'withdraw' : 'deposit'); return
     case 'bank-step': {
       const panel = currentBank()
@@ -1586,6 +1724,10 @@ async function command(raw: string) {
       closeSheet(); render()
       return
     case 'cancel-aim': aim = undefined; render(); return
+    case 'effects-speed':
+      await commit(next => { next.settings.fastEffects = !next.settings.fastEffects; return true })
+      if (sheet.open) showSettings()
+      return
     case 'sound':
     case 'toggle-pad':
       await commit(next => {
@@ -1632,9 +1774,22 @@ document.addEventListener('pointerdown', () => {
 sheet.addEventListener('input', event => {
   const panel = currentBank()
   if (panel && event.target === panel.input) updateBank(panel, profile.home)
+  if (sheetKind === 'warehouse' && event.target instanceof HTMLInputElement && event.target.dataset.vault === 'name') {
+    vaultQuery.name = event.target.value
+    vaultSelection.clear()
+    vaultPage = 0
+    updateVaultList()
+  }
 })
 document.addEventListener('change', async event => {
   const source = event.target
+  if (sheetKind === 'warehouse' && (source instanceof HTMLInputElement || source instanceof HTMLSelectElement)) {
+    const key = source.dataset.vault
+    if (source instanceof HTMLInputElement && key === 'favorites') vaultQuery.favorites = source.checked
+    else if (key === 'kind' || key === 'family' || key === 'rarity' || key === 'upgrade' || key === 'order') vaultQuery[key] = source.value
+    else if (key === 'name') return
+    if (key) { vaultSelection.clear(); vaultPage = 0; updateVaultList(); return }
+  }
   if (!(source instanceof HTMLInputElement)) return
   if (source.name === 'forge-inherit' && forgeDraft && sheetKind === 'forge' && Object.hasOwn(abilityNames, source.value)) {
     const offset = sheet.querySelector('.sheet-body')!.scrollTop
@@ -1646,7 +1801,7 @@ document.addEventListener('change', async event => {
     return
   }
   const name = source.dataset.volume
-  if (name === 'music' || name === 'effects') {
+  if (name === 'music' || name === 'effects' || name === 'ambience') {
     const value = Number(source.value)
     await commit(next => { next.settings[name] = value; return true })
   }

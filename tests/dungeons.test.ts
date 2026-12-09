@@ -63,13 +63,13 @@ test('月影の迷宮は手ぶらで始まり、帰還しても港の装備・�
 test('満杯の手荷物へ持ち帰った品は倉庫に届き、両方が満杯でも品を残す', () => {
   const profile = newProfile()
   profile.home.clearedDungeons = [blueRuins.id]
-  profile.home.carry = Array.from({ length: balance.bagCapacity }, (_, i) => item(i + 1, 'salve'))
+  profile.home.carry = Array.from({ length: balance.bagCapacity }, (_, i) => item(i + 1, 'tonic'))
   assert.ok(start(profile, 87, moonMaze))
   const first = item(++profile.run!.serial, 'salve')
   profile.run!.player.inventory.push(first)
   complete(profile)
   assert.deepEqual(profile.home.warehouse, [first])
-  profile.home.warehouse = Array.from({ length: balance.warehouseCapacity }, (_, i) => item(i + 50, 'salve'))
+  profile.home.warehouse = Array.from({ length: balance.warehouseCapacity }, (_, i) => item(i + 50, 'tonic'))
   assert.ok(start(profile, 87, moonMaze))
   const second = item(++profile.run!.serial, 'fruit')
   profile.run!.player.inventory.push(second)

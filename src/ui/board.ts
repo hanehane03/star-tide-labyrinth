@@ -21,7 +21,7 @@ const ROWS = 11
 const WIDTH = COLS * TILE
 const HEIGHT = ROWS * TILE
 
-type BoardState = { run: Run; selected?: number; route: Point[]; costume?: Costume; action?: Action['type']; combat?: CombatPlayback }
+type BoardState = { run: Run; selected?: number; route: Point[]; costume?: Costume; action?: Action['type']; combat?: CombatPlayback; speed?: number }
 type Input = (point: Point) => void
 
 class DungeonScene extends Phaser.Scene {
@@ -123,7 +123,7 @@ class DungeonScene extends Phaser.Scene {
     if (this.corridorLights) this.corridorTerrain?.glimmer(this.corridorLights, performance.now())
     const swing = this.emptySwing
     if (swing) {
-      const age = performance.now() - swing.start
+      const age = (performance.now() - swing.start) * (this.cursor?.speed ?? 1)
       if (age >= mioAttackDuration) {
         this.playerSprite?.setPosition(swing.origin.x, swing.origin.y).setTexture(swing.walk, swing.facing * 2)
         swing.graphics.destroy()
@@ -143,7 +143,7 @@ class DungeonScene extends Phaser.Scene {
 
   private draw() {
     if (!this.cursor) return
-    const { run, route, selected, action, combat, costume } = this.cursor
+    const { run, route, selected, action, combat, costume, speed = 1 } = this.cursor
     const { floor, player } = run
     this.motion?.remove()
     this.layer.removeAll(true)
@@ -278,7 +278,7 @@ class DungeonScene extends Phaser.Scene {
     if (ritual && !combat && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const ring = this.add.circle(xAt(player), yAt(player), 14).setStrokeStyle(1.5, action === 'cleanse' ? 0x9cead9 : 0xe4cbff)
       this.layer.add(ring)
-      this.tweens.add({ targets: ring, alpha: 0, scale: 1.6, duration: 220, onComplete: () => ring.destroy() })
+      this.tweens.add({ targets: ring, alpha: 0, scale: 1.6, duration: 220 / speed, onComplete: () => ring.destroy() })
     }
     const heading = directions[player.facing] ?? directions[0]
     const emptyAttack = action === 'attack' && !combat?.beats.some(({ event }) => event.melee && event.attacker?.kind === 'mio')
@@ -297,7 +297,7 @@ class DungeonScene extends Phaser.Scene {
         this.layer.add(graphics)
         this.emptySwing = { graphics, start: performance.now(), origin: { x: xAt(player), y: yAt(player) },
           direction, reduced, facing: player.facing, atlas: attacks, walk }
-      } else this.motion = this.time.delayedCall(155, () => this.playerSprite?.setTexture(walk, frame))
+      } else this.motion = this.time.delayedCall(155 / speed, () => this.playerSprite?.setTexture(walk, frame))
     }
     if (sample && !combat) {
       for (const [uid, from] of this.enemyDepartures) {
@@ -307,7 +307,7 @@ class DungeonScene extends Phaser.Scene {
         const end = { x: sprite.x, y: sprite.y }
         sprite.setFrame(idle + 1)
         if (!matchMedia('(prefers-reduced-motion: reduce)').matches) sprite.setPosition(xAt(from), yAt(from))
-        this.tweens.add({ targets: sprite, ...end, duration: 105,
+        this.tweens.add({ targets: sprite, ...end, duration: 105 / speed,
           onComplete: () => { if (sprite.active) sprite.setFrame(idle) } })
       }
     }
@@ -315,7 +315,7 @@ class DungeonScene extends Phaser.Scene {
     if (sample && action === 'pick' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const ring = this.add.ellipse(xAt(player), yAt(player) + 10, 20, 7).setStrokeStyle(1, 0xebd297, 0.78)
       this.layer.add(ring)
-      this.tweens.add({ targets: ring, alpha: 0, scale: 1.35, duration: 180, onComplete: () => ring.destroy() })
+      this.tweens.add({ targets: ring, alpha: 0, scale: 1.35, duration: 180 / speed, onComplete: () => ring.destroy() })
     }
   }
 }

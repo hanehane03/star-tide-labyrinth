@@ -60,7 +60,7 @@ export class CombatScene {
   }
 
   draw(now: number) {
-    const elapsed = now - this.playback.start
+    const elapsed = (now - this.playback.start) * this.playback.speed
     this.effects.clear()
     this.drawTraps(elapsed)
     for (const { sprite, origin, opacity, frame, texture, flipX, from } of this.actors.values()) {
@@ -76,7 +76,7 @@ export class CombatScene {
       this.drawSwing(mio.sprite, this.locate(at), direction, elapsed, facing)
     }
     this.playback.beats.forEach(({ event, delay }, index) => {
-      const age = elapsed - delay
+      const age = elapsed - delay * this.playback.speed
       const hitAge = age - impactTime
       const caption = this.labels[index]
       const targetVisible = this.visible(event.target.at)

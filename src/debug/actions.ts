@@ -1,4 +1,4 @@
-import { abilityNames, balance, dungeonDepthLimit, dungeons, enemies, forgeRecipes, forgeRules, items, statusNames, traps, type Ability, type Dungeon, type Status } from '../content/content.ts'
+import { abilityNames, dungeonDepthLimit, dungeons, enemies, forgeRecipes, forgeRules, items, statusNames, traps, type Ability, type Dungeon, type Status } from '../content/content.ts'
 import type { Item, Point, Profile, Run } from '../core/model.ts'
 import { capacity, enterFloor, start } from '../core/profile.ts'
 import { item, spawnEnemy, vacant } from '../world/generate.ts'
@@ -14,6 +14,8 @@ import { catalogueFusion, catalogueItem, codex } from '../core/codex.ts'
 import { achievements, journal, journalRules, noteJourney, recordAchievements } from '../core/adventure.ts'
 import { trainingRules, type TrainingStat } from '../core/training.ts'
 import { shallowAt, shallowWater } from '../world/flood.ts'
+import { storageCapacity, storageQuote, usedSlots } from '../core/storage.ts'
+import { floorStay } from '../content/floor-stay.ts'
 
 export const debugDungeons: readonly Dungeon[] = [
   ...dungeons,
@@ -35,6 +37,8 @@ export type DebugAction =
   | { type: 'achievement-unlock'; id: string }
   | { type: 'wardrobe-kit' }
   | { type: 'training-kit' }
+  | { type: 'storage-kit' }
+  | { type: 'stay-warning' }
   | { type: 'training-rank'; stat: TrainingStat; rank: number }
   | { type: 'relic'; uid: number; upgrade: number; socketBonus: number; inherited: Ability[];
       erosion?: 'clean' | 'hidden' | 'shown'; identity?: 'known' | 'unknown' }
@@ -84,11 +88,12 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
     case 'give': {
       if (!Object.hasOwn(items, action.id) || !within(action.amount, 1, debugLimit.amount)) return '道具と個数を確認してください。'
       const target = action.where === 'warehouse' ? profile.home.warehouse : held
-      const limit = action.where === 'warehouse' ? balance.warehouseCapacity : capacity(held, player?.gear ?? profile.home.gear)
-      if (target.length + action.amount > limit) return '空き枠が足りません。入手先か個数を変えてください。'
+      const limit = action.where === 'warehouse' ? storageCapacity(profile.home) : capacity(held, player?.gear ?? profile.home.gear)
       let serial = run?.serial ?? Math.max(0, ...debugItems(profile).map(value => value.uid))
       if (!within(serial + action.amount, 1, Number.MAX_SAFE_INTEGER)) return '個体番号の上限に達しています。'
-      for (let i = 0; i < action.amount; i++) target.push(item(++serial, action.id))
+      const incoming = Array.from({ length: action.amount }, () => item(++serial, action.id))
+      if (usedSlots([...target, ...incoming]) > limit) return '空き枠が足りません。入手先か個数を変えてください。'
+      target.push(...incoming)
       if (run) run.serial = serial
       return
     }
@@ -102,13 +107,22 @@ export function applyDebug(profile: Profile, action: DebugAction): string | unde
       const needs = crafting && run ? [...recipe, forgeRules.crucible] : recipe
       const wanted = needs.filter(id => !held.some(entry => entry.id === id && !entry.unidentified &&
         (!crafting || (!entry.locked && !bound(gear, entry)))))
-      if (held.length + wanted.length > capacity(held, gear)) return '手荷物の空きを作ってください。'
+      if (usedSlots([...held, ...wanted.map(id => item(0, id))]) > capacity(held, gear)) return '手荷物の空きを作ってください。'
       const serial = run?.serial ?? Math.max(0, ...debugItems(profile).map(value => value.uid))
       if (!within(serial + wanted.length, 0, Number.MAX_SAFE_INTEGER)) return '個体番号の上限に達しています。'
       for (const id of wanted) applyDebug(profile, { type: 'give', id, amount: 1, where: 'carry' })
       if (crafting && !run) profile.home.shards = Math.max(profile.home.shards, forgeRules.specialCost)
       return
     }
+    case 'storage-kit': {
+      if (run) return '港で倉庫の試遊を準備してください。'
+      profile.home.shards = Math.max(profile.home.shards, storageQuote(profile.home)?.cost ?? 0)
+      return
+    }
+    case 'stay-warning':
+      if (!run) return needsRun
+      run.floorTurn = floorStay.warning - 1
+      return
     case 'harbor-shop-kit': {
       if (run) return '港に戻ってから道具屋の試遊を準備してください。'
       const error = applyDebug(profile, { type: 'give', id: 'salve', amount: 1, where: 'carry' })

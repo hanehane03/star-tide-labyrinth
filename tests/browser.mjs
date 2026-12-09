@@ -2101,6 +2101,66 @@ try {
     await context.close()
     console.log('公開版 v0.1.0 による探索中セーブを現行版で継続')
   }
+  {
+    const { page, context } = await open(320, 568)
+    const fixture = newProfile()
+    fixture.home.shards = 20
+    fixture.home.warehouse = [item(20, 'mirror', 1), item(21, 'mirror', 4)]
+    await replaceSave(page, { revision: 1, current: fixture, backup: fixture })
+    await enterHarbor(page)
+    const vault = await enterFacility(page, '遺物倉庫')
+    const { station } = rooms.vault
+    await tapField(page, station.x, station.y)
+    await atFieldCell(page, station.x, station.y)
+    await vault.getByRole('button', { name: '預ける', exact: true }).tap()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: '拡張', exact: true }).tap()
+    await dialog.getByText('200枠 → 300枠', { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: '拡張する', exact: true }).tap()
+    await dialog.getByText('保管 2 / 300 枠').waitFor()
+    assert.equal((await read(page)).current.home.shards, 8)
+    await dialog.getByRole('searchbox', { name: '名前で検索' }).fill('小星薬')
+    await dialog.getByRole('button', { name: '一括選択', exact: true }).tap()
+    await dialog.getByRole('button', { name: /小星薬.*選択/ }).tap()
+    await dialog.getByRole('button', { name: 'まとめて預ける', exact: true }).tap()
+    await dialog.getByRole('button', { name: '預ける', exact: true }).tap()
+    await dialog.getByText('保管 3 / 300 枠').waitFor()
+    await dialog.getByRole('button', { name: '取り出す', exact: true }).tap()
+    await dialog.getByRole('searchbox', { name: '名前で検索' }).fill('白波鏡')
+    await dialog.locator('.vault-line').filter({ hasText: '＋4' }).getByRole('button', { name: '詳細' }).tap()
+    await dialog.getByText('同じ遺物と比較').waitFor()
+    await dialog.getByRole('button', { name: 'お気に入り登録', exact: true }).tap()
+    await dialog.getByRole('button', { name: '保護する', exact: true }).tap()
+    await dialog.getByRole('button', { name: '保護解除', exact: true }).waitFor()
+    await dialog.getByRole('button', { name: '倉庫一覧へ', exact: true }).tap()
+    await dialog.getByText('絞り込み・並べ替え').tap()
+    await dialog.getByLabel('系統', { exact: true }).selectOption('潮')
+    await dialog.getByLabel('希少性', { exact: true }).selectOption('2')
+    await dialog.getByLabel('お気に入り', { exact: true }).check()
+    assert.equal(await dialog.locator('.vault-line').count(), 1)
+    await page.screenshot({ path: '.qa/v091-vault-320.png' })
+    const saved = (await read(page)).current
+    assert.equal(saved.home.storageRank, 1)
+    assert.ok(saved.home.warehouse.find(value => value.uid === 21)?.favorite && saved.home.warehouse.find(value => value.uid === 21)?.locked)
+    assert.deepEqual(saved.home.warehouse.filter(value => value.id === 'salve').map(value => value.uid), [1, 2])
+    await dialog.getByRole('button', { name: '×', exact: true }).tap()
+    await leaveFacility(page, 'vault')
+    await page.getByRole('button', { name: '設定', exact: true }).tap()
+    await dialog.getByRole('button', { name: '標準', exact: true }).tap()
+    await dialog.getByRole('button', { name: '速い', exact: true }).waitFor()
+    const ambience = dialog.getByLabel('環境音量')
+    await ambience.evaluate(input => { input.value = '42'; input.dispatchEvent(new Event('change', { bubbles: true })) })
+    await page.waitForFunction(async () => {
+      const db = await new Promise(resolve => { const request = indexedDB.open('star-tide-labyrinth', 1); request.onsuccess = () => resolve(request.result) })
+      return new Promise(resolve => {
+        const get = db.transaction('slots').objectStore('slots').get(1)
+        get.onsuccess = () => { db.close(); resolve(get.result.current.settings.ambience === 42) }
+      })
+    })
+    assert.equal((await read(page)).current.settings.fastEffects, true)
+    await context.close()
+    console.log('320×568 倉庫拡張・一括移動・スタック・検索・系統／希少性絞り込み・比較・保護・環境音と演出速度の保存')
+  }
   if (process.env.LABYRINTH_TEST_RELEASE) {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]
     assert.ok(entry)

@@ -10,7 +10,7 @@ export interface Point { x: number; y: number }
 export interface Room extends Point { w: number; h: number }
 export interface Item {
   uid: number; id: string; upgrade: number; charges: number
-  inherited?: Ability[]; socketBonus?: number; locked?: boolean
+  inherited?: Ability[]; socketBonus?: number; locked?: boolean; favorite?: true
   unidentified?: true; eroded?: true; erosionKnown?: true
   catalogued?: string
 }
@@ -72,10 +72,11 @@ export interface Home {
   journal?: Journal
   costume?: Costume
   training?: TrainingRanks
+  storageRank?: number
 }
 export interface Profile {
   version: 1; counter: number; home: Home; run?: Run
-  settings: { sound: boolean; pad: boolean; music: number; effects: number }
+  settings: { sound: boolean; pad: boolean; music: number; effects: number; ambience?: number; fastEffects?: boolean }
   debug?: { invincible: boolean; unlocked: string[] }
 }
 export type ForgeRequest =

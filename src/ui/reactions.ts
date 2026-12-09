@@ -3,6 +3,7 @@ import type { Action, Item, Profile, Run, TrapEvent } from '../core/model.ts'
 import { isUnknown, relicName } from '../core/relic-state.ts'
 import { activeResonances } from '../core/resonance.ts'
 import type { CombatEvent } from '../core/combat.ts'
+import { floorStayWarning } from '../content/floor-stay.ts'
 
 const lines = {
   level: 'もう少し、遠くまで行けそう。',
@@ -18,6 +19,7 @@ const lines = {
   boss: 'やった……奥へ進める！',
   clear: 'この迷宮、踏破できた！',
   return: 'ふう、港に帰ってこられた。',
+  stay: 'そろそろ、この階を離れたほうがよさそう。',
 } as const
 
 type Kind = keyof typeof lines
@@ -25,12 +27,12 @@ export interface MioReaction { kind: Kind; label: string; line: string; face: nu
 
 const faces: Record<Kind, number> = {
   level: 1, pickup: 1, rare: 2, activated: 3, missed: 5, blocked: 5,
-  status: 4, recovered: 5, resonance: 2, fusion: 2, boss: 7, clear: 1, return: 5,
+  status: 4, recovered: 5, resonance: 2, fusion: 2, boss: 7, clear: 1, return: 5, stay: 4,
 }
 
 export const reactionPriority: Record<Kind, number> = {
   clear: 6, return: 6, boss: 5, activated: 4, missed: 4, blocked: 4,
-  fusion: 3, resonance: 3, rare: 3, level: 2, status: 2, recovered: 2, pickup: 1,
+  fusion: 3, resonance: 3, rare: 3, level: 2, status: 2, recovered: 2, pickup: 1, stay: 4,
 }
 
 export function combatDetail(events: readonly CombatEvent[]) {
@@ -71,6 +73,8 @@ export function explorationReactions(before: Profile, after: Profile, action?: A
   const activated = activeResonances(after).filter(entry => !previous.has(entry.id))
   if (activated.length) add('resonance', `共鳴 · ${activated.map(entry => entry.name).join('・')}`)
   if (!action || !old || !run) return result
+  const warning = old.depth === run.depth && old.floorTurn !== run.floorTurn && floorStayWarning(run.floorTurn)
+  if (warning) add('stay', '長時間滞在', lines.stay, warning)
   const trap = trapEvents.find(event => event.player)
   if (trap) {
     const outcome = { activated: '発動', missed: '不発', blocked: '無効化' }[trap.outcome]

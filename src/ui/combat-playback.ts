@@ -8,12 +8,13 @@ const beatLength = impactTime + captionTime
 export interface CombatPlayback {
   start: number
   end: number
+  speed: number
   beats: { event: CombatEvent; delay: number }[]
   traps: TrapEvent[]
 }
 
-export function combatPlayback(events: CombatEvent[], traps: TrapEvent[], start: number): CombatPlayback {
+export function combatPlayback(events: CombatEvent[], traps: TrapEvent[], start: number, speed = 1): CombatPlayback {
   const spacing = Math.min(88, 200 / Math.max(1, events.length - 1))
-  const beats = events.map((event, i) => ({ event, delay: Math.round(i * spacing) }))
-  return { start, end: start + (beats.at(-1)?.delay ?? 0) + beatLength, beats, traps }
+  const beats = events.map((event, i) => ({ event, delay: Math.round(i * spacing) / speed }))
+  return { start, end: start + (beats.at(-1)?.delay ?? 0) + beatLength / speed, speed, beats, traps }
 }

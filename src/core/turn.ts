@@ -18,6 +18,8 @@ import { trainingBonus } from './training.ts'
 import { bosses, bossMoves } from '../content/bosses.ts'
 import { inBossDanger, sealClosed } from './boss.ts'
 import { dryShallows, shallowAt } from '../world/flood.ts'
+import { storageCapacity, usedSlots } from './storage.ts'
+import { floorStayWarning } from '../content/floor-stay.ts'
 
 interface TurnEffects {
   home: Home; tuning: FloorBalance; combat: CombatEvent[]; traps: TrapEvent[]; number: number
@@ -78,10 +80,13 @@ function finish(profile: Profile, run: Run, outcome: Outcome, chosen?: number[])
       if (kept.some(entry => entry.uid === uid)) home.gear[slot] = uid
     }
   } else {
-    const free = Math.max(0, capacity(home.carry, home.gear) - home.carry.length)
-    const toWarehouse = Math.max(0, Math.min(kept.length - free, balance.warehouseCapacity - home.warehouse.length))
-    home.carry.push(...kept.slice(0, free), ...kept.slice(free + toWarehouse))
-    home.warehouse.push(...kept.slice(free, free + toWarehouse))
+    const overflow: Item[] = []
+    for (const value of kept) {
+      if (usedSlots([...home.carry, value]) <= capacity(home.carry, home.gear)) home.carry.push(value)
+      else if (usedSlots([...home.warehouse, value]) <= storageCapacity(home)) home.warehouse.push(value)
+      else overflow.push(value)
+    }
+    home.carry.push(...overflow)
   }
   home.gold += gold
   home.shards += shards
@@ -406,7 +411,7 @@ function canRemove(run: Run, uid: number, replacement?: Item) {
   if (replacement) inventory.push(replacement)
   const gear = { ...run.player.gear }
   removeGear({ gear }, uid)
-  return inventory.length <= capacity(inventory, gear)
+  return usedSlots(inventory) <= capacity(inventory, gear)
 }
 
 function takeAway(run: Run, uid: number) {
@@ -545,8 +550,9 @@ function playerAct(profile: Profile, run: Run, action: Action, turn: TurnEffects
   const gold = floor.ground.filter(value => same(value, p) && value.gold)
   if (action.type === 'pick') {
     if (!onGround && !gold.length) return false
-    if (onGround && p.inventory.length >= capacity(p.inventory, p.gear) && !gold.length) return false
-    if (onGround && p.inventory.length < capacity(p.inventory, p.gear)) {
+    const fits = onGround && usedSlots([...p.inventory, onGround.item!]) <= capacity(p.inventory, p.gear)
+    if (!fits && !gold.length) return false
+    if (onGround && fits) {
       p.inventory.push(onGround.item!)
       floor.ground = floor.ground.filter(value => value !== onGround)
       say(run, relicName(run, onGround.item!) + 'を拾った。')
@@ -955,6 +961,8 @@ export function applyAction(profile: Profile, action: Action, combat: CombatEven
     finish(profile, run, 'death')
     return true
   }
+  const stayWarning = floorStayWarning(run.floorTurn)
+  if (stayWarning) say(run, stayWarning)
   if (p.guard > 0) p.guard--
   if (!run.floor.boss && spawn.respawnEvery > 0 && run.floorTurn % spawn.respawnEvery === 0) {
     const foes = enemyPool(run, spawn.weights)

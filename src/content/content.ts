@@ -2,6 +2,7 @@ import type { SpecialFloorId } from './special-floors.ts'
 import type { BossId } from './bosses.ts'
 import { drownedSanctum, undertowSigil } from './sanctum.ts'
 import { endlessCorridor, lunarAltar, primordialSpire, silentSanctum, voidAbyss } from './endgame.ts'
+import { storageRules } from './storage.ts'
 
 export type Status = 'poison' | 'sleep' | 'confuse' | 'slow' | 'haste' | 'regen'
 export const statusNames: Record<Status, string> = {
@@ -239,6 +240,6 @@ export const finalFloor = (dungeon: Dungeon, depth: number) => !dungeon.endless 
 export const balance = {
   baseHP: 32, baseAttack: 6, baseDefense: 1, attackGrowth: 1, defenseGrowth: 1,
   initialStars: 100, accuracy: 95, critical: 7,
-  bagCapacity: 20, warehouseCapacity: 200, returnMin: 5, returnMax: 10,
+  bagCapacity: 20, warehouseCapacity: storageRules.initial, returnMin: 5, returnMax: 10,
   starter: ['salve', 'salve', 'fruit', 'home', 'bolt'],
 } as const

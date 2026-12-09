@@ -280,6 +280,18 @@ footer span:last-child { text-align: right; }
 .item-row .rarity-2 { color: #bddffc; }
 .item-row .rarity-3 { color: #d7bafb; }
 .item-row :is(.rarity-4, .rarity-5) { color: #f4d392; }
+.favorite-mark { color: #f4d392; }
+.vault-search, .vault-grid label { display: grid; gap: 3px; font-size: .75rem; }
+.vault-search input, .vault-grid select { min-width: 0; min-height: 44px; width: 100%; font: inherit; color: inherit; background: #202540; border: 1px solid #62577f; border-radius: 6px; padding: 6px; }
+.vault-filters { margin: 6px 0; }
+.vault-filters summary { min-height: 44px; display: list-item; padding: 11px 3px; cursor: pointer; }
+.vault-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.vault-grid .vault-favorites { display: flex; align-items: center; gap: 7px; min-height: 44px; }
+.vault-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
+.vault-selected > button:first-child { border-color: var(--teal); background: #243850; }
+.vault-compare { list-style: none; margin: 0; padding: 0; }
+.vault-compare li { border-bottom: 1px solid #4c4268; padding-block: 7px; }
+.vault-compare li > span { display: block; margin-block: 4px; }
 [data-reaction] { pointer-events: none; }
 .harbor > [data-reaction]:empty, .facility-room > [data-reaction]:empty { display: none; }
 .sheet-body > [data-reaction][data-key] { min-height: 40px; }

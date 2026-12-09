@@ -6,6 +6,7 @@ import { harborPurchase, harborSale, shopSale } from '../src/core/shop.ts'
 import { applyDebug } from '../src/debug/actions.ts'
 import { debugProfile, decode } from '../src/save/store.ts'
 import { item } from '../src/world/generate.ts'
+import { usedSlots } from '../src/core/storage.ts'
 
 test('購入時の星貨と固有IDを確定し、資金不足・満杯・未知の商品では変化しない', () => {
   const { home } = newProfile()
@@ -19,10 +20,12 @@ test('購入時の星貨と固有IDを確定し、資金不足・満杯・未知
   assert.equal(home.carry.at(-1)?.uid, 100)
   assert.equal(home.gold, 5)
   home.gold = 100
-  while (home.carry.length < balance.bagCapacity) home.carry.push(item(101 + home.carry.length, 'fruit'))
+  while (usedSlots(home.carry) < balance.bagCapacity) home.carry.push(item(101 + home.carry.length, 'tonic'))
   const full = structuredClone(home)
-  assert.ok(harborPurchase(home, 'salve'))
+  assert.ok(harborPurchase(home, 'antidote'))
   assert.deepEqual(home, full)
+  assert.equal(harborPurchase(home, 'salve'), undefined)
+  assert.equal(usedSlots(home.carry), balance.bagCapacity)
 })
 
 test('保護・侵蝕・容量を検査し、装備した通常遺物は外してから星貨に換える', () => {
@@ -34,7 +37,7 @@ test('保護・侵蝕・容量を検査し、装備した通常遺物は外し�
   const bag = item(78, 'satchel')
   home.carry.push(protectedItem, erodedItem, regular, bag)
   home.gear = { attack: regular.uid, defense: erodedItem.uid, bag: bag.uid }
-  while (home.carry.length < balance.bagCapacity + 2) home.carry.push(item(100 + home.carry.length, 'fruit'))
+  while (usedSlots(home.carry) < balance.bagCapacity + 2) home.carry.push(item(100 + home.carry.length, 'tonic'))
   const before = structuredClone(home)
   for (const id of [protectedItem.uid, erodedItem.uid, bag.uid]) assert.ok(harborSale(home, id))
   assert.deepEqual(home, before)
