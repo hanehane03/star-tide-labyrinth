@@ -60,7 +60,8 @@ export type DungeonBalance = {
 }
 
 export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> = {
-  'blue-ruins': { all: { enemies: { initial: 7 }, shards: { clear: 9, first: 6 } } },
+  'blue-ruins': { all: { enemies: { initial: 7 }, shards: { clear: 9, first: 6 },
+    drops: { normalByEnemy: { 'caged-current': 12 }, scavengingByEnemy: { 'caged-current': 24 } } } },
   'moon-maze': { all: { loot: { fixedSupplies: ['fruit', 'salve'] }, shards: { clear: 12, first: 8 } } },
   'astral-sanctum': { all: { shards: { clear: 2, first: 3 } } },
   'drowned-sanctum': {
@@ -88,7 +89,9 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
     floors: [
       { from: 25, through: 49, values: { enemies: { weights: { 'tide-healer': 15, 'needle-fish': 18, bat: 8 } } } },
       { from: 50, through: 99, values: { enemies: { respawnEvery: 32, weights: { armor: 25, tick: 21, 'tide-healer': 17 } },
-        loot: { rarityWeights: { 2: 2, 3: 2 }, itemWeights: { 'forge-crucible': 5 } } } },
+        loot: { supportDraws: 2, rarityWeights: { 2: 2, 3: 2 }, itemWeights: { salve: 18, 'forge-crucible': 8 } } } },
+      { from: 69, through: 99, values: {
+        drops: { normalByEnemy: { 'winding-key': 8 }, scavengingByEnemy: { 'winding-key': 16 } } } },
     ],
   },
   'void-abyss': {
@@ -102,7 +105,9 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
     floors: [
       { from: 20, through: 49, values: { enemies: { weights: { spore: 22, ink: 21, thief: 18 } } } },
       { from: 50, through: 99, values: { enemies: { respawnEvery: 36, weights: { mimic: 10, ink: 25, 'needle-fish': 18 } },
-        loot: { rarityWeights: { 3: 2, 4: 2 }, itemWeights: { 'forge-slot': 2 } } } },
+        loot: { rarityWeights: { 3: 1, 4: 1 }, itemWeights: { 'forge-slot': 2, 'forge-crucible': 4 } } } },
+      { from: 82, through: 99, values: {
+        drops: { normalByEnemy: { 'echo-cinder': 7 }, scavengingByEnemy: { 'echo-cinder': 14 } } } },
     ],
   },
   'endless-corridor': {
@@ -114,6 +119,8 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
         enemies: { initial: 12, depthStep: 0, respawnEvery: 32, weights: { armor: 20, ink: 20, 'tide-healer': 14, 'needle-fish': 16 } },
         traps: { initial: 8, depthStep: 0 },
         loot: { supportDraws: 2, rarityWeights: { 2: 2, 3: 2 }, itemWeights: { salve: 22, tonic: 14 } } } },
+      { from: 95, through: Number.MAX_SAFE_INTEGER, values: {
+        drops: { normalByEnemy: { 'prism-imp': 6 }, scavengingByEnemy: { 'prism-imp': 12 } } } },
     ],
   },
   'silent-sanctum': {
@@ -122,7 +129,9 @@ export const dungeonBalances: Readonly<Partial<Record<string, DungeonBalance>>> 
       recovery: { hpEvery: 0 }, shards: { clear: 10, first: 6 } },
   },
   'lunar-altar': { all: { enemies: { initial: 5, weights: { 'glint-guard': 22, wisp: 17 } },
-    loot: { itemWeights: { salve: 20, bolt: 13 } }, shards: { clear: 11, first: 7 } } },
+    loot: { itemWeights: { salve: 24, bolt: 13, fruit: 22 } },
+    drops: { normalByEnemy: { 'lantern-toad': 9 }, scavengingByEnemy: { 'lantern-toad': 18 } },
+    shards: { clear: 11, first: 7 } } },
 }
 
 function merge(base: FloorBalance, values?: FloorBalanceOverrides): FloorBalance {

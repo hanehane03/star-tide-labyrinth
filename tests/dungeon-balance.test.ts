@@ -88,3 +88,17 @@ test('小部屋への密集を防ぎ、売り場がある階でも回復か星�
   const normal = generateFloor({ ...generation })
   assert.equal(treasure.chests.length, normal.chests.length + 2)
 })
+
+test('正式版候補では深層の補給枠を増やしても総抽選数を増やさず、幻の固有ドロップを制限する', () => {
+  const before = resolveFloorBalance({ id: 'primordial-spire' }, 49)
+  const deep = resolveFloorBalance({ id: 'primordial-spire' }, 50)
+  assert.equal(deep.loot.draws, before.loot.draws)
+  assert.equal(deep.loot.guaranteedRelics, before.loot.guaranteedRelics)
+  assert.equal(deep.loot.supportDraws, before.loot.supportDraws + 1)
+  const late = resolveFloorBalance({ id: 'primordial-spire' }, 69)
+  assert.equal(late.drops.normalByEnemy['winding-key'], 8)
+  assert.equal(late.drops.scavengingByEnemy['winding-key'], 16)
+  const infinite = resolveFloorBalance({ id: 'endless-corridor' }, 5000)
+  assert.equal(infinite.drops.normalByEnemy['prism-imp'], 6)
+  assert.deepEqual(infinite.shards, { clear: 0, first: 0 })
+})

@@ -21,17 +21,19 @@ const asRange = values => values.reduce((range, value) => [Math.min(range[0], va
 const ratio = (amount, total) => Math.round(1000 * amount / total) / 10
 const healing = new Set(['heal', 'dawn-heal'])
 const energy = new Set(['food', 'feast'])
+const seeds = [3, 17, 19, 23, 29, 71, 109, 197]
 const floorsByDungeon = dungeons.map(dungeon => {
   const samples = dungeon.endless ? [...Array.from({ length: 120 }, (_, i) => i + 1), 250, 500, 1000, 5000]
     : Array.from({ length: dungeon.floors }, (_, i) => i + 1)
   const counts = { floors: 0, items: 0, relics: 0, rare: 0, food: 0, hp: 0, deepHp: 0, deepFloors: 0, enemies: 0, traps: 0,
-    gold: 0, special: 0, shops: 0, regularFloors: 0, regularItems: 0, specialItems: 0, mostItems: 0, maxEnemyAttack: 0 }
+    gold: 0, special: 0, shops: 0, regularFloors: 0, regularItems: 0, specialItems: 0, mostItems: 0, maxEnemyAttack: 0,
+    forging: 0, rarities: Array(6).fill(0), breeds: new Set() }
   for (const depth of samples) {
     const tuning = resolveFloorBalance(dungeon, depth)
     for (const rate of [tuning.drops.normal, tuning.drops.scavenging, tuning.gold.enemyChance, tuning.special.chance]) {
       assert.ok(rate >= 0 && rate <= 100)
     }
-    for (const seed of [3, 17, 71, 109]) {
+    for (const seed of seeds) {
       const floor = generateFloor({ dungeon, depth, rng: seed, serial: 0, identification: startingIdentification(dungeon, seed) })
       const key = `${dungeon.id} F${depth} seed ${seed}`
       assert.ok(route(floor, floor.start, floor.exit, () => true).length, key)
@@ -44,6 +46,8 @@ const floorsByDungeon = dungeons.map(dungeon => {
         (effect.type === 'mix' ? effect.effects : [effect]).map(part => part.type))
       counts.floors++
       counts.items += loot.length
+      for (const def of loot) if (def.kind === 'relic') counts.rarities[def.rarity]++
+      if (loot.some(def => def.id === forgeRules.crucible)) counts.forging++
       counts.relics += loot.filter(def => def.kind === 'relic').length
       counts.rare += loot.filter(def => def.kind === 'relic' && def.rarity >= 3).length
       const hasHp = Number(recovery.some(kind => healing.has(kind)))
@@ -54,6 +58,7 @@ const floorsByDungeon = dungeons.map(dungeon => {
       }
       counts.food += Number(recovery.some(kind => energy.has(kind)))
       counts.enemies += floor.enemies.length
+      for (const enemy of floor.enemies) counts.breeds.add(enemy.id)
       counts.maxEnemyAttack = Math.max(counts.maxEnemyAttack, ...floor.enemies.map(enemy => enemies[enemy.id].attack))
       counts.traps += floor.traps.length
       counts.gold += floor.ground.reduce((sum, entry) => sum + (entry.gold ?? 0), 0)
@@ -73,6 +78,8 @@ const floorsByDungeon = dungeons.map(dungeon => {
     specialItems: counts.special ? counts.specialItems / counts.special : undefined, mostItems: counts.mostItems,
     enemies: counts.enemies / counts.floors, traps: counts.traps / counts.floors, gold: counts.gold / counts.floors,
     maxEnemyAttack: counts.maxEnemyAttack,
+    enemiesSeen: counts.breeds.size, forgeSupply: ratio(counts.forging, counts.floors),
+    rarities: counts.rarities.map(count => counts.relics ? ratio(count, counts.relics) : 0),
     rareAmongRelics: counts.relics ? ratio(counts.rare, counts.relics) : 0,
     recoveryHp: ratio(counts.hp, counts.floors), recoveryStars: ratio(counts.food, counts.floors),
     deepRecoveryHp: counts.deepFloors ? ratio(counts.deepHp, counts.deepFloors) : undefined,
@@ -85,6 +92,14 @@ const drops = {
   equipped: asRange(maxProfiles.flatMap(tuning => Object.values(enemies).map(def => enemyDropChance(def, tuning, true)))),
 }
 const trapActivation = asRange(maxProfiles.flatMap(tuning => Object.values(traps).map(def => trapActivationChance(def, tuning))))
+const targetDrops = ['caged-current', 'winding-key', 'echo-cinder', 'prism-imp', 'lantern-toad'].map(id => {
+  const def = enemies[id]
+  const dungeon = dungeons.find(value => value.id === def.onlyIn)
+  assert.ok(dungeon)
+  const tuning = resolveFloorBalance(dungeon, def.min)
+  return { enemy: id, dungeon: dungeon.id, start: def.min, relic: def.drop,
+    ordinary: enemyDropChance(def, tuning, false), scavenging: enemyDropChance(def, tuning, true) }
+})
 const spending = newProfile()
 const forgeCosts = [0, 25, 50, 75, 98].map((strength, i) => {
   const value = item(50 + i, 'flint', strength)
@@ -140,7 +155,7 @@ console.log(JSON.stringify({
     bags: Object.values(items).filter(def => def.kind === 'bag').length, traps: Object.keys(traps).length, resonances: resonances.length,
     recipes: forgeRecipes.length, specialFloors: Object.keys(specialFloors).length, bosses: Object.keys(bosses).length,
     achievements: achievements.length, bgm: Object.keys(tracks).length },
-  generated: floorsByDungeon.reduce((total, row) => total + row.floors, 0), floorsByDungeon, drops, trapActivation,
+  seeds, generated: floorsByDungeon.reduce((total, row) => total + row.floors, 0), floorsByDungeon, drops, trapActivation, targetDrops,
   forge: { normal: forgeRules.normalCost, special: forgeRules.specialCost, enhancements: forgeCosts },
   xp: [1, 10, 50].map(level => [level, experienceRequired(level, progression)]),
   endurance: { start: 101, end: 201, turns: profile.run.turn, saves, duration,

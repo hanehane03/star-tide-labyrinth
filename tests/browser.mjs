@@ -2487,7 +2487,7 @@ try {
     const entry = readFileSync('dist-release/index.html', 'utf8').match(/src="\.\/(assets\/[^"]+\.js)"/)?.[1]
     assert.ok(entry)
     const code = readFileSync(`dist-release/${entry}`, 'utf8')
-    assert.equal(/data-debug-action|debug-badge|debug-copy-confirm|star-tide-labyrinth-debug|\.invincible|trial-unidentified|trial-partial/.exec(code)?.[0],
+    assert.equal(/data-debug-action|debug-badge|debug-copy-confirm|star-tide-labyrinth-debug|\.invincible|trial-unidentified|trial-partial|test-collapse/.exec(code)?.[0],
       undefined, '正式版にデバッグ用コードが含まれる')
     const release = await preview({ configFile: false, build: { outDir: 'dist-release' },
       preview: { host: '127.0.0.1', port: port + 1, strictPort: true } })
