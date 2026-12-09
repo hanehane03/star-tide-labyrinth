@@ -65,6 +65,15 @@ def corridor_sheets():
     sheet("corridor-enemies", frames, 5)
 
 
+def dungeon_terrain_sheets():
+    for region in ("tide", "depth", "far"):
+        frames = [tile.resize((32, 32), Image.Resampling.NEAREST)
+                  for tile in split(load(f"terrain-{region}"), 5, 3)]
+        sheet(f"terrain-{region}", frames, 5)
+    beacons = [sprite(tile, 22, 29, 150) for tile in split(load("terrain-beacons"), 3, 3)]
+    sheet("terrain-beacons", beacons, 3)
+
+
 def walk_sheet(costume, original):
     frames = [sprite(tile, 30, 31) for tile in split(load(original), 4, 4)]
     # The original SE idle and step are both drawn facing screen-left. Keep SW intact.
@@ -159,3 +168,4 @@ for room in sorted((ORIGINALS / "rooms").glob("*.png")):
         interior.save(room_assets / f"{room.stem}.webp", quality=87, method=6)
 
 corridor_sheets()
+dungeon_terrain_sheets()

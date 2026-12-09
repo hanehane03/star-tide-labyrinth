@@ -5,7 +5,7 @@ import type { Point } from '../core/model.ts'
 import { captionTime, impactTime, type CombatPlayback } from './combat-playback.ts'
 import { attackFrame, mioAttackDuration, strikeDirection, strikeFacing } from './attack-motion.ts'
 import { drawSlash, swingDuration } from './slash.ts'
-import { corridorEnemyFrame } from './corridor-art.ts'
+import { corridorEnemyFrame } from './dungeon-art.ts'
 
 type Sprite = Phaser.GameObjects.Image
 type FighterKey = number | 'mio'

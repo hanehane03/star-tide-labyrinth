@@ -15,14 +15,9 @@ import sanctumArt from '../assets/sanctum.webp?url'
 import depthsArt from '../assets/depths.webp?url'
 import craftArt from '../assets/craft.webp?url'
 import trapArt from '../assets/deep-traps.webp?url'
-import spireArt from '../assets/spire-tiles.webp?url'
-import abyssArt from '../assets/abyss-tiles.webp?url'
-import endlessArt from '../assets/endless-tiles.webp?url'
-import silentArt from '../assets/silent-tiles.webp?url'
 import trialLoot from '../assets/trial-loot.webp?url'
 import lunarArt from '../assets/lunar.webp?url'
 import special from '../assets/special.webp?url'
-import dungeonTiles from '../assets/dungeon-tiles.webp?url'
 import loot from '../assets/loot.webp?url'
 import supplies from '../assets/supplies.webp?url'
 import forge from '../assets/forge.webp?url'
@@ -39,22 +34,27 @@ import corridorTerrain from '../assets/corridor-terrain.webp?url'
 import corridorProps from '../assets/corridor-props.webp?url'
 import corridorFoes from '../assets/corridor-enemies.webp?url'
 import corridorItems from '../assets/corridor-items.webp?url'
+import terrainTide from '../assets/terrain-tide.webp?url'
+import terrainDepth from '../assets/terrain-depth.webp?url'
+import terrainFar from '../assets/terrain-far.webp?url'
+import terrainBeacons from '../assets/terrain-beacons.webp?url'
 import { items, type EnemyDef, type ItemDef } from '../content/content.ts'
 import type { Item, Run } from '../core/model.ts'
 import { isUnknown } from '../core/relic-state.ts'
 import type { Costume } from '../core/wardrobe.ts'
 
 export const art = { walk, actions, moonWalk, moonActions, mioAttack, moonAttack, mioDialogue, moonDialogue, foes, shopFoes, bossArt, tideFoes, tideLoot, sanctumArt, depthsArt,
-  craftArt, trapArt, spireArt, abyssArt, endlessArt, silentArt, trialLoot, lunarArt, special, dungeonTiles, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities,
-  corridorTerrain, corridorProps, corridorFoes, corridorItems }
+  craftArt, trapArt, trialLoot, lunarArt, special, loot, supplies, forge, ritual, tiles, facilities, logo, gate, portrait, nebula, harborPlaza, harborFacilities,
+  corridorTerrain, corridorProps, corridorFoes, corridorItems, terrainTide, terrainDepth, terrainFar, terrainBeacons }
 export const atlasSizes = {
   walk: [4, 4], actions: [4, 2], moonWalk: [4, 4], moonActions: [4, 2], foes: [5, 2], shopFoes: [2, 1], bossArt: [2, 1],
   mioAttack: [8, 3], moonAttack: [8, 3], mioDialogue: [4, 2], moonDialogue: [4, 2],
-  tideFoes: [2, 1], tideLoot: [3, 1], sanctumArt: [4, 1], depthsArt: [4, 1], special: [2, 1], dungeonTiles: [2, 1], loot: [8, 3], supplies: [4, 4],
+  tideFoes: [2, 1], tideLoot: [3, 1], sanctumArt: [4, 1], depthsArt: [4, 1], special: [2, 1], loot: [8, 3], supplies: [4, 4],
   craftArt: [2, 1], trapArt: [4, 1],
-  spireArt: [2, 1], abyssArt: [2, 1], endlessArt: [2, 1], silentArt: [2, 1], trialLoot: [2, 1], lunarArt: [3, 2],
+  trialLoot: [2, 1], lunarArt: [3, 2],
   forge: [3, 1], ritual: [3, 1], tiles: [4, 4], facilities: [3, 1], harborFacilities: [4, 2],
   corridorTerrain: [3, 2], corridorProps: [4, 2], corridorFoes: [5, 3], corridorItems: [4, 2],
+  terrainTide: [5, 3], terrainDepth: [5, 3], terrainFar: [5, 3], terrainBeacons: [3, 3],
 } as const
 export type Atlas = keyof typeof atlasSizes
 export const walkAtlas = (costume?: Costume) => costume === 'moon' ? 'moonWalk' : 'walk'

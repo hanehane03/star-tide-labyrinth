@@ -9,11 +9,11 @@ import { attackFrame, mioAttackDuration, strikeDirection } from './attack-motion
 import { drawSlash } from './slash.ts'
 import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
 import { specialFloors } from '../content/special-floors.ts'
-import { dungeonLayout } from '../content/dungeon-layouts.ts'
 import type { Costume } from '../core/wardrobe.ts'
 import { inBossDanger, sealClosed } from '../core/boss.ts'
 import { shallowWater } from '../world/flood.ts'
-import { CorridorTerrain, corridorEnemyFrame } from './corridor-art.ts'
+import { DungeonTerrain, corridorEnemyFrame } from './dungeon-art.ts'
+import { dungeonThemes } from './dungeon-themes.ts'
 
 const TILE = 32
 const COLS = 9
@@ -36,8 +36,8 @@ class DungeonScene extends Phaser.Scene {
   private combatScene?: CombatScene
   private rightFacingEnemies = new Set<number>()
   private enemyDepartures = new Map<number, Point>()
-  private corridorTerrain?: CorridorTerrain
-  private corridorLights?: Phaser.GameObjects.Graphics
+  private terrain?: DungeonTerrain
+  private terrainLights?: Phaser.GameObjects.Graphics
   private emptySwing?: { graphics: Phaser.GameObjects.Graphics; start: number; origin: Point; direction: Point
     reduced: boolean; facing: number; atlas: Atlas; walk: Atlas }
 
@@ -45,9 +45,9 @@ class DungeonScene extends Phaser.Scene {
 
   preload() {
     for (const key of ['walk', 'actions', 'moonWalk', 'moonActions', 'foes', 'shopFoes', 'bossArt', 'tideFoes', 'tideLoot',
-      'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'spireArt', 'abyssArt', 'endlessArt', 'silentArt', 'trialLoot', 'lunarArt',
-      'special', 'dungeonTiles', 'loot', 'supplies', 'forge', 'ritual', 'tiles',
-      'corridorTerrain', 'corridorProps', 'corridorFoes', 'corridorItems'] as const) {
+      'sanctumArt', 'depthsArt', 'craftArt', 'trapArt', 'trialLoot', 'lunarArt',
+      'special', 'loot', 'supplies', 'forge', 'ritual', 'tiles',
+      'corridorTerrain', 'corridorProps', 'corridorFoes', 'corridorItems', 'terrainTide', 'terrainDepth', 'terrainFar', 'terrainBeacons'] as const) {
       this.load.spritesheet(key, art[key], { frameWidth: TILE, frameHeight: TILE })
     }
     for (const key of ['mioAttack', 'moonAttack'] as const) {
@@ -120,7 +120,7 @@ class DungeonScene extends Phaser.Scene {
   }
 
   update() {
-    if (this.corridorLights) this.corridorTerrain?.glimmer(this.corridorLights, performance.now())
+    if (this.terrainLights) this.terrain?.glimmer(this.terrainLights, performance.now())
     const swing = this.emptySwing
     if (swing) {
       const age = (performance.now() - swing.start) * (this.cursor?.speed ?? 1)
@@ -150,7 +150,7 @@ class DungeonScene extends Phaser.Scene {
     this.combatScene = undefined
     this.emptySwing = undefined
     this.playerSprite = undefined
-    this.corridorLights = undefined
+    this.terrainLights = undefined
     const distantTrap = combat?.traps.find(event => event.player && traps[event.id].effect === 'warp' && distance(event.at, player) > 4)
     const focus = distantTrap?.at ?? player
     this.origin = { x: focus.x - 4 + this.pan.x, y: focus.y - 5 + this.pan.y }
@@ -164,15 +164,16 @@ class DungeonScene extends Phaser.Scene {
     }
     const overlay = this.add.graphics()
     const specialTint = floor.boss ? 0xa0a5dc : floor.special && specialFloors[floor.special.id].tint
-    const { tile: dungeonTile, floodedTiles, terrainAtlas } = dungeonLayout(run.dungeon.id)
     const sample = run.dungeon.id === corridor.id
-    if (sample) {
-      this.corridorTerrain ??= new CorridorTerrain(this, COLS, ROWS, TILE)
-      this.corridorTerrain.paint(run, this.origin, this.layer)
-      this.corridorLights = this.add.graphics()
-      this.layer.add(this.corridorLights)
+    const theme = Object.hasOwn(dungeonThemes, run.dungeon.id) ? dungeonThemes[run.dungeon.id] : undefined
+    const backdrop = sample || !!theme
+    if (backdrop) {
+      this.terrain ??= new DungeonTerrain(this, COLS, ROWS, TILE)
+      this.terrain.paint(run, this.origin, this.layer, theme)
+      this.terrainLights = this.add.graphics()
+      this.layer.add(this.terrainLights)
     }
-    for (let y = 0; (!sample || floor.boss?.attack) && y < ROWS; y++) {
+    for (let y = 0; (!backdrop || floor.boss?.attack) && y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
         const p = { x: x + this.origin.x, y: y + this.origin.y }
         const k = index(floor, p)
@@ -182,13 +183,8 @@ class DungeonScene extends Phaser.Scene {
         const pattern = Math.abs((p.x * 17 + p.y * 11) % 7)
         const frame = !floor.tiles[k] ? 1 : run.depth >= 6 ? (pattern === 0 ? 2 : 3) : pattern < 2 ? 2 : 0
         const tint = shopInside(run, p) ? (shopWanted(run) ? 0xc87d80 : 0xe5c79e) : specialTint
-        if (!sample) {
-          if (floodedTiles || floor.tiles[k] === shallowWater) {
-            const frame = floor.tiles[k] === shallowWater ? 2 : floor.tiles[k] ? 0 : 1
-            paint(p, 'sanctumArt', frame, bright ? tint : 0x4b5569)
-          } else if (terrainAtlas) {
-            paint(p, terrainAtlas, floor.tiles[k] ? 0 : 1, bright ? tint : 0x4b5569)
-          } else if (floor.tiles[k] && dungeonTile !== undefined) paint(p, 'dungeonTiles', dungeonTile, bright ? tint : 0x4b5569)
+        if (!backdrop) {
+          if (floor.tiles[k] === shallowWater) paint(p, 'sanctumArt', 2, bright ? tint : 0x4b5569)
           else paint(p, 'tiles', frame, bright ? tint : 0x4b5569)
         }
         const warning = floor.boss?.attack
@@ -204,20 +200,20 @@ class DungeonScene extends Phaser.Scene {
     const final = finalFloor(run.dungeon, run.depth)
     const prop = (p: Point, frame: number, bright = visible(p)) => paint(p, 'corridorProps', frame).setAlpha(bright ? 1 : 0.58)
     if (known(floor.exit)) {
-      if (sample) prop(floor.exit, final ? 1 : 0, visible(floor.exit) && !sealClosed(run))
+      if (backdrop) prop(floor.exit, final ? 1 : 0, visible(floor.exit) && !sealClosed(run))
       else paint(floor.exit, 'tiles', final ? 5 : 4, visible(floor.exit) && !sealClosed(run) ? undefined : 0x686287)
     }
     if (floor.gate && known(floor.gate)) paint(floor.gate, 'tiles', 7, visible(floor.gate) ? undefined : 0x686287)
     if (floor.secret && !floor.secret.opened && visible(floor.secret.entrance)) paint(floor.secret.entrance, 'special', 0)
     if (floor.special && !floor.special.spent && (floor.special.id === 'spring' || floor.special.id === 'rest') && known(floor.start)) {
       paint(floor.start, 'tiles', 7, specialTint).setAlpha(visible(floor.start) ? 0.65 : 0.3)
-    } else if (sample && known(floor.start) && !same(floor.start, floor.exit)) prop(floor.start, 2)
+    } else if (backdrop && known(floor.start) && !same(floor.start, floor.exit)) prop(floor.start, 2)
     for (const trap of floor.traps) if (trap.shown && known(trap)) {
       const def = traps[trap.id]
-      if (sample && (trap.id === 'spike' || trap.id === 'lull')) prop(trap, trap.id === 'spike' ? 6 : 7)
+      if (backdrop && (trap.id === 'spike' || trap.id === 'lull')) prop(trap, trap.id === 'spike' ? 6 : 7)
       else paint(trap, def.atlas ?? 'tiles', def.art, visible(trap) ? undefined : 0x686287)
     }
-    const chestAt = (p: Point) => sample ? prop(p, 5) : paint(p, 'tiles', 6)
+    const chestAt = (p: Point) => backdrop ? prop(p, 5) : paint(p, 'tiles', 6)
     for (const chest of floor.chests) if (walkable(floor, chest) && visible(chest)) chestAt(chest)
     const drawn = new Set<number>()
     const priorities = [...floor.ground].sort((a, b) => Number(!!b.item) - Number(!!a.item))
@@ -225,9 +221,9 @@ class DungeonScene extends Phaser.Scene {
       const k = index(floor, pile)
       if (!visible(pile) || drawn.has(k)) continue
       drawn.add(k)
-      if (sample) this.layer.add(this.add.ellipse(xAt(pile), yAt(pile) + 9, 22, 7, 0x0e1c2e, 0.76))
+      if (backdrop) this.layer.add(this.add.ellipse(xAt(pile), yAt(pile) + 9, 22, 7, 0x0e1c2e, 0.76))
       const image = pile.item ? paint(pile, ...itemFrame(run, pile.item)) : paint(pile, 'supplies', 15)
-      image.setScale(sample ? 0.9 : 0.78)
+      image.setScale(backdrop ? 0.9 : 0.78)
     }
     for (const point of route) overlay.fillStyle(0xaadfd6, 0.62).fillCircle(xAt(point), yAt(point), 1.7)
     const fighters = new Map<number | 'mio', Phaser.GameObjects.Image>()

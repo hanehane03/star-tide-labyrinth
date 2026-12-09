@@ -2,6 +2,8 @@ import type Phaser from 'phaser'
 import type { Point, Run } from '../core/model.ts'
 import { shopInside, shopWanted } from '../core/dungeon-shop.ts'
 import { index, inside } from '../world/grid.ts'
+import { shallowWater } from '../world/flood.ts'
+import type { DungeonTheme } from './dungeon-themes.ts'
 
 const enemyRows = ['slime', 'crab', 'bat']
 const poses = ['idle', 'move', 'strike', 'hurt', 'defeat'] as const
@@ -13,21 +15,25 @@ export function corridorEnemyFrame(id: string, pose: typeof poses[number] = 'idl
 
 type Light = Point & { warm: boolean; phase: number }
 
-export class CorridorTerrain {
+export class DungeonTerrain {
   private texture: Phaser.Textures.CanvasTexture
   private tiles: CanvasImageSource
   private props: CanvasImageSource
+  private beacons: CanvasImageSource
   private lights: Light[] = []
+  private shallows: Point[] = []
+  private theme?: DungeonTheme
   private lightTick = -1
   private reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
   constructor(private scene: Phaser.Scene, private cols: number, private rows: number, private size: number) {
-    this.texture = scene.textures.createCanvas('corridor-terrain-buffer', cols * size, rows * size)!
+    this.texture = scene.textures.createCanvas('dungeon-terrain-buffer', cols * size, rows * size)!
     this.tiles = scene.textures.get('corridorTerrain').getSourceImage() as CanvasImageSource
     this.props = scene.textures.get('corridorProps').getSourceImage() as CanvasImageSource
+    this.beacons = scene.textures.get('terrainBeacons').getSourceImage() as CanvasImageSource
   }
 
-  paint(run: Run, origin: Point, layer: Phaser.GameObjects.Container) {
+  paint(run: Run, origin: Point, layer: Phaser.GameObjects.Container, theme?: DungeonTheme) {
     const ctx = this.texture.getContext()
     const { floor } = run
     const t = this.size
@@ -37,10 +43,18 @@ export class CorridorTerrain {
     const open = (p: Point) => known(p) && !!floor.tiles[index(floor, p)]
     const wall = (p: Point) => known(p) && !open(p)
     const lit = (p: Point) => known(p) && floor.visible[index(floor, p)] === 1
-    const tile = (source: CanvasImageSource, cols: number, frame: number, x: number, y: number, extent = t) => {
+    const tile = (source: CanvasImageSource, cols: number, frame: number, x: number, y: number, extent = t, flip = false) => {
+      if (flip) { ctx.save(); ctx.translate(2 * x + extent, 0); ctx.scale(-1, 1) }
       ctx.drawImage(source, frame % cols * t, Math.floor(frame / cols) * t, t, t, x, y, extent, extent)
+      if (flip) ctx.restore()
     }
+    const terrain = theme ? this.scene.textures.get(theme.atlas).getSourceImage() as CanvasImageSource : this.tiles
+    const columns = theme ? 5 : 3
+    const first = theme ? theme.row * columns : 0
+    const flooded = run.dungeon.id === 'drowned-sanctum'
     this.lights = []
+    this.shallows = []
+    this.theme = theme
     const inView = ({ x, y }: Point) => x >= 0 && y >= 0 && x < this.cols * t && y < this.rows * t
     for (const room of floor.rooms) {
       const center = room.x + Math.floor(room.w / 2)
@@ -64,7 +78,11 @@ export class CorridorTerrain {
         const pattern = Math.abs((Math.imul(p.x + 73, 73856093) ^ Math.imul(p.y + 41, 19349663)) % 11)
         if (open(p)) {
           const passage = (wall(west) && wall(east)) || (wall(north) && wall(south))
-          tile(this.tiles, 3, passage ? 2 : pattern > 3 ? 0 : pattern === 3 ? 2 : 1, x, y)
+          const water = flooded && floor.tiles[index(floor, p)] === shallowWater
+          const appearance = theme ? (water || !flooded && (passage || pattern < 2) ? 1 : 0)
+            : passage ? 2 : pattern > 3 ? 0 : pattern === 3 ? 2 : 1
+          tile(terrain, columns, first + appearance, x, y)
+          if (water && lit(p) && pattern < 4) this.shallows.push({ x, y })
           if (wall(north)) this.shadow(ctx, x, y, t, 10, false)
           if (wall(west)) this.shadow(ctx, x, y, t, 5, true)
           if (shopInside(run, p)) {
@@ -74,7 +92,12 @@ export class CorridorTerrain {
         } else {
           const front = open(south)
           const end = open(east) || open(west)
-          tile(this.tiles, 3, front ? (end ? 4 : 3) : 5, x, y)
+          const wallFrame = theme ? (front ? end ? 3 : 2 : 4) : front ? end ? 4 : 3 : 5
+          tile(terrain, columns, first + wallFrame, x, y, t, !!theme && front && open(west) && !open(east))
+          if (theme && !front) {
+            ctx.fillStyle = '#0b112937'
+            ctx.fillRect(x, y, t, t)
+          }
           if (!front && end) {
             ctx.fillStyle = '#86a1b34d'
             ctx.fillRect(x + (open(east) ? t - 2 : 0), y, 2, t)
@@ -92,12 +115,13 @@ export class CorridorTerrain {
     for (const { x, y, warm } of this.lights) {
       const radius = 54
       const glow = ctx.createRadialGradient(x, y, 1, x, y + 11, radius)
-      glow.addColorStop(0, warm ? '#ffc47870' : '#7ef7dc60')
-      glow.addColorStop(0.45, warm ? '#e9a0562d' : '#2dd8bf26')
+      glow.addColorStop(0, theme ? theme.glow + '58' : warm ? '#ffc47870' : '#7ef7dc60')
+      glow.addColorStop(0.45, theme ? theme.glow + '20' : warm ? '#e9a0562d' : '#2dd8bf26')
       glow.addColorStop(1, '#b1c4e400')
       ctx.fillStyle = glow
       ctx.fillRect(x - radius, y + 11 - radius, radius * 2, radius * 2)
-      tile(this.props, 4, warm ? 4 : 3, x - 12, y - 16, 24)
+      if (theme) tile(this.beacons, 3, theme.beacon, x - 13, y - 16, 26)
+      else tile(this.props, 4, warm ? 4 : 3, x - 12, y - 16, 24)
     }
     ctx.restore()
     this.lights = this.lights.filter(inView)
@@ -116,7 +140,11 @@ export class CorridorTerrain {
       const cycle = (tick + phase) % 22
       if (cycle >= 11) continue
       const alpha = 0.45 * Math.sin(cycle / 11 * Math.PI)
-      graphics.fillStyle(warm ? 0xffd294 : 0xa2ffe5, alpha).fillRect(x + 4, y + 1 - cycle, 1, 2)
+      graphics.fillStyle(this.theme?.spark ?? (warm ? 0xffd294 : 0xa2ffe5), alpha).fillRect(x + 4, y + 1 - cycle, 1, 2)
+    }
+    for (const { x, y } of this.shallows) {
+      const cycle = (tick + x + y) % 16
+      if (cycle < 8) graphics.fillStyle(0xa5e4ff, 0.20 * Math.sin(Math.PI * cycle / 8)).fillRect(x + 6 + cycle, y + 19, 8, 1)
     }
   }
 
